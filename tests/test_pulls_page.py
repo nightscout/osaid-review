@@ -72,7 +72,7 @@ def test_the_facts_of_a_pull_request(local_client, spy):
         'rel="noopener noreferrer">Open on GitHub ↗</a>'
     ) in html
     assert 'href="/p/trio/"' in html  # back to where it was opened from
-    assert 'id="test"' in html and '<div id="strategy-form"></div>' in html
+    assert 'id="test"' in html and '<div id="strategy-form">' in html
     assert "Tests of this pull request" in html
 
 

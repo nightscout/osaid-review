@@ -1,0 +1,16 @@
+{# Progress of a run. Takes `run`. Milestone 6 replaces this with the live timeline, the waiting line and the checked-at line. #}
+{% load run_tags %}
+{% if run.steps %}
+<section class="stack-s" aria-labelledby="progress-title">
+  <h2 class="m-h2" id="progress-title">Progress</h2>
+  <ol class="steps">
+{% for step in run.steps %}
+    <li class="step step-{{ step.state }}{% if step.conclusion %} step-{{ step.conclusion }}{% endif %}">
+      <span class="step-mark" aria-hidden="true">{% if step.conclusion == "success" %}&#10003;{% elif step.conclusion == "failure" %}&#10007;{% elif step.state == "in_progress" %}&#9656;{% else %}&middot;{% endif %}</span>
+      <span class="step-name">{{ step.name }}</span>
+      <span class="muted">{{ step.seconds|minutes_seconds }}{% if step.conclusion == "skipped" %}skipped{% elif step.conclusion == "cancelled" %}cancelled{% endif %}</span>
+    </li>
+{% endfor %}
+  </ol>
+</section>
+{% endif %}

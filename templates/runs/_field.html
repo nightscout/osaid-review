@@ -1,0 +1,24 @@
+{# One field of a strategy's form. Takes `row` (runs.forms.Row). The page hides a field whose show_if is not met. #}
+<div class="field field-{{ row.kind }}" id="{{ row.dom_id }}"{% if row.show_if %} data-show-if="{{ row.show_if }}"{% endif %}>
+{% if row.kind == "choice" %}
+  <fieldset class="field-set"{% if row.field.help %} aria-describedby="{{ row.hint_id }}"{% endif %}>
+    <legend>{{ row.field.label }}</legend>
+    <div class="radios">
+{% for radio in row.bound %}
+      <label class="radio" for="{{ radio.id_for_label }}">{{ radio.tag }} <span>{{ radio.choice_label }}</span></label>
+{% endfor %}
+    </div>
+  </fieldset>
+{% elif row.kind == "bool" %}
+  <label class="check" for="{{ row.bound.id_for_label }}">{{ row.bound }} <span>{{ row.field.label }}</span></label>
+{% else %}
+  <label for="{{ row.bound.id_for_label }}">{{ row.field.label }}</label>
+  {{ row.bound }}
+{% endif %}
+{% if row.field.help %}
+  <p class="hint" id="{{ row.hint_id }}">{{ row.field.help }}</p>
+{% endif %}
+{% for message in row.errors %}
+  <p class="field-error" role="alert">{{ message }}</p>
+{% endfor %}
+</div>

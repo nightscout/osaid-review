@@ -29,6 +29,7 @@ INSTALLED_APPS = [
     "accounts",
     "registry",
     "pulls",
+    "runs",
 ]
 
 MIDDLEWARE = [
@@ -141,3 +142,9 @@ PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", d
 PULLS_FORKS_SESSION_SECONDS = env.int(
     "PULLS_FORKS_SESSION_SECONDS", default=600
 )  # "Your repositories"
+
+# Starting runs. The stand-in driver of local mode moves a run on one step this often, and takes
+# its step names (and each strategy's own) from this file.
+FAKE_DRIVER_STEP_SECONDS = env.int("FAKE_DRIVER_STEP_SECONDS", default=5)
+FAKE_RUNS_FILE = BASE_DIR / "fixtures" / "fake_runs.toml"
+FAKE_ARTIFACTS_ROOT = BASE_DIR / "fixtures" / "artifacts"

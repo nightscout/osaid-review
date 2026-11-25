@@ -1,0 +1,267 @@
+"""Starting a run: every check, then the row, the audit entry and the driver's `start`.
+
+Nothing here trusts the confirm page or the picker. A request to start carries a project key, a
+strategy key and form values, and `prepare` works out everything else from the registry and the
+saved pull request, in this order, refusing at the first thing that is wrong:
+
+    the pull request is open
+    the strategy exists in that project, and applies to this pull request's repository
+    the person may start tests in the project (a rule on the project's own repository or team,
+        never on the repository the pull request lives in)
+    a private repository is one the strategy's machines can read
+    the values fit the form (values for undeclared inputs are never read)
+
+Then `check_limits`, and `start_run`. The repository, workflow, ref and connection of the
+backend come from the strategy's snapshot, and the pull request's repository and number from
+its saved row. A dispatch is never retried.
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from django.db import transaction
+from django.http import HttpRequest
+
+from accounts.access import project_decisions
+from adapters import get_adapter
+from drivers import Started, get_driver
+from pulls.access import applicable, view_only_reason
+from pulls.membership import Member, Resolution
+from pulls.models import PullRequest
+from pulls.picker import reads_private
+from registry import get_registry
+from registry.model import Project, Strategy
+
+from . import limits
+from .execution import executor_key, local_mode, offers_outcome, valid_outcome
+from .forms import StrategyForm
+from .inputs import build_inputs
+from .models import QUEUED, START_FAILED, AuditEvent, TestRun
+
+logger = logging.getLogger(__name__)
+
+DUPLICATE = "This pull request is already being tested with this strategy and these options."
+
+
+class Refused(Exception):
+    """A request that must not start a run, with the sentence the person reads."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int = 400,
+        runs: tuple[TestRun, ...] = (),
+        duplicate: TestRun | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.runs = runs  # active runs to link to
+        self.duplicate = duplicate
+
+
+class InvalidValues(Exception):
+    """The form values do not fit the strategy's form. `form` is bound and carries the errors."""
+
+    def __init__(self, form: StrategyForm) -> None:
+        super().__init__("invalid values")
+        self.form = form
+
+
+@dataclass
+class Prepared:
+    project: Project
+    strategy: Strategy
+    member: Member
+    resolution: Resolution
+    pr: PullRequest
+    form: StrategyForm
+
+    @property
+    def entry_value(self) -> str:
+        return f"{self.project.key}/{self.strategy.key}"
+
+    @property
+    def values(self) -> dict[str, Any]:
+        return self.form.values()
+
+
+def prepare(request: HttpRequest, resolution: Resolution, pr: PullRequest, post: Any) -> Prepared:
+    """Check a request to start against everything the server knows. Raises Refused, or
+    InvalidValues for values that do not fit, or GitHubUnavailable when access cannot be read."""
+    if not pr.is_open:
+        raise Refused("This pull request is closed. No new tests can be started.")
+    registry = get_registry()
+    try:
+        project = registry.project(post.get("project", ""))
+        strategy = project.strategy(post.get("strategy", ""))
+    except KeyError:
+        raise Refused("That test strategy does not exist.") from None
+    member = resolution.member(project.key)
+    if member is None or strategy not in applicable(project, member):
+        raise Refused(f"The {strategy.label} does not apply to this pull request.")
+    decision = project_decisions(request).get(project.key)
+    if decision is None or not decision.allowed:
+        login = request.user.get_username()
+        raise Refused(
+            f"You cannot start {project.name} tests. "
+            + view_only_reason(decision, member, resolution.repo, login),
+            status=403,
+        )
+    if resolution.private and not reads_private(strategy, resolution.repo):
+        raise Refused(
+            f"The {strategy.label} cannot read this private repository, so it cannot test it.",
+            status=403,
+        )
+    form = StrategyForm(strategy, member.counts_as, member.role, data=post)
+    if not form.is_valid():
+        raise InvalidValues(form)
+    return Prepared(project, strategy, member, resolution, pr, form)
+
+
+def check_limits(user: Any, prepared: Prepared) -> None:
+    """Refuse a start that repeats an active run or goes over the strategy's limits."""
+    strategy = prepared.strategy
+    duplicate = limits.duplicate_of(
+        prepared.pr.pk, prepared.project.key, strategy.key, prepared.values
+    )
+    if duplicate is not None:
+        raise Refused(DUPLICATE, status=409, duplicate=duplicate)
+    state = limits.status(user, strategy)
+    if state.busy:
+        raise Refused(state.busy_message, status=429, runs=state.active)
+    if state.used_up:
+        raise Refused(state.used_up_message, status=429)
+
+
+def snapshot(project: Project, strategy: Strategy) -> dict[str, Any]:
+    """The strategy as a run keeps it: what its page shows, and what its driver needs. The
+    driver is the strategy's own, whichever one executes the run."""
+    driver = get_driver(strategy.driver)
+    config = {k: strategy.options[k] for k in driver.config_keys if k in strategy.options}
+    return json.loads(
+        json.dumps(
+            {
+                "project_name": project.name,
+                "label": strategy.label,
+                "summary": strategy.summary,
+                "runs_on": strategy.runs_on,
+                "typical_minutes": list(strategy.typical_minutes),
+                "driver": strategy.driver,
+                "result": strategy.result,
+                "capabilities": sorted(driver.capabilities),
+                "provides": sorted(get_adapter(strategy.result).provides),
+                "driver_config": config,
+                "connection": strategy.connection,
+                "max_active": strategy.max_active,
+                "max_per_user_per_day": strategy.max_per_user_per_day,
+            }
+        )
+    )
+
+
+def audit(
+    action: str,
+    login: str,
+    *,
+    project_key: str = "",
+    strategy_key: str = "",
+    pr: PullRequest | None = None,
+    run: TestRun | None = None,
+    inputs: dict | None = None,
+    detail: str = "",
+) -> AuditEvent:
+    return AuditEvent.objects.create(
+        action=action,
+        login=login,
+        project_key=project_key,
+        strategy_key=strategy_key,
+        run=run,
+        repo=pr.repo if pr else "",
+        number=pr.number if pr else None,
+        inputs=inputs or {},
+        detail=detail,
+    )
+
+
+def _fail(run: TestRun, reason: str) -> None:
+    run.state = START_FAILED
+    run.failure_reason = reason
+    run.save()
+
+
+def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
+    """Create the run, record who asked, and hand it to the driver that executes it.
+
+    The row exists before the driver is called (its inputs may name the run's id). A driver that
+    refuses, or raises, leaves the run as "could not start" with the reason: nothing is retried.
+    `outcome` is how a stand-in run should end; it is kept only when a stand-in executes it."""
+    strategy, pr = prepared.strategy, prepared.pr
+    login = user.get_username()
+    executor = executor_key(strategy.driver)
+    state: dict[str, Any] = {}
+    if offers_outcome(strategy.driver) and valid_outcome(outcome):
+        state["outcome"] = outcome
+    with transaction.atomic():
+        run = TestRun.objects.create(
+            requested_by=user,
+            requested_login=login,
+            project_key=prepared.project.key,
+            strategy_key=strategy.key,
+            strategy_snapshot=snapshot(prepared.project, strategy),
+            pull=pr,
+            repo=pr.repo,
+            number=pr.number,
+            title=pr.title,
+            head_sha_at_request=pr.head_sha,
+            head_repo=pr.head_repo,
+            is_fork=pr.is_fork,
+            author_login=pr.author_login,
+            author_association=pr.author_association,
+            role=prepared.member.role,
+            options=prepared.form.options(),
+            field_values=prepared.values,
+            instructions=prepared.form.instructions(),
+            local_mode=local_mode(),
+            driver_used=executor,
+            driver_state=state,
+        )
+        try:
+            run.inputs = build_inputs(
+                strategy, prepared.member.role, pr, run.pk, prepared.form.inputs()
+            )
+        except Exception:
+            logger.exception("Could not build the inputs of run %s", run.pk)
+            run.state = START_FAILED
+            run.failure_reason = "The request could not be put together. Nothing ran."
+        run.save()
+        audit(
+            AuditEvent.START,
+            login,
+            project_key=run.project_key,
+            strategy_key=run.strategy_key,
+            pr=pr,
+            run=run,
+            inputs=run.inputs,
+        )
+    if run.state == START_FAILED:
+        return run
+
+    try:
+        started: Started = get_driver(executor).start(run, run.inputs)
+    except Exception:
+        # the driver's message may hold anything: log it, show the person a plain sentence
+        logger.exception("The driver could not start run %s", run.pk)
+        _fail(run, "The request could not be sent. Nothing ran.")
+        return run
+    if started.ok:
+        run.external_id = started.external_id or ""
+        run.external_url = started.url or ""
+        run.state = QUEUED
+        run.save()
+    else:
+        _fail(run, started.failure or "The request was refused. Nothing ran.")
+    return run

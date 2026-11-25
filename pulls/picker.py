@@ -9,14 +9,15 @@ from dataclasses import dataclass, replace
 
 from accounts.access import Decision
 from registry.model import Registry, Strategy, same_repo
+from runs.limits import active_count
 
 from .access import applicable, view_only_reason
 from .membership import Member, Resolution
 
 
 def slots_in_use(project_key: str, strategy_key: str) -> int:
-    """How many runs of the strategy are active. Nothing is counted until runs exist."""
-    return 0
+    """How many runs of the strategy are active (starting, queued or in progress)."""
+    return active_count(project_key, strategy_key)
 
 
 @dataclass(frozen=True)
@@ -73,7 +74,7 @@ class Picker:
         return next((e for e in self.entries if e.selected), None)
 
 
-def _reads_private(strategy: Strategy, repo: str) -> bool:
+def reads_private(strategy: Strategy, repo: str) -> bool:
     return any(same_repo(repo, listed) for listed in strategy.can_read_private)
 
 
@@ -92,7 +93,7 @@ def _entry(
     else:
         can_start = False
         access = f"View only. {view_only_reason(decision, member, resolution.repo, login)}"
-    readable = not resolution.private or _reads_private(strategy, resolution.repo)
+    readable = not resolution.private or reads_private(strategy, resolution.repo)
     notes = ()
     if not readable:
         notes = (
@@ -122,12 +123,16 @@ def build(
     decisions: dict[str, Decision],
     login: str,
     context_project: str | None = None,
+    selected: str | None = None,
 ) -> Picker:
     """The picker for a pull request in the repository `resolution` describes, for `login`.
 
     The context project's entries come first and its first startable one is selected (when it
     has none, the first startable entry of any project). When no strategy applies at all there
-    are no entries, and the page says so instead of drawing a picker."""
+    are no entries, and the page says so instead of drawing a picker.
+
+    `selected` ("project/strategy", or "project.strategy") asks for one entry, which is used when
+    it exists and can be started."""
     members = sorted(resolution.members, key=lambda m: m.project != context_project)
     entries: list[Entry] = []
     for member in members:
@@ -156,6 +161,10 @@ def build(
             )
     if not any(e.is_option for e in entries):
         return Picker(())
-    first = next((e for e in entries if e.enabled and e.project_key == context_project), None)
+    wanted = (selected or "").replace(".", "/", 1)
+    first = next((e for e in entries if e.enabled and e.value == wanted), None)
+    first = first or next(
+        (e for e in entries if e.enabled and e.project_key == context_project), None
+    )
     first = first or next((e for e in entries if e.enabled), None)
     return Picker(tuple(replace(e, selected=True) if e is first else e for e in entries))

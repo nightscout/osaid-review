@@ -85,6 +85,11 @@ class CompositeGateway:
     def user_forks(self, login, user_token):
         return self._data.user_forks(login, user_token)
 
+    def token_login(self):
+        """The account the personal token belongs to (asked of the live gateway), if it can say."""
+        lookup = getattr(self._data, "token_login", None)
+        return lookup() if lookup is not None else None
+
     def team_membership(self, org, team_slug, login):
         return self._identity.team_membership(org, team_slug, login)
 

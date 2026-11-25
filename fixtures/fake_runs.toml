@@ -1,0 +1,22 @@
+# The steps a stand-in run walks through in local mode, so the run page looks like the real one.
+# A strategy's own list is keyed "<project>.<strategy>"; any other strategy gets the default.
+# Invented timings: the stand-in moves one step every FAKE_DRIVER_STEP_SECONDS.
+
+default = [
+  "Validate inputs",
+  "Prepare",
+  "Build",
+  "Run the test",
+  "Collect results",
+  "Upload results",
+]
+
+[strategies]
+"trio.simulator" = [
+  "Validate inputs",
+  "Python environment",
+  "Build, install, launch, smoke",
+  "Agent (Claude Code tests what the PR describes)",
+  "Highlights",
+  "Upload run",
+]

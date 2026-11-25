@@ -1,2 +1,13 @@
-{# The latest test of a pull request in a project. Takes `pr` and `project`. Milestone 5 fills it in: this is the one file that changes. #}
+{# The latest test of a pull request in a project. Takes `pr` and `project`. #}
+{% load run_tags %}
+{% latest_run pr project as latest %}
+{% if latest %}
+{% with result=latest.result_display %}
+<span class="chip {{ result.1 }}">{{ result.0 }}</span>
+{% endwith %}
+{% if project.strategies|length > 1 %}<span class="muted">{{ latest.label }}</span>{% endif %}
+<span class="muted"><a href="{{ latest.path }}">{{ latest.created_at|ago }}</a> · <span class="mono">{{ latest.short_sha }}</span></span>
+{% if latest.newer_commits %}<span class="tag">newer commits</span>{% endif %}
+{% else %}
 <span class="muted">Not tested</span>
+{% endif %}

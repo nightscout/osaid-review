@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block content %}
+  <p class="muted"><a href="{{ pr_url }}">&larr; {{ run.repo }} #{{ run.number }}</a></p>
+  <div class="stack-s">
+    <h1 class="m-h1">Test of {{ run.repo }} <span class="muted mono">#{{ run.number }}</span>
+      {% with state=run.state_display %}<span class="chip {{ state.1 }}" data-run-state="{{ run.state }}">{{ state.0 }}</span>{% endwith %}</h1>
+    <div class="row muted">
+      <span>{{ run.title_line }}</span>
+      <span>started by {{ run.requested_login }} {{ ago }}</span>
+      <a href="{{ pr_url }}">Pull request</a>
+{% if run.safe_external_url %}
+      <a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log ↗</a>
+{% endif %}
+    </div>
+{% if local_note %}
+    <p class="banner">Started from local mode ({{ local_note }}){% if run.stand_in %}. A local stand-in ran it, not the strategy's own machines{% endif %}.</p>
+{% endif %}
+  </div>
+{% if run.state == "start_failed" %}
+  <div class="banner warn" role="alert">
+    <p><strong>Could not start.</strong> {{ run.failure_text }}</p>
+    <p><a href="{{ pr_url }}">Go back to the pull request</a> to try again.</p>
+  </div>
+{% endif %}
+{% block progress %}
+{% include "runs/_progress.html" %}
+{% endblock %}
+{% block result %}{# Milestone 7 fills this in: verdict, summary, report, comment. #}{% endblock %}
+{% block asked %}
+  <section class="stack-s" aria-labelledby="asked-title">
+    <h2 class="m-h2" id="asked-title">What was asked</h2>
+    <dl class="kv">
+      <dt>Commit at start</dt><dd><span class="mono">{{ run.short_sha }}</span></dd>
+{% for option in run.options %}
+      <dt>{{ option.label }}</dt><dd>{{ option.value_label }}</dd>
+{% endfor %}
+    </dl>
+{% if run.instructions %}
+    <div class="pre">{{ run.instructions }}</div>
+{% endif %}
+  </section>
+{% endblock %}
+{% endblock %}

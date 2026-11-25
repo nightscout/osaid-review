@@ -9,10 +9,11 @@ from django.views.decorators.http import require_http_methods, require_safe
 from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from registry import describe, get_registry
+from runs.pageforms import Bound, OptionForm, option_forms
 
-from . import clock, listing, picker, sync, text
+from . import clock, listing, lookup, picker, sync, text
 from .listing import Block, Filters, make_row
-from .membership import Listings, resolve
+from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 
 # The one pattern a pasted link is matched against, whole. ASCII only: GitHub names are, and
@@ -97,37 +98,34 @@ def _unavailable(request: HttpRequest) -> HttpResponse:
     return render(request, "pulls/unavailable.html", {"title": "Pull request"}, status=503)
 
 
-@require_safe
-def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """A pull request in any repository that belongs to a project, forks included."""
-    number = int(number)  # the address pattern allows digits only
+def render_pull(
+    request: HttpRequest,
+    pr: PullRequest,
+    resolution: Resolution,
+    *,
+    context_project: str = "",
+    selected: str | None = None,
+    bound: Bound | None = None,
+    error: str = "",
+    status: int = 200,
+) -> HttpResponse:
+    """The page of a pull request: its facts, the strategy picker with a form for each option,
+    and its earlier tests. `bound` redraws one option's form with what the person sent, and
+    `error` says why a start was refused."""
     registry = get_registry()
-    gateway = get_gateway()
-    try:
-        resolution = resolve(f"{owner}/{repo}", gateway=gateway)
-    except GitHubUnavailable:
-        return _unavailable(request)
-    if not resolution.members or not resolution.readable:
-        raise Http404("This repository is not part of a project.")
-
-    pr = PullRequest.objects.filter(repo__iexact=resolution.repo, number=number).first()
-    if pr is None or (pr.is_open and sync.is_stale_at(pr.seen_at)):
-        try:
-            pr = sync.store_pull(gateway.get_pull(resolution.repo, number))
-        except NotFound:
-            if pr is None:
-                raise Http404("No such pull request.") from None
-        except GitHubUnavailable:
-            if pr is None:
-                return _unavailable(request)
-
-    context_key = request.GET.get("project", "")
-    context = context_key if context_key in resolution.project_keys else None
+    context = context_project if context_project in resolution.project_keys else None
     chosen = None
+    forms: list[OptionForm] = []
     if pr.is_open:
         chosen = picker.build(
-            registry, resolution, project_decisions(request), _login(request), context
+            registry,
+            resolution,
+            project_decisions(request),
+            _login(request),
+            context,
+            selected,
         )
+        forms = option_forms(request.user, registry, chosen, resolution, bound)
     return render(
         request,
         "pulls/pull.html",
@@ -137,8 +135,28 @@ def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpR
             "resolution": resolution,
             "projects": [registry.project(k).name for k in resolution.project_keys],
             "picker": chosen,
+            "forms": forms,
+            "error": error,
+            "context_project": context or "",
             "back_url": f"/p/{context}/" if context else "/",
         },
+        status=status,
+    )
+
+
+@require_safe
+def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
+    """A pull request in any repository that belongs to a project, forks included."""
+    try:
+        resolution, pr = lookup.find(owner, repo, int(number), get_gateway())
+    except GitHubUnavailable:
+        return _unavailable(request)
+    return render_pull(
+        request,
+        pr,
+        resolution,
+        context_project=request.GET.get("project", ""),
+        selected=request.GET.get("strategy", ""),
     )
 
 

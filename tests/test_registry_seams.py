@@ -70,11 +70,6 @@ def test_the_shipped_drivers_and_adapters_are_registered():
         }
 
 
-def test_unfinished_parts_say_which_milestone_finishes_them():
-    with pytest.raises(NotImplementedError):
-        drivers.get_driver("fake").start(None, {})
-
-
 def test_registering_twice_or_with_an_unknown_capability_is_refused():
     class Odd:
         key = "odd"

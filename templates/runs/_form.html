@@ -1,0 +1,25 @@
+{# The form of one strategy. Takes `option` (runs.pageforms.OptionForm) and `pr`. Shown when its picker entry is selected. #}
+<form method="post" action="{{ pr.path }}test/" class="strategy-form stack" id="form-{{ option.entry.dom_id }}" data-strategy="{{ option.entry.value }}"{% if not option.entry.selected %} hidden{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="project" value="{{ option.entry.project_key }}">
+  <input type="hidden" name="strategy" value="{{ option.entry.strategy_key }}">
+{% for row in option.form.rows %}
+{% include "runs/_field.html" %}
+{% endfor %}
+{% if option.limits.blocked %}
+  <div class="banner warn" role="status">
+    <p>{{ option.limits.blocked }}</p>
+{% if option.limits.busy %}
+    <ul class="plain">
+{% for active in option.limits.active %}
+      <li><a href="{{ active.path }}">{{ active.repo }} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
+{% endfor %}
+    </ul>
+{% endif %}
+  </div>
+{% endif %}
+  <div class="row">
+    <button type="submit" class="btn"{% if option.limits.blocked %} disabled{% endif %}>Review and start</button>
+    <span class="muted">{{ option.limits.line }}</span>
+  </div>
+</form>

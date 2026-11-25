@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+  <p class="muted"><a href="{{ pr.path }}">&larr; {{ pr.repo }} #{{ pr.number }}</a></p>
+  <h1 class="m-h1">Start this test?</h1>
+{% if live_runs %}
+  <div class="banner bad" role="alert">
+    <strong>This starts a real run on real machines</strong>{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, not the local stand-in.
+  </div>
+{% endif %}
+{% if warning %}
+  <p class="banner warn"><strong>{{ warning.0 }}</strong> {{ warning.1 }}</p>
+{% endif %}
+{% if refusal %}
+  <div class="banner warn" role="alert">
+    <p>{{ refusal.message }}</p>
+{% if refusal.duplicate %}
+    <p><a href="{{ refusal.duplicate.path }}">Open that run.</a></p>
+{% endif %}
+  </div>
+{% endif %}
+  <dl class="kv">
+    <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
+    <dt>Runs on</dt><dd>{{ strategy.runs_on }}</dd>
+    <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
+    <dt>Author</dt><dd>{{ pr.author_login }}</dd>
+    <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{{ pr.head_repo }}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
+    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> · pull request last updated {{ pushed }}</dd>
+    <dt>Options</dt>
+    <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>
+    <dt>What to test</dt>
+    <dd>{% if instructions %}<div class="pre">{{ instructions }}</div>{% else %}<span class="muted">(nothing extra: the agent tests what the pull request describes)</span>{% endif %}</dd>
+  </dl>
+  <p class="muted">{{ head_note }} {{ takes }}</p>
+  <form method="post" action="{{ start_url }}" class="stack">
+    {% csrf_token %}
+    <input type="hidden" name="project" value="{{ project.key }}">
+    <input type="hidden" name="strategy" value="{{ strategy.key }}">
+{% for name, value in carried %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
+{% if show_outcome %}
+    <div class="field">
+      <label for="outcome">{{ outcome_label }}</label>
+      <select id="outcome" name="outcome">
+{% for value, label in outcome_choices %}
+        <option value="{{ value }}">{{ label }}</option>
+{% endfor %}
+      </select>
+    </div>
+{% endif %}
+    <div class="row">
+{% if not refusal %}
+      <button type="submit" class="btn">Start test</button>
+{% endif %}
+      <button type="submit" class="btn quiet" name="back" value="1" formaction="{{ back_url }}">Back</button>
+    </div>
+  </form>
+{% endblock %}
