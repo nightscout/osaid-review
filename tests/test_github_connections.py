@@ -34,10 +34,12 @@ def test_the_fake_driver_runs_the_other_local_modes_so_there_is_no_connection(se
     assert TOKEN not in str(error.value)
 
 
-def test_outside_local_mode_it_waits_for_phase_2(settings):
+def test_outside_local_mode_the_connection_must_be_configured(settings, monkeypatch):
     settings.LOCAL_MODE = None
-    settings.GITHUB_TOKEN = TOKEN
-    with pytest.raises(NotImplementedError, match="arrive in phase 2"):
+    settings.GITHUB_TOKEN = TOKEN  # never a stand-in outside local mode
+    for name in ("APP_ID", "PRIVATE_KEY", "INSTALLATION_ID"):
+        monkeypatch.delenv(f"CONN_MAIN_{name}", raising=False)
+    with pytest.raises(ImproperlyConfigured, match="CONN_MAIN_APP_ID, CONN_MAIN_PRIVATE_KEY"):
         connection_token("main")
 
 

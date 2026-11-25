@@ -76,7 +76,9 @@ def test_the_sign_in_page(client):
     assert '<h1 id="sign-in-title">osaid-review</h1>' in page
     assert "Start and read agentic tests of pull requests for Trio, Loop and Nocturne." in page
     assert "Sign in with GitHub" in page
-    assert '<button type="button" class="btn" disabled' in page  # inert until phase 2
+    assert '<form method="post" action="/accounts/github/login/">' in page
+    assert 'name="csrfmiddlewaretoken"' in page
+    assert '<button type="submit" class="btn">Sign in with GitHub</button>' in page
     assert "For developers of any project listed above. Your access is read from GitHub." in page
     assert 'class="app-nav"' not in page  # no navigation on this page
 
@@ -295,10 +297,16 @@ def test_the_outage_control_turns_the_outage_on_and_off(local_client):
     assert response.status_code == 302
     assert response["Location"] == "/runs/"
     assert outage_active()
-    # The very next page asks GitHub again, so the outage is seen at once
+    # Access was checked moments ago, so pages still open and show what they saved
+    page = local_client.get("/runs/")
+    assert page.status_code == 200
+    assert "End simulated GitHub outage" in body(page)
+    assert "Re-check my access now" in body(page)
+
+    # Re-checking asks GitHub again, so the access outage page is seen at once
+    post(local_client, OUTAGE, state="on", recheck="1", next="/runs/")
     page = local_client.get("/runs/")
     assert page.status_code == 503
-    assert "End simulated GitHub outage" in body(page)
 
     post(local_client, OUTAGE, state="off", next="/")
     assert not outage_active()

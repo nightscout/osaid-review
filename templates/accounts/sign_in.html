@@ -4,8 +4,19 @@
   <section class="notice" aria-labelledby="sign-in-title">
     <h1 id="sign-in-title">osaid-review</h1>
     <p class="lede">Start and read agentic tests of pull requests for {{ projects_sentence }}.</p>
+{% if github_login_url %}
+    <form method="post" action="{{ github_login_url }}">
+      {% csrf_token %}
+      <input type="hidden" name="process" value="login">
+      {% if next and next != "/" %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <p><button type="submit" class="btn">Sign in with GitHub</button></p>
+    </form>
+    <p class="hint">For developers of any project listed above. Your access is read from GitHub.</p>
+    <p class="hint">osaid-review asks GitHub who you are and keeps your GitHub sign-in only for this browser session, at most 8 hours. It is deleted when you sign out.</p>
+{% else %}
     <p><button type="button" class="btn" disabled aria-disabled="true">Sign in with GitHub</button></p>
     <p class="hint">For developers of any project listed above. Your access is read from GitHub.</p>
-    <p class="hint">Signing in with GitHub is not switched on in this setup yet.</p>
+    <p class="hint">Signing in with GitHub is not switched on in this setup. Local setups sign you in automatically.</p>
+{% endif %}
   </section>
 {% endblock %}

@@ -26,6 +26,8 @@ from urllib.parse import parse_qsl, quote, urlsplit
 import requests
 from django.conf import settings
 
+from osaid_review.localmode import LIVE_READ, LIVE_RUNS
+
 from .gateway import (
     CannotCheck,
     GitHubUnavailable,
@@ -149,7 +151,34 @@ class GitHubClient:
         """One call, redirects checked by hand. Raises GitHubUnavailable for a connection
         failure or a timeout, and (unless `raise_on_trouble` is False, for a caller that wants
         to read the status itself) for a server error, a refused token or a rate limit;
-        otherwise returns the response, whatever its status."""
+        otherwise returns the response, whatever its status.
+
+        A 401 for an App installation token this process issued is answered once with a fresh
+        token (the old one was revoked or expired early), and the call is made again. Never
+        twice: a second 401 is the answer."""
+        kwargs: dict[str, Any] = {"params": params, "headers": headers, "json": json}
+        response = self._send_once(method, path, token, **kwargs)
+        if response.status_code == 401 and token:
+            from . import apps  # a 401 is rare, and apps imports this module
+
+            fresh = apps.renew_token(token)
+            if fresh:
+                response = self._send_once(method, path, fresh, **kwargs)
+        if raise_on_trouble:
+            self._raise_for_trouble(response)
+        return response
+
+    def _send_once(
+        self,
+        method: str,
+        path: str,
+        token: str | None,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        json: Any = None,
+    ) -> requests.Response:
+        """One call without the 401 renewal or the trouble check: see `_send`."""
         url = f"{API_URL}{path}"
         all_headers = {
             "Accept": "application/vnd.github+json",
@@ -189,8 +218,6 @@ class GitHubClient:
             break
         else:
             raise GitHubUnavailable("GitHub redirected too many times")
-        if raise_on_trouble:
-            self._raise_for_trouble(response)
         return response
 
     @staticmethod
@@ -361,13 +388,50 @@ class LiveGateway(GitHubClient):
 
     # ---- the one place that chooses a token
 
-    def token_for(self, repo_full_name: str) -> str | None:
-        """The token that reads this repository ("owner/repo", or just an organisation's login
-        for organisation calls); None sends no credentials (public data only).
+    @staticmethod
+    def _app_mode() -> bool:
+        """Whether reads go through GitHub Apps. In the local modes that use a personal token
+        (live-read, live-runs) they do not."""
+        return getattr(settings, "LOCAL_MODE", None) not in (LIVE_READ, LIVE_RUNS)
 
-        Live-read local mode: the personal token. Phase 2 replaces this body with App
-        installation tokens (plan 6.1) and nothing else here changes."""
-        return getattr(settings, "GITHUB_TOKEN", "") or None
+    def token_for(self, name: str) -> str | None:
+        """The token that reads a repository ("owner/repo"), or an organisation (just its
+        login, for organisation calls). None means nothing may be sent: the repository is
+        unreadable (see `_read_token`). "" asks for no particular repository: None.
+
+        Live-read and live-runs local modes: the personal token, for everything.
+
+        Otherwise, through the default connection (App A), in this order and no other:
+
+        - an organisation: App A's installation in it, else None;
+        - a repository: App A's installation on it, if there is one; else, for a public
+          repository, App A's home installation; else GITHUB_READ_TOKEN, if set (a token with
+          public read only, for the case where installation tokens cannot read public
+          repositories outside their installation); else None.
+
+        Every other piece of code asks here, so this is the one function to change."""
+        if not self._app_mode():
+            return getattr(settings, "GITHUB_TOKEN", "") or None
+        if not name:
+            return None
+        from . import apps
+
+        app = apps.default_app()
+        if "/" not in name:
+            return app.token_for_org(name)
+        installed = app.token_for_repo(name)
+        if installed:
+            return installed
+        if app.creds.installation_id and app.home_reads_public(name):
+            return app.home_token()
+        return getattr(settings, "GITHUB_READ_TOKEN", "") or None
+
+    def _read_token(self, full_name: str) -> str | None:
+        """The token for reading a repository's data. With Apps, no token means unreadable."""
+        token = self.token_for(full_name)
+        if token is None and self._app_mode():
+            raise NotFound(full_name)
+        return token
 
     def token_login(self) -> str | None:
         """The login the personal token belongs to (for the live-runs banner), asked once per
@@ -434,7 +498,7 @@ class LiveGateway(GitHubClient):
     # ---- the Gateway interface: data
 
     def get_repo(self, full_name: str) -> RepoInfo:
-        return self._get_repo(full_name, self.token_for(full_name))
+        return self._get_repo(full_name, self._read_token(full_name))
 
     def _get_repo(self, full_name: str, token: str | None) -> RepoInfo:
         owner, repo = _split(full_name)
@@ -445,7 +509,7 @@ class LiveGateway(GitHubClient):
         file_path = _file_path(path)
         if not isinstance(ref, str) or not ref:
             raise NotFound("not a valid ref")
-        token = self.token_for(full_name)
+        token = self._read_token(full_name)
         api_path = f"/repos/{owner}/{repo}/contents/{file_path}"
         response = self._send("GET", api_path, token, params={"ref": ref})
         if response.status_code != 200:
@@ -477,7 +541,7 @@ class LiveGateway(GitHubClient):
         owner, repo = _split(full_name)
         pages, complete = self._get_pages(
             f"/repos/{owner}/{repo}/pulls",
-            self.token_for(full_name),
+            self._read_token(full_name),
             params={
                 "state": "open",
                 "sort": "updated",
@@ -510,7 +574,7 @@ class LiveGateway(GitHubClient):
             raise NotFound("not a valid pull request number")
         data = self._get_json(
             f"/repos/{owner}/{repo}/pulls/{number}",
-            self.token_for(full_name),
+            self._read_token(full_name),
             f"{full_name}#{number}",
         )
         return self._pull_info(data, full_name)
@@ -582,9 +646,11 @@ class LiveGateway(GitHubClient):
                 continue
         return forks
 
-    # ---- the Gateway interface: identity (phase 2; local modes use the fixtures' people)
+    # ---- the Gateway interface: identity (local modes with invented people use the fixtures')
 
     def team_membership(self, org: str, team_slug: str, login: str) -> bool:
+        """Whether `login` is an active member of the team, read with App A's installation in
+        the organisation. CannotCheck when the App is not installed there."""
         org, slug = _name(org), _name(team_slug)
         if not _LOGIN.fullmatch(login or ""):
             return False
@@ -600,23 +666,38 @@ class LiveGateway(GitHubClient):
         raise CannotCheck(f"osaid-review cannot read the teams of {org}")
 
     def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
+        """The person's permission on the repository, one of PERMISSION_LEVELS (plan 6.3).
+
+        Way 1, where App A is installed on the repository: ask as the installation about the
+        person. Way 2, where it is not: ask GitHub for the repository as the person, with their
+        own token, and read `permissions`. That is the one branch below, and
+        settings.ACCESS_PERMISSION_VIA_USER_TOKEN switches it off if GitHub turns out to report
+        reduced permissions for a GitHub App's user token. Then, with no installation, the
+        answer is "none"."""
         owner, repo = _split(full_name)
         if not _LOGIN.fullmatch(login or ""):
             return "none"
-        response = self._send(
-            "GET",
-            f"/repos/{owner}/{repo}/collaborators/{login}/permission",
-            self.token_for(full_name),
-        )
-        if response.status_code == 200:
-            data = self._json(response)
-            if isinstance(data, dict):
-                level = normalise_permission(data.get("role_name"))
-                # A custom role has no name of ours: the broad permission still says something
-                return level if level != "none" else normalise_permission(data.get("permission"))
-            return "none"
-        # Not allowed to ask about someone else: ask as the person, who can read their own
-        if not user_token:
+        if self._app_mode():
+            from . import apps
+
+            installed = apps.default_app().token_for_repo(full_name)
+        else:
+            installed = self.token_for(full_name)
+        if installed:
+            response = self._send(
+                "GET", f"/repos/{owner}/{repo}/collaborators/{login}/permission", installed
+            )
+            if response.status_code == 200:
+                data = self._json(response)
+                if isinstance(data, dict):
+                    level = normalise_permission(data.get("role_name"))
+                    # A custom role has no name of ours: the broad permission still says something
+                    return (
+                        level if level != "none" else normalise_permission(data.get("permission"))
+                    )
+                return "none"
+            # Not allowed to ask about someone else: fall through to asking as the person
+        if not user_token or not getattr(settings, "ACCESS_PERMISSION_VIA_USER_TOKEN", True):
             return "none"
         response = self._send("GET", f"/repos/{owner}/{repo}", user_token)
         if response.status_code != 200:

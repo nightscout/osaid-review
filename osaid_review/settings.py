@@ -20,14 +20,22 @@ DEBUG = env.bool("DEBUG", default=False)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 LOCAL_MODE = None
+LOCAL_REAL_RUNS = False  # settings_local reads it; only local modes ever use it
 
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.staticfiles",
-    "accounts",
+    # Sign-in with GitHub only (no local passwords, no signup form): see accounts/adapter.py
+    "allauth",
+    "allauth.account",
+    "allauth.socialaccount",
+    "allauth.socialaccount.providers.github",
+    # registry before accounts: its start-up loads the shipped drivers and the config, which
+    # accounts' start-up checks need
     "registry",
+    "accounts",
     "pulls",
     "runs",
 ]
@@ -38,6 +46,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "allauth.account.middleware.AccountMiddleware",
     # settings_local puts automatic sign-in in front of this
     "accounts.middleware.GateMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -121,13 +130,55 @@ GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 # Sign-in and the access check. A person's access to each project is read from GitHub at
 # sign-in and again once it is this many seconds old.
 LOGIN_URL = "/accounts/login/"
+LOGIN_REDIRECT_URL = "/"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
+
+# Sign-in is GitHub's, through App A's user authorization (allauth's GitHub provider): no local
+# passwords, no signup form, nothing stored by allauth but who the person is. The one token at
+# rest is the person's own, encrypted into their session by accounts/adapter.py.
+AUTHENTICATION_BACKENDS = ["allauth.account.auth_backends.AuthenticationBackend"]
+SOCIALACCOUNT_ONLY = True
+SOCIALACCOUNT_STORE_TOKENS = False
+SOCIALACCOUNT_AUTO_SIGNUP = True
+SOCIALACCOUNT_LOGIN_ON_GET = False
+SOCIALACCOUNT_QUERY_EMAIL = False  # no address is asked for, kept or shown
+SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
+SOCIALACCOUNT_ADAPTER = "accounts.adapter.SocialAccountAdapter"
+ACCOUNT_ADAPTER = "accounts.adapter.AccountAdapter"
+ACCOUNT_SIGNUP_FIELDS = ["username*"]
+ACCOUNT_EMAIL_VERIFICATION = "none"
+ACCOUNT_LOGOUT_ON_GET = False  # signing out is a POST with a CSRF token
+GITHUB_APP_CLIENT_ID = env.str("GITHUB_APP_CLIENT_ID", default="")
+GITHUB_APP_CLIENT_SECRET = env.str("GITHUB_APP_CLIENT_SECRET", default="")
+SOCIALACCOUNT_PROVIDERS = {
+    "github": {
+        "APPS": (
+            [{"client_id": GITHUB_APP_CLIENT_ID, "secret": GITHUB_APP_CLIENT_SECRET}]
+            if GITHUB_APP_CLIENT_ID and GITHUB_APP_CLIENT_SECRET
+            else []
+        ),
+        "SCOPE": [],  # a GitHub App's user token carries the App's permissions, not scopes
+    }
+}
+# Fernet key (url-safe base64, 32 bytes) that encrypts the person's GitHub token in their
+# session. Required outside local mode; settings_local derives one when it is absent.
+SESSION_TOKEN_KEY = env.str("SESSION_TOKEN_KEY", default="")
+# What a repository's permission rule reads, when the App is not installed on the repository:
+# the person's own token (plan 6.3, way 2). Switch off if GitHub reports reduced permissions
+# for a GitHub App's user token; the rule then cannot be checked there.
+ACCESS_PERMISSION_VIA_USER_TOKEN = env.bool("ACCESS_PERMISSION_VIA_USER_TOKEN", default=True)
+# Whether start-up verifies every connection's credentials (accounts/startup.py). Local modes
+# and tests have none to verify.
+GITHUB_STARTUP_CHECKS = True
 
 # The registry of projects and strategies, and the links its page shows
 PROJECTS_CONFIG = Path(
     env.str("PROJECTS_CONFIG", default=str(BASE_DIR / "config" / "projects.toml"))
 )
 GITHUB_APP_SLUG = env.str("GITHUB_APP_SLUG", default="osaid-review")
+# An optional fallback for reading public repositories the App's tokens cannot (plan 7.1): a
+# fine-grained token with public read only. Never used for a private repository.
+GITHUB_READ_TOKEN = env.str("GITHUB_READ_TOKEN", default="")
 DOCS_BASE_URL = env.str(
     "DOCS_BASE_URL", default="https://github.com/nightscout/osaid-review/blob/main/docs/"
 )
@@ -148,6 +199,8 @@ PULLS_FORKS_SESSION_SECONDS = env.int(
 # Starting runs. The stand-in driver of local mode moves a run on one step this often, and takes
 # its step names (and each strategy's own) from this file.
 FAKE_DRIVER_STEP_SECONDS = env.int("FAKE_DRIVER_STEP_SECONDS", default=5)
+# A run still "starting" this long after it was asked for becomes "could not start"
+RUN_START_TIMEOUT_SECONDS = env.int("RUN_START_TIMEOUT_SECONDS", default=600)
 FAKE_RUNS_FILE = BASE_DIR / "fixtures" / "fake_runs.toml"
 FAKE_ARTIFACTS_ROOT = BASE_DIR / "fixtures" / "artifacts"
 

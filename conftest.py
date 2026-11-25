@@ -20,11 +20,13 @@ def _clean_github_state():
     """No simulated outage, and no overridden gateway, carries over from one test to the next."""
     from django.core.cache import cache
 
-    from github import set_gateway
+    from github import apps, set_gateway
 
     cache.clear()
+    apps.reset()
     yield
     cache.clear()
+    apps.reset()
     set_gateway(None)
 
 

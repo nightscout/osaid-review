@@ -20,6 +20,8 @@ from github.gateway import at_least
 from registry import get_registry
 from registry.model import Project
 
+from . import session_token
+
 SESSION_KEY = "access"
 
 
@@ -40,9 +42,10 @@ class Decision:
 
 
 def user_token(request: HttpRequest) -> str | None:
-    """The person's GitHub token, for the permission rule. None in local mode; real sign-in
-    supplies it from the session. It is never logged or shown."""
-    return None
+    """The person's GitHub token, for the permission rule and "Your repositories" and for
+    nothing else. Real sign-in keeps it encrypted in the session (accounts.session_token);
+    people signed in locally have none. Never log it, show it, or hand it to a driver."""
+    return session_token.load(getattr(request, "session", None))
 
 
 def decide(project: Project, gateway: Gateway, login: str, token: str | None) -> Decision:
@@ -92,12 +95,16 @@ def _stored(request: HttpRequest) -> tuple[dict[str, Decision], float] | None:
     return decisions, checked
 
 
-def _store(request: HttpRequest, decisions: dict[str, Decision], checked: float) -> None:
-    session = getattr(request, "session", None)
-    if session is None:
-        return
+def decide_all(gateway: Gateway, login: str, token: str | None) -> dict[str, Decision]:
+    """The decision for every project, in the registry's order, read from GitHub now. Raises
+    GitHubUnavailable when GitHub cannot be reached."""
+    return {p.key: decide(p, gateway, login, token) for p in get_registry().projects}
+
+
+def remember(session, login: str, decisions: dict[str, Decision], checked: float) -> None:
+    """Keep the decisions in the session with the time they were checked."""
     session[SESSION_KEY] = {
-        "login": request.user.get_username(),
+        "login": login,
         "checked_at": checked,
         "allowed": sorted(key for key, d in decisions.items() if d.allowed),
         "decisions": {key: asdict(d) for key, d in decisions.items()},
@@ -120,8 +127,10 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     gateway = get_gateway()
     login = request.user.get_username()
     token = user_token(request)
-    decisions = {p.key: decide(p, gateway, login, token) for p in get_registry().projects}
-    _store(request, decisions, now())
+    decisions = decide_all(gateway, login, token)
+    session = getattr(request, "session", None)
+    if session is not None:
+        remember(session, login, decisions, now())
     return decisions
 
 
@@ -134,5 +143,6 @@ def start_projects(request: HttpRequest) -> frozenset[str]:
 def expire(request: HttpRequest) -> None:
     """Make the next request ask GitHub again, keeping what is known until it answers."""
     stored = _stored(request)
-    if stored is not None:
-        _store(request, stored[0], 0.0)
+    session = getattr(request, "session", None)
+    if stored is not None and session is not None:
+        remember(session, request.user.get_username(), stored[0], 0.0)

@@ -2,8 +2,10 @@
 everything a request says is checked on the server, and nothing in it chooses the backend."""
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import drivers
+from accounts import access, session_token
 from drivers import Started
 from runs.models import AuditEvent, TestRun
 from tests.pulls_helpers import (
@@ -293,10 +295,22 @@ def test_no_session_token_reaches_a_driver_or_a_run(
     monkeypatch.setitem(drivers.base._DRIVERS, "recorder", recorder)
     use_registry(DEPLOYED.replace('driver = "fake"', 'driver = "recorder"'))
     secret = "gho_this-is-the-users-github-token"
-    monkeypatch.setattr("accounts.access.user_token", lambda request: secret)
     user = django_user_model.objects.create(username="someone")
     client.force_login(user)
-    session_key = client.session.session_key
+    # The token as real sign-in keeps it: encrypted in the session, readable through user_token
+    session = client.session
+    session_token.store(session, secret, datetime.now(UTC) + timedelta(hours=1))
+    session.save()
+    ciphertext = session[session_token.SESSION_KEY]["token"]
+    session_key = session.session_key
+    seen = []
+    real_user_token = access.user_token
+
+    def spying_user_token(request):
+        seen.append(real_user_token(request))
+        return seen[-1]
+
+    monkeypatch.setattr("accounts.access.user_token", spying_user_token)
 
     data = {"project": "demo", "strategy": "s", "f_note": "hello"}
     assert client.post(PR + "test/", data).status_code == 200
@@ -310,6 +324,8 @@ def test_no_session_token_reaches_a_driver_or_a_run(
     )
     everything += json.dumps(list(AuditEvent.objects.values("inputs", "detail")))
     assert secret not in everything and session_key not in everything
+    assert ciphertext not in everything
+    assert secret in seen  # the app did read it, for the access check, and for nothing else
     assert "csrf" not in everything.lower()
     # what the driver did get: the run's own facts and the inputs
     assert recorder.calls[0]["inputs"] == {"extra": "jwoglom/TandemKit#9004", "note": "hello"}

@@ -10,7 +10,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from github.fixtures import simulate_outage
-from osaid_review.localmode import assert_local_safe
+from osaid_review.localmode import AUTO_SIGN_IN_MODES, assert_local_safe
 
 from .access import expire
 from .local_users import find_local_user, load_local_users
@@ -22,8 +22,11 @@ SESSION_KEY = "local_login"
 class LocalAutoLoginMiddleware:
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         # Refuses to be installed anywhere but a local, SQLite, DEBUG setup
-        if not settings.LOCAL_MODE:
-            raise ImproperlyConfigured("Automatic sign-in needs LOCAL_MODE.")
+        if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES:
+            raise ImproperlyConfigured(
+                "Automatic sign-in needs an offline, live-read or live-runs LOCAL_MODE: "
+                "with real sign-in, GitHub signs people in."
+            )
         assert_local_safe(settings.DEBUG, settings.DATABASES, settings.ALLOWED_HOSTS)
         self.get_response = get_response
 
@@ -59,10 +62,14 @@ def set_outage(request: HttpRequest) -> HttpResponse:
     """Turn the simulated GitHub outage on or off ("state" is "on" or anything else for off).
     Only routed in local mode.
 
-    The person's last access check is marked old, so the very next page asks GitHub again:
-    the outage is seen at once, and so is its end."""
-    simulate_outage(request.POST.get("state") == "on")
-    expire(request)
+    Turning it on keeps the person's last access check, so the next pages show what an outage
+    looks like while reading GitHub (saved lists, "as of" notices). "recheck" also marks that
+    check old, so the next page asks GitHub again and shows the access outage page. Turning it
+    off always re-checks, so the end of the outage is seen at once."""
+    on = request.POST.get("state") == "on"
+    simulate_outage(on)
+    if not on or request.POST.get("recheck") == "1":
+        expire(request)
     target = request.POST.get("next", "")
     if not url_has_allowed_host_and_scheme(target, {request.get_host()}):
         target = "/"

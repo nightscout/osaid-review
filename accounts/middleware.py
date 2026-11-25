@@ -7,6 +7,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 
 from github import GitHubUnavailable
+from osaid_review.localmode import AUTO_SIGN_IN_MODES
 
 from .access import project_decisions
 from .paths import SIGN_IN_PREFIX, is_always_open
@@ -35,9 +36,9 @@ class GateMiddleware:
         except GitHubUnavailable:
             return render(request, "accounts/unavailable.html", {"title": "Sign-in"}, status=503)
         if not any(d.allowed for d in decisions.values()):
-            if not settings.LOCAL_MODE:
+            if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES:
                 logout(request)
-            # Locally the selected person stays signed in, so the refusal persists and the
-            # footer can switch to someone else
+            # With automatic sign-in the selected person stays signed in, so the refusal
+            # persists and the footer can switch to someone else
             return render(request, "accounts/denied.html", {"title": "Access denied"}, status=403)
         return self.get_response(request)

@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 import pytest
 import requests
 import responses
-from django.core.exceptions import ImproperlyConfigured
 
 from github import (
     CannotCheck,
@@ -27,6 +26,8 @@ TOKEN = "ghp_SECRETSECRETSECRET1234567890"
 
 @pytest.fixture
 def gw(settings) -> LiveGateway:
+    """The gateway as live-read local mode uses it: one personal token for everything."""
+    settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = TOKEN
     return LiveGateway()
 
@@ -107,6 +108,7 @@ def test_requests_carry_the_headers_and_the_token(gw, mocked):
 
 
 def test_no_token_sends_no_credentials(settings, mocked):
+    settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = ""
     mocked.get(f"{API}/repos/nightscout/Trio", json=repo_json())
     LiveGateway().get_repo("nightscout/Trio")
@@ -453,6 +455,7 @@ def test_token_login_asks_once_per_process(gw, mocked):
 
 
 def test_token_login_is_none_without_a_token_or_an_answer(settings, mocked):
+    settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = ""
     assert LiveGateway().token_login() is None
     assert len(mocked.calls) == 0
@@ -553,6 +556,7 @@ def test_team_membership(gw, mocked):
 
 
 def test_team_membership_without_a_token_cannot_be_checked(settings, mocked):
+    settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = ""
     with pytest.raises(CannotCheck):
         LiveGateway().team_membership("nightscout", "x", "example-dev")
@@ -783,7 +787,8 @@ def test_the_composite_sends_data_to_github_and_identity_to_the_fixtures(setting
     assert len(mocked.calls) == n  # identity made no request
 
 
-def test_outside_local_mode_there_is_still_no_gateway(settings):
+def test_outside_local_mode_the_gateway_is_the_live_one_reading_through_apps(settings):
     settings.LOCAL_MODE = None
-    with pytest.raises(ImproperlyConfigured):
-        get_gateway()
+    assert isinstance(get_gateway(), LiveGateway)
+    settings.LOCAL_MODE = "real-sign-in"
+    assert isinstance(get_gateway(), LiveGateway)

@@ -1,0 +1,432 @@
+"""Sign-in with GitHub (allauth, App A's user authorization), end to end against canned HTTP:
+who gets in, what the session holds, and that the person's token is kept encrypted, briefly, and
+only for what it is for."""
+
+import json
+import logging
+from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+import requests
+import responses
+from allauth.socialaccount.models import SocialAccount, SocialToken
+from django.contrib.sessions.models import Session
+from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
+
+from accounts import access, session_token
+from github import GitHubUnavailable
+from github.fixtures import FixtureGateway, Identity, simulate_outage
+from tests.conftest import SHIPPED_FIXTURES
+
+ACCESS_TOKEN = "ghu_THE_USERS_ACCESS_TOKEN_0123456789"
+REFRESH_TOKEN = "ghr_THE_USERS_REFRESH_TOKEN_0123456789"
+TOKEN_URL = "https://github.com/login/oauth/access_token"
+USER_URL = "https://api.github.com/user"
+
+
+class RecordingGateway(FixtureGateway):
+    """The fixtures, noting the token the permission rule is handed."""
+
+    def repo_permission(self, full_name, login, user_token):
+        self.tokens = [*getattr(self, "tokens", []), user_token]
+        return super().repo_permission(full_name, login, user_token)
+
+
+@pytest.fixture(autouse=True)
+def _app_a(db, settings):
+    """App A's sign-in credentials, as a deployment sets them (invented values)."""
+    settings.SOCIALACCOUNT_PROVIDERS = {
+        "github": {
+            "APPS": [{"client_id": "Iv1.invented", "secret": "invented-secret"}],
+            "SCOPE": [],
+        }
+    }
+
+
+@pytest.fixture
+def mocked():
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        yield mock
+
+
+@pytest.fixture
+def team_member(use_gateway):
+    """A gateway that lets "example-dev" in (the team the first project names)."""
+    return use_gateway(
+        RecordingGateway.from_path(
+            SHIPPED_FIXTURES,
+            {
+                "example-dev": Identity(teams={"nightscout/trio-codeowners"}),
+                "other-dev": Identity(teams={"nightscout/trio-codeowners"}),
+                "outsider": Identity(),
+            },
+        )
+    )
+
+
+def github_says(
+    mocked,
+    login="example-dev",
+    uid=4242,
+    access_token=ACCESS_TOKEN,
+    expires_in=28800,
+    **profile,
+):
+    mocked.post(
+        TOKEN_URL,
+        json={
+            "access_token": access_token,
+            "refresh_token": REFRESH_TOKEN,
+            "expires_in": expires_in,
+            "refresh_token_expires_in": 15811200,
+            "token_type": "bearer",
+        },
+    )
+    mocked.get(
+        USER_URL,
+        json={
+            "id": uid,
+            "login": login,
+            "name": "Example Developer",
+            "email": "example-dev@example.org",
+            "avatar_url": "https://avatars.example.org/u/4242",
+            "bio": "writes things",
+            "location": "Somewhere",
+            **profile,
+        },
+    )
+
+
+def go_to_github_and_back(client, code="a-code"):
+    """The browser's two trips: the sign-in button, then GitHub's redirect to the callback."""
+    start = client.post("/accounts/github/login/", {"process": "login"})
+    assert start.status_code == 302
+    target = urlsplit(start["Location"])
+    assert target.netloc == "github.com" and target.path == "/login/oauth/authorize"
+    query = parse_qs(target.query)
+    assert query["redirect_uri"][0].endswith("/accounts/github/login/callback/")
+    return client.get(
+        "/accounts/github/login/callback/", {"code": code, "state": query["state"][0]}
+    )
+
+
+def sign_in(client, mocked, **kwargs):
+    github_says(mocked, **kwargs)
+    return go_to_github_and_back(client)
+
+
+def signed_in(client) -> bool:
+    return "_auth_user_id" in client.session
+
+
+def stored_row(client) -> str:
+    return Session.objects.get(session_key=client.session.session_key).session_data
+
+
+# ---------------------------------------------------------------- the button
+
+
+def test_the_sign_in_button_posts_to_githubs_login_and_the_gate_sends_people_there(client):
+    gate = client.get("/runs/?x=1")
+    assert gate.status_code == 302
+    assert gate["Location"].startswith("/accounts/login/?next=")
+    page = client.get(gate["Location"]).content.decode()
+    assert '<form method="post" action="/accounts/github/login/">' in page
+    assert "Sign in with GitHub" in page and "disabled" not in page
+
+
+def test_the_login_page_is_open_to_the_gate_and_so_is_the_callback(client):
+    assert client.get("/accounts/login/").status_code == 200
+    # an error on the callback is allauth's, not the gate's redirect to sign-in
+    assert client.get("/accounts/github/login/callback/").status_code == 302
+
+
+def test_nothing_else_of_allauth_is_routed(client):
+    for path in ("/accounts/signup/", "/accounts/password/reset/", "/accounts/email/"):
+        assert client.get(path).status_code == 404
+        assert client.post(path, {}).status_code == 404
+
+
+def test_signing_in_by_get_does_not_start_anything(client):
+    response = client.get("/accounts/github/login/")
+    assert response.status_code == 200  # allauth's own confirmation page: nothing was sent
+    assert "github.com/login/oauth" not in response.content.decode()
+
+
+# ---------------------------------------------------------------- a successful sign-in
+
+
+def test_a_person_who_passes_a_rule_is_signed_in_with_an_encrypted_token(
+    client, mocked, team_member
+):
+    response = sign_in(client, mocked)
+    assert response.status_code == 302 and response["Location"] == "/"
+    assert signed_in(client)
+    session = client.session
+    record = session[session_token.SESSION_KEY]
+    assert record["token"] != ACCESS_TOKEN
+    dumped = json.dumps(dict(session.items()), default=str)
+    for secret in (ACCESS_TOKEN, REFRESH_TOKEN):
+        assert secret not in dumped
+        assert secret not in stored_row(client)
+        assert secret not in json.dumps(
+            session.get_decoded() if hasattr(session, "get_decoded") else {}
+        )
+    assert session_token.load(session) == ACCESS_TOKEN
+    # the page works, and the person is who GitHub says
+    assert client.get("/strategies/").status_code == 200
+    assert client.get("/strategies/").wsgi_request.user.get_username() == "example-dev"
+
+
+def test_the_token_is_what_the_permission_rule_is_handed(client, mocked, team_member):
+    sign_in(client, mocked)
+    request = client.get("/strategies/").wsgi_request
+    assert access.user_token(request) == ACCESS_TOKEN
+    access.expire(request)
+    client.get("/strategies/")
+    assert set(team_member.tokens) == {ACCESS_TOKEN}
+
+
+def test_allauth_stores_no_token_and_no_more_of_the_person_than_the_tool_uses(
+    client, mocked, team_member, django_user_model
+):
+    sign_in(client, mocked)
+    assert SocialToken.objects.count() == 0
+    account = SocialAccount.objects.get()
+    assert account.extra_data == {"id": 4242, "login": "example-dev"}
+    user = django_user_model.objects.get()
+    assert user.get_username() == "example-dev"
+    assert user.email == "" and user.first_name == "" and user.last_name == ""
+    assert not user.has_usable_password()
+
+
+def test_the_refresh_token_is_discarded(client, mocked, team_member, monkeypatch):
+    from allauth.socialaccount.providers.oauth2.views import OAuth2Adapter
+
+    seen = {}
+    original = OAuth2Adapter.parse_token
+
+    def parse(self, data):
+        token = original(self, data)
+        seen["token"] = token
+        assert token.token_secret == REFRESH_TOKEN  # it did arrive
+        return token
+
+    monkeypatch.setattr(OAuth2Adapter, "parse_token", parse)
+    sign_in(client, mocked)
+    assert seen["token"].token_secret == ""
+    assert REFRESH_TOKEN not in json.dumps(dict(client.session.items()), default=str)
+
+
+def test_the_session_ends_with_the_token_and_in_any_case_within_eight_hours(
+    client, mocked, team_member
+):
+    sign_in(client, mocked, expires_in=3600)
+    left = client.session.get_expiry_date() - timezone.now()
+    assert timedelta(minutes=55) < left <= timedelta(hours=1)
+    assert client.session.get_expiry_age() <= 3600
+
+
+def test_a_token_that_would_outlive_eight_hours_is_cut_to_eight(client, mocked, team_member):
+    sign_in(client, mocked, expires_in=10 * 3600)
+    left = client.session.get_expiry_date() - timezone.now()
+    assert timedelta(hours=7, minutes=55) < left <= timedelta(hours=8)
+
+
+def test_the_session_does_not_slide_when_it_is_saved_again(client, mocked, team_member):
+    sign_in(client, mocked, expires_in=3600)
+    first = client.session.get_expiry_date()
+    for _ in range(3):
+        client.get("/strategies/")
+    assert client.session.get_expiry_date() == first
+
+
+def test_an_expired_token_is_not_handed_out(client, mocked, team_member, monkeypatch):
+    sign_in(client, mocked, expires_in=3600)
+    request = client.get("/strategies/").wsgi_request
+    assert access.user_token(request) == ACCESS_TOKEN
+    monkeypatch.setattr(session_token, "now", lambda: timezone.now().timestamp() + 3601)
+    assert access.user_token(request) is None
+
+
+def test_the_access_decided_at_sign_in_is_kept_so_nothing_is_asked_again(
+    client, mocked, team_member
+):
+    sign_in(client, mocked)
+    session = client.session
+    assert session["access"]["login"] == "example-dev"
+    assert "trio" in session["access"]["allowed"]
+
+
+def test_the_page_after_sign_in_is_the_one_asked_for(client, mocked, team_member):
+    github_says(mocked)
+    start = client.post("/accounts/github/login/", {"process": "login", "next": "/runs/"})
+    state = parse_qs(urlsplit(start["Location"]).query)["state"][0]
+    done = client.get("/accounts/github/login/callback/", {"code": "c", "state": state})
+    assert done["Location"] == "/runs/"
+
+
+def test_signing_in_as_someone_else_replaces_the_token(client, mocked, team_member):
+    sign_in(client, mocked, login="example-dev", uid=1, access_token="ghu_FIRSTPERSON")
+    sign_in(client, mocked, login="other-dev", uid=2, access_token="ghu_SECONDPERSON")
+    assert session_token.load(client.session) == "ghu_SECONDPERSON"
+    assert client.session["access"]["login"] == "other-dev"
+    assert "ghu_FIRSTPERSON" not in stored_row(client)
+
+
+def test_a_person_who_renamed_on_github_keeps_their_account_under_the_new_name(
+    client, mocked, team_member, django_user_model
+):
+    sign_in(client, mocked, login="example-dev", uid=7)
+    client.post("/accounts/logout/")
+    team_member.identities["renamed-dev"] = Identity(teams={"nightscout/trio-codeowners"})
+    sign_in(client, mocked, login="renamed-dev", uid=7)
+    assert django_user_model.objects.get().get_username() == "renamed-dev"
+    assert client.session["access"]["login"] == "renamed-dev"
+
+
+def test_a_name_is_never_two_people(client, mocked, team_member, django_user_model):
+    old = django_user_model.objects.create(username="example-dev")  # an invented local user
+    sign_in(client, mocked, login="example-dev", uid=9)
+    new = client.get("/strategies/").wsgi_request.user
+    assert new.get_username() == "example-dev" and new.pk != old.pk
+    old.refresh_from_db()
+    assert old.get_username() != "example-dev"
+
+
+# ---------------------------------------------------------------- refusals
+
+
+def test_a_person_who_passes_no_rule_is_refused_and_not_signed_in(client, mocked, team_member):
+    response = sign_in(client, mocked, login="outsider", uid=5)
+    assert response.status_code == 403
+    assert "Access denied" in response.content.decode()
+    assert not signed_in(client)
+    assert session_token.SESSION_KEY not in client.session
+    assert "access" not in client.session
+    assert client.get("/").status_code == 302  # still behind the gate
+
+
+def test_with_github_down_the_person_gets_the_503_page_and_is_not_signed_in(
+    client, mocked, team_member
+):
+    simulate_outage(True)
+    response = sign_in(client, mocked)
+    assert response.status_code == 503
+    assert "Could not verify your access with GitHub" in response.content.decode()
+    assert not signed_in(client)
+    assert session_token.SESSION_KEY not in client.session
+
+
+def test_github_down_while_signing_in_does_not_sign_out_anyone_else(
+    client, mocked, team_member, django_user_model
+):
+    sign_in(client, mocked)
+    assert signed_in(client)
+    simulate_outage(True)
+    response = go_to_github_and_back(client)  # the token and profile calls are mocked above
+    assert response.status_code == 503
+    assert signed_in(client)  # revoked nobody
+
+
+def test_a_failure_talking_to_github_during_sign_in_is_the_503_page(client, mocked, team_member):
+    mocked.post(TOKEN_URL, body=requests.ConnectionError("down"))
+    response = go_to_github_and_back(client)
+    assert response.status_code == 503 and not signed_in(client)
+
+
+def test_a_cancelled_sign_in_goes_back_to_the_sign_in_page(client, team_member):
+    start = client.post("/accounts/github/login/", {"process": "login"})
+    state = parse_qs(urlsplit(start["Location"]).query)["state"][0]
+    response = client.get(
+        "/accounts/github/login/callback/", {"error": "access_denied", "state": state}
+    )
+    assert response.status_code == 302 and response["Location"] == "/accounts/login/"
+    assert not signed_in(client)
+
+
+def test_a_forged_state_does_not_sign_anyone_in(client, mocked, team_member):
+    github_says(mocked)
+    response = client.get("/accounts/github/login/callback/", {"code": "c", "state": "forged"})
+    assert response.status_code == 302 and response["Location"] == "/accounts/login/"
+    assert not signed_in(client)
+
+
+def test_a_reply_with_no_login_is_refused(client, mocked, team_member):
+    github_says(mocked, login=None)
+    assert go_to_github_and_back(client).status_code == 403
+    assert not signed_in(client)
+
+
+# ---------------------------------------------------------------- sign-out
+
+
+def test_signing_out_deletes_the_token_and_the_session(client, mocked, team_member):
+    sign_in(client, mocked)
+    key = client.session.session_key
+    assert session_token.load(client.session) == ACCESS_TOKEN
+    response = client.post("/accounts/logout/")
+    assert response.status_code == 302
+    assert not signed_in(client)
+    assert session_token.SESSION_KEY not in client.session
+    assert not Session.objects.filter(session_key=key).exists()
+    assert not any(
+        ACCESS_TOKEN in row for row in Session.objects.values_list("session_data", flat=True)
+    )
+
+
+def test_signing_out_is_a_post_with_a_csrf_token(db, mocked, team_member):
+    from django.test import Client
+
+    strict = Client(enforce_csrf_checks=True)
+    assert strict.post("/accounts/logout/").status_code == 403
+    assert strict.get("/accounts/logout/").status_code == 405  # never on a GET
+
+
+# ---------------------------------------------------------------- no secret in logs or messages
+
+
+def test_nothing_secret_is_logged_during_sign_in_or_sign_out(client, mocked, team_member, caplog):
+    with caplog.at_level(logging.DEBUG):
+        sign_in(client, mocked)
+        client.get("/strategies/")
+        client.post("/accounts/logout/")
+        sign_in(client, mocked, login="outsider", uid=5)
+    for secret in (ACCESS_TOKEN, REFRESH_TOKEN, "a-code"):
+        assert secret not in caplog.text
+
+
+# ---------------------------------------------------------------- the key
+
+
+def test_the_session_key_must_be_set_and_well_formed(settings):
+    settings.SESSION_TOKEN_KEY = ""
+    with pytest.raises(ImproperlyConfigured, match="SESSION_TOKEN_KEY is not set"):
+        session_token.fernet()
+    settings.SESSION_TOKEN_KEY = "not-a-key-SUPERSECRETVALUE"
+    with pytest.raises(ImproperlyConfigured) as error:
+        session_token.fernet()
+    assert "SESSION_TOKEN_KEY" in str(error.value) and "SUPERSECRETVALUE" not in str(error.value)
+
+
+def test_a_token_made_under_another_key_is_not_read(settings):
+    from cryptography.fernet import Fernet
+
+    session = {}
+    session_token.store(session, ACCESS_TOKEN, timezone.now() + timedelta(hours=1))
+    assert session_token.load(session) == ACCESS_TOKEN
+    settings.SESSION_TOKEN_KEY = Fernet.generate_key().decode()
+    assert session_token.load(session) is None
+
+
+def test_a_damaged_value_is_no_token(settings):
+    for value in ("junk", {"token": 5}, {"v": 1, "token": "x", "expires_at": "soon"}, None):
+        assert session_token.load({session_token.SESSION_KEY: value}) is None
+
+
+def test_github_unavailable_is_what_the_access_check_raises_for_the_adapter(team_member):
+    simulate_outage(True)
+    with pytest.raises(GitHubUnavailable):
+        access.decide_all(team_member, "example-dev", ACCESS_TOKEN)

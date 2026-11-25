@@ -9,6 +9,7 @@ dependencies = [
     "PyJWT[crypto]>=2.9",
     "requests>=2.32",
     "cryptography>=44",
+    "django-allauth[socialaccount]>=65",
 ]
 
 [project.optional-dependencies]

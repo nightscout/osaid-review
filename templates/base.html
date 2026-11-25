@@ -41,7 +41,7 @@
 {% if user.is_authenticated %}
     <span>Signed in as {{ user.get_username }}</span>
 {% endif %}
-{% if local_mode %}
+{% if local_switcher %}
     <form method="post" action="{% url 'local_switch' %}" class="switcher" data-autosubmit>
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
@@ -59,6 +59,15 @@
       <input type="hidden" name="state" value="{% if github_outage %}off{% else %}on{% endif %}">
       <button type="submit" class="btn quiet">{% if github_outage %}End simulated GitHub outage{% else %}Simulate GitHub outage{% endif %}</button>
     </form>
+{% if github_outage %}
+    <form method="post" action="{% url 'local_outage' %}" class="switcher">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="state" value="on">
+      <input type="hidden" name="recheck" value="1">
+      <button type="submit" class="btn quiet">Re-check my access now</button>
+    </form>
+{% endif %}
 {% endif %}
   </footer>
 </body>

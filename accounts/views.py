@@ -1,6 +1,7 @@
 from django.contrib.auth import logout
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
+from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST, require_safe
 
@@ -20,18 +21,29 @@ def safe_next(request: HttpRequest, value: str) -> str:
 
 @require_safe
 def sign_in(request: HttpRequest) -> HttpResponse:
-    """Where an unauthenticated address lands. The button is inert until real sign-in exists."""
+    """Where an unauthenticated address lands. The button posts to GitHub's sign-in, where it is
+    routed (not in the local modes that sign people in automatically)."""
     if request.user.is_authenticated:
         return HttpResponseRedirect(safe_next(request, request.GET.get("next", "")))
     names = [p.name for p in get_registry().projects]
+    try:
+        github_login_url = reverse("github_login")
+    except NoReverseMatch:
+        github_login_url = None
     return render(
         request,
         "accounts/sign_in.html",
-        {"title": "Sign in", "projects_sentence": names_sentence(names)},
+        {
+            "title": "Sign in",
+            "projects_sentence": names_sentence(names),
+            "github_login_url": github_login_url,
+            "next": safe_next(request, request.GET.get("next", "")),
+        },
     )
 
 
 @require_POST
 def sign_out(request: HttpRequest) -> HttpResponse:
+    """Flushes the session: with it go the person's encrypted GitHub token and their access."""
     logout(request)
     return HttpResponseRedirect("/")

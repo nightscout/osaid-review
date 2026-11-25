@@ -10,9 +10,13 @@ _TEST_ENV = {
 for _name, _value in _TEST_ENV.items():
     os.environ[_name] = _value
 
+from cryptography.fernet import Fernet  # noqa: E402
+
 from .settings import *  # noqa: E402
 
 DEBUG = False
+GITHUB_STARTUP_CHECKS = False  # tests set up the credentials they need
+SESSION_TOKEN_KEY = Fernet.generate_key().decode()
 SECURE_SSL_REDIRECT = False
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

@@ -208,12 +208,13 @@ def test_a_bad_identity_is_refused():
         Identity(permissions={"a/b": "owner"})
 
 
-def test_the_gateway_is_the_fixtures_locally_and_nothing_elsewhere(local_mode, settings):
+def test_the_gateway_is_the_fixtures_locally_and_the_live_one_elsewhere(local_mode, settings):
+    from github.live import LiveGateway
+
     assert isinstance(get_gateway(), FixtureGateway)
     assert get_gateway() is get_gateway()
     settings.LOCAL_MODE = None
-    with pytest.raises(ImproperlyConfigured, match="no GitHub gateway configured"):
-        get_gateway()
+    assert isinstance(get_gateway(), LiveGateway)
 
 
 def test_use_gateway_puts_the_old_one_back(use_gateway, settings):
@@ -222,5 +223,4 @@ def test_use_gateway_puts_the_old_one_back(use_gateway, settings):
     use_gateway(mine)
     assert get_gateway() is mine
     github.set_gateway(None)
-    with pytest.raises(ImproperlyConfigured):
-        get_gateway()
+    assert get_gateway() is not mine
