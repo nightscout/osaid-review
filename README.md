@@ -4,7 +4,7 @@ A web app for starting tests of pull requests to open-source automated insulin d
 software, and reading the results. It is built and run by people who maintain that software.
 It is not a medical device and gives no medical or dosing advice.
 
-Status: the scaffold and the registry (`config/projects.toml`, the Test strategies page). The other pages are placeholders until later milestones fill them in.
+Status: the scaffold, the registry (`config/projects.toml`, the Test strategies page), the GitHub gateway and access gate, and the pull request pages (lists, one pull request with its strategy picker, Your repositories). Runs are a placeholder until later milestones fill them in.
 
 ## Run it locally
 
@@ -26,6 +26,11 @@ top of every page says the app is in local mode.
 `.venv/bin/python manage.py check_config [path]`; CI runs it too, and a bad file stops start-up.
 Settings from the environment: `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG` (default
 `osaid-review`, used for the install link) and `DOCS_BASE_URL` (where the docs are linked from).
+
+Pull requests are read from GitHub when a page needs them and saved: a repository's list is read again
+once it is 3 minutes old (`PULLS_FRESH_SECONDS`), a project's repository list (its root, the
+submodules in the root's `.gitmodules`, its extra repositories) once an hour. `manage.py sync_prs
+[project]` reads them now; `seed_demo` does so for every project.
 
 Optional environment variables (local mode only):
 

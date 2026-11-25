@@ -1,0 +1,106 @@
+"""Shared pieces of the pull request tests (not collected as tests)."""
+
+import tomllib
+from pathlib import Path
+
+from accounts.local_users import load_local_users
+from github.fixtures import FixtureGateway, Identity
+from registry.testing import CONNECTIONS
+from tests.conftest import SHIPPED_FIXTURES
+
+SHIPPED_CONFIG = Path(__file__).resolve().parent.parent / "config" / "projects.toml"
+SWITCH = "/accounts/local/switch/"
+
+# The shipped projects with fork support on for all of them
+FORKS_ON = SHIPPED_CONFIG.read_text().replace("forks = false", "forks = true")
+
+# A strategy for the second project, so one repository (listed by both) offers two, each with its
+# own access rule
+SECOND_STRATEGY = """
+[projects.loop.strategies.check]
+label = "Build check"
+summary = "Builds the pull request and starts it."
+runs_on = "Some machines"
+typical_minutes = [5, 10]
+max_active = 3
+max_per_user_per_day = 4
+driver = "fake"
+result = "osaid_review_result"
+"""
+WITH_SECOND_STRATEGY = FORKS_ON + SECOND_STRATEGY
+
+# And one for the third, whose people need write access to its repository
+THIRD_STRATEGY = """
+[projects.nocturne.strategies.check]
+label = "Smoke test"
+summary = "Opens the app and looks around."
+runs_on = "A cloud runner"
+typical_minutes = [3, 6]
+max_active = 2
+max_per_user_per_day = 5
+driver = "fake"
+result = "osaid_review_result"
+"""
+WITH_ALL_STRATEGIES = WITH_SECOND_STRATEGY + THIRD_STRATEGY
+
+
+def shipped_data() -> dict:
+    with SHIPPED_FIXTURES.open("rb") as handle:
+        return tomllib.load(handle)
+
+
+def local_identities() -> dict[str, Identity]:
+    return {
+        user.login: Identity(teams=set(user.teams), permissions=dict(user.permissions))
+        for user in load_local_users()
+    }
+
+
+def gateway_from(data: dict) -> FixtureGateway:
+    return FixtureGateway.from_data(data, local_identities())
+
+
+def shipped_gateway() -> FixtureGateway:
+    return gateway_from(shipped_data())
+
+
+class Spy:
+    """Wraps a gateway and records every call as (method, *args)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.calls: list[tuple] = []
+
+    def __getattr__(self, name):
+        attribute = getattr(self.inner, name)
+        if not callable(attribute):
+            return attribute
+
+        def recorded(*args, **kwargs):
+            self.calls.append((name, *args))
+            return attribute(*args, **kwargs)
+
+        return recorded
+
+    def count(self, name: str) -> int:
+        return sum(1 for call in self.calls if call[0] == name)
+
+    def reset(self) -> None:
+        self.calls.clear()
+
+
+def post(client, path, **data):
+    client.get("/strategies/")  # makes sure the CSRF cookie exists
+    data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+    return client.post(path, data)
+
+
+def switch(client, login):
+    return post(client, SWITCH, login=login, next="/")
+
+
+def body(response) -> str:
+    return response.content.decode()
+
+
+__all__ = ["CONNECTIONS"]

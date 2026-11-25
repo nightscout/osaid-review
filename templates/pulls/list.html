@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Pull requests</h1>
+{% include "partials/project_bar.html" %}
+  <div class="row filters">
+    <form method="get" data-autosubmit>
+      <label class="sr-only" for="f-repo">Repository</label>
+      <select id="f-repo" name="repo">
+        <option value="">All repositories</option>
+{% for repo in repo_options %}
+        <option value="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo }}</option>
+{% endfor %}
+      </select>
+      <label class="sr-only" for="f-author">Author</label>
+      <select id="f-author" name="author">
+        <option value="">Any author</option>
+{% for author in author_options %}
+        <option value="{{ author }}"{% if author == filters.author %} selected{% endif %}>{{ author }}</option>
+{% endfor %}
+      </select>
+      <label><input type="checkbox" name="hide_drafts" value="1"{% if filters.hide_drafts %} checked{% endif %}> Hide drafts</label>
+      <noscript><button type="submit" class="btn quiet">Apply</button></noscript>
+    </form>
+    <form method="post" class="refresh">
+      {% csrf_token %}
+      <span class="muted">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>
+    </form>
+  </div>
+{% if notice %}
+  <p class="banner warn" role="status">{{ notice }}</p>
+{% endif %}
+{% for group in groups %}
+  <section class="proj-group" aria-labelledby="group-{{ group.key }}">
+    <div class="row">
+      <h2 class="group-name" id="group-{{ group.key }}">{{ group.name }}</h2>
+{% for label in group.labels %}
+      <span class="tag">{{ label }}</span>
+{% empty %}
+      <span class="tag">No test set up yet</span>
+{% endfor %}
+    </div>
+{% for block in group.blocks %}
+    <div class="stack-s">
+      <div class="group-head">
+        <h3 class="repo-name">{{ block.repo }}</h3>
+        <span class="muted">{{ block.open_count }} open</span>
+{% for other in block.also_in %}
+        <span class="tag">also in {{ other }}</span>
+{% endfor %}
+      </div>
+      <div>
+{% for row in block.rows %}{% include "pulls/_row.html" %}{% endfor %}
+      </div>
+    </div>
+{% endfor %}
+{% if group.empty_repos %}
+    <details class="empties">
+      <summary>{{ group.empty_text }} <span class="link">Show them</span></summary>
+      <ul>
+{% for repo in group.empty_repos %}
+        <li class="mono">{{ repo }}</li>
+{% endfor %}
+      </ul>
+    </details>
+{% endif %}
+  </section>
+{% endfor %}
+{% if no_match %}
+  <p class="banner">No open pull requests match. <a href="{{ clear_url }}">Clear filters</a>.</p>
+{% endif %}
+{% endblock %}

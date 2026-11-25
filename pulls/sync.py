@@ -1,0 +1,155 @@
+"""The saved copy of each repository's open pull requests, and keeping it fresh.
+
+A repository is read again once its copy is older than settings.PULLS_FRESH_SECONDS (or when
+asked to), with the saved ETag so an unchanged list costs almost nothing. Reads run in a small
+thread pool and touch no database; every write happens on the calling thread. A pull request
+that is no longer in the open list is marked closed, never deleted: runs refer to it. If GitHub
+cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
+"""
+
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models.functions import Lower
+
+from github import GitHubError, PullInfo, PullPage, get_gateway
+from github.gateway import Gateway
+
+from . import clock
+from .models import PullRequest, RepoSync
+
+MAX_WORKERS = 8
+
+
+def _unique(repos: Iterable[str]) -> list[str]:
+    seen: dict[str, str] = {}
+    for repo in repos:
+        seen.setdefault(repo.lower(), repo)
+    return list(seen.values())
+
+
+def _sync_row(repo: str) -> RepoSync | None:
+    return RepoSync.objects.filter(repo__iexact=repo).first()
+
+
+def is_stale_at(moment: datetime | None) -> bool:
+    """Whether something read at `moment` is older than a copy is trusted for."""
+    if moment is None:
+        return True
+    return clock.now() - moment >= timedelta(seconds=settings.PULLS_FRESH_SECONDS)
+
+
+def is_stale(row: RepoSync | None) -> bool:
+    return row is None or is_stale_at(row.fetched_at)
+
+
+def store_pull(info: PullInfo) -> PullRequest:
+    """Save one pull request as GitHub described it (a new one or an update)."""
+    head = info.head_repo or ""
+    values = {
+        "title": info.title,
+        "body": info.body,
+        "author_login": info.author_login,
+        "author_association": info.author_association,
+        "draft": info.draft,
+        "head_ref": info.head_ref,
+        "head_sha": info.head_sha,
+        "head_repo": head,
+        "is_fork": head.lower() != info.repo.lower(),
+        "base_ref": info.base_ref,
+        "labels": list(info.labels),
+        "updated_at": info.updated_at,
+        "html_url": info.html_url,
+        "state": info.state,
+        "merged": info.merged,
+        "seen_at": clock.now(),
+    }
+    existing = PullRequest.objects.filter(repo__iexact=info.repo, number=info.number).first()
+    if existing is None:
+        return PullRequest.objects.create(repo=info.repo, number=info.number, **values)
+    for field, value in values.items():
+        setattr(existing, field, value)
+    existing.save()
+    return existing
+
+
+def _apply(repo: str, page: PullPage) -> None:
+    sync = _sync_row(repo) or RepoSync(repo=repo)
+    now = clock.now()
+    with transaction.atomic():
+        if page.pulls is not None:
+            for info in page.pulls:
+                store_pull(info)
+            listed = {info.number for info in page.pulls}
+            gone = PullRequest.objects.filter(repo__iexact=repo, state="open").exclude(
+                number__in=listed
+            )
+            gone.update(state="closed")
+        sync.etag = page.etag or ""
+        sync.fetched_at = now
+        sync.last_error_at = None
+        sync.save()
+
+
+def _record_failure(repo: str) -> None:
+    sync = _sync_row(repo) or RepoSync(repo=repo)
+    sync.last_error_at = clock.now()
+    sync.save()
+
+
+def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | None = None) -> None:
+    """Read the open pull requests of each repository whose copy is stale (all of them when
+    `force`), in parallel, and save them. Never raises for a GitHub failure."""
+    wanted = _unique(repos)
+    etags: dict[str, str | None] = {}
+    for repo in wanted:
+        row = _sync_row(repo)
+        if force or is_stale(row):
+            etags[repo] = (row.etag or None) if row else None
+    if not etags:
+        return
+    gateway = gateway or get_gateway()
+
+    def fetch(repo: str) -> PullPage | GitHubError:
+        try:
+            return gateway.list_open_pulls(repo, etags[repo])
+        except GitHubError as error:
+            return error
+
+    with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(etags))) as pool:
+        results = list(zip(etags, pool.map(fetch, etags), strict=True))
+    for repo, result in results:
+        if isinstance(result, GitHubError):
+            _record_failure(repo)
+        else:
+            _apply(repo, result)
+
+
+@dataclass(frozen=True)
+class SyncStatus:
+    """What the page says about its data."""
+
+    as_of: datetime | None  # the oldest copy shown; None when nothing has been read yet
+    failed_as_of: datetime | None  # the oldest copy among repositories that could not be read
+    failed: bool
+
+
+def status(repos: Iterable[str]) -> SyncStatus:
+    wanted = {r.lower() for r in repos}
+    rows = (
+        RepoSync.objects.annotate(lowered=Lower("repo")).filter(lowered__in=wanted)
+        if wanted
+        else []
+    )
+    fetched = [r.fetched_at for r in rows if r.fetched_at]
+    failing = [r for r in rows if r.last_error_at]
+    failed_times = [r.fetched_at for r in failing if r.fetched_at]
+    return SyncStatus(
+        as_of=min(fetched) if fetched else None,
+        failed_as_of=min(failed_times) if failed_times else None,
+        failed=bool(failing),
+    )

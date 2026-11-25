@@ -1,0 +1,27 @@
+{# The strategy picker. Takes `picker` (pulls.picker.Picker). #}
+<fieldset class="options" role="radiogroup" aria-label="Test strategy">
+{% for entry in picker.entries %}
+{% if entry.is_option %}
+  <label class="opt{% if entry.selected %} sel{% endif %}{% if not entry.enabled %} off{% endif %}" for="{{ entry.dom_id }}">
+    <input type="radio" name="strategy" value="{{ entry.value }}" id="{{ entry.dom_id }}"{% if entry.selected %} checked{% endif %}{% if not entry.enabled %} disabled{% endif %}>
+    <span class="opt-body">
+      <span class="opt-name">{{ entry.title }}</span>
+      <span>{{ entry.summary }}</span>
+      <span class="muted">{{ entry.runs_on }} · {{ entry.takes }} · {{ entry.slots }}</span>
+      <span class="muted">{{ entry.access }}</span>
+{% for note in entry.notes %}
+      <span class="muted">{{ note }}</span>
+{% endfor %}
+    </span>
+  </label>
+{% else %}
+  <div class="opt off">
+    <span aria-hidden="true"></span>
+    <span class="opt-body">
+      <span class="opt-name">{{ entry.project_name }}</span>
+      <span>{{ entry.nothing_set_up }}</span>
+    </span>
+  </div>
+{% endif %}
+{% endfor %}
+</fieldset>

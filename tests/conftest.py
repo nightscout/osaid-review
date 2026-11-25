@@ -60,3 +60,21 @@ def gateway(use_gateway) -> FixtureGateway:
     """A gateway in which the user "someone" is in the team the first project's rule names,
     so a test can sign in as "someone" with force_login."""
     return use_gateway(make_gateway(someone=Identity(teams={"nightscout/trio-codeowners"})))
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The clock the pull request caches go by, moved only when told: `clock.advance(seconds)`."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    class Clock:
+        current = timezone.now()
+
+        def advance(self, seconds: float) -> None:
+            self.current += timedelta(seconds=seconds)
+
+    state = Clock()
+    monkeypatch.setattr("pulls.clock.now", lambda: state.current)
+    return state

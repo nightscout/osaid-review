@@ -2,7 +2,6 @@ from django.http import HttpRequest
 
 from . import get_registry
 
-# The pages these paths lead to arrive in milestone 4
 ALL_PATH = "/"
 MINE_PATH = "/mine/"
 

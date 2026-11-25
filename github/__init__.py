@@ -1,13 +1,16 @@
 """GitHub, behind one interface (see gateway.py).
 
 `get_gateway()` is the only way the rest of the app reaches GitHub. Local mode uses invented
-fixtures with no network. The App-backed gateway arrives with real sign-in.
+fixtures with no network; live-read local mode reads the real API with a personal token and
+keeps the invented local people. The App-backed gateway arrives with real sign-in.
 """
 
 from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+
+from osaid_review.localmode import LIVE_READ, LIVE_RUNS, OFFLINE
 
 from .gateway import (
     CannotCheck,
@@ -60,11 +63,52 @@ def _fixture_gateway() -> Gateway:
     return _local[key]
 
 
+class CompositeGateway:
+    """Data from one gateway, who people are from another. In live-read local mode the
+    signed-in user is invented, so GitHub cannot say what they may do: the fixtures do."""
+
+    def __init__(self, data: Gateway, identity: Gateway) -> None:
+        self._data, self._identity = data, identity
+
+    def get_repo(self, full_name):
+        return self._data.get_repo(full_name)
+
+    def read_file(self, full_name, path, ref):
+        return self._data.read_file(full_name, path, ref)
+
+    def list_open_pulls(self, full_name, etag):
+        return self._data.list_open_pulls(full_name, etag)
+
+    def get_pull(self, full_name, number):
+        return self._data.get_pull(full_name, number)
+
+    def user_forks(self, login, user_token):
+        return self._data.user_forks(login, user_token)
+
+    def team_membership(self, org, team_slug, login):
+        return self._identity.team_membership(org, team_slug, login)
+
+    def repo_permission(self, full_name, login, user_token):
+        return self._identity.repo_permission(full_name, login, user_token)
+
+
+_live: Gateway | None = None
+
+
+def _live_gateway() -> Gateway:
+    global _live
+    if _live is None:
+        from .live import LiveGateway
+
+        _live = LiveGateway()
+    return _live
+
+
 def get_gateway() -> Gateway:
     if _override is not None:
         return _override
-    if settings.LOCAL_MODE:
-        # Live read (a personal token) arrives in a later milestone; until then every local
-        # mode reads the fixtures.
+    if settings.LOCAL_MODE == OFFLINE:
         return _fixture_gateway()
+    if settings.LOCAL_MODE in (LIVE_READ, LIVE_RUNS):
+        return CompositeGateway(_live_gateway(), _fixture_gateway())
     raise ImproperlyConfigured("no GitHub gateway configured")

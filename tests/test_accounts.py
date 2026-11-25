@@ -1,6 +1,3 @@
-from django.core.management import call_command
-
-
 def test_logout_requires_post(client, django_user_model, gateway):
     client.force_login(django_user_model.objects.create_user("someone"))
     assert client.get("/accounts/logout/").status_code == 405
@@ -34,12 +31,6 @@ def test_the_pages_the_navigation_links_to_exist(client, django_user_model, gate
         page = client.get(path).content.decode()
         assert f"<h1>{heading}</h1>" in page
         assert 'aria-current="page"' in page
-
-
-def test_seed_demo_is_safe_to_run_twice(capsys):
-    call_command("seed_demo")
-    call_command("seed_demo")
-    assert capsys.readouterr().out.count("Nothing to seed yet.") == 2
 
 
 def test_logging_never_formats_a_request(settings):

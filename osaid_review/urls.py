@@ -12,11 +12,11 @@ def placeholder(title: str, milestone: int) -> TemplateView:
     )
 
 
-# Later milestones replace the placeholders with the real screens
+# Later milestones replace the placeholder with the real screen
 urlpatterns = [
     path("healthz", views.healthz, name="healthz"),
-    path("", placeholder("Pull requests", 4), name="pulls"),
     path("runs/", placeholder("Runs", 5), name="runs"),
     path("strategies/", registry_views.strategies, name="strategies"),
     path("accounts/", include("accounts.urls")),
+    path("", include("pulls.urls")),
 ]

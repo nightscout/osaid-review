@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Your repositories</h1>
+{% include "partials/project_bar.html" %}
+  <section class="stack-s" aria-labelledby="open-title">
+    <h2 class="m-h2" id="open-title">Open</h2>
+    <form method="post" class="open-box">
+      {% csrf_token %}
+      <label class="sr-only" for="m-link">Pull request link</label>
+      <input type="text" id="m-link" name="link" value="{{ link }}" placeholder="Paste a pull request link" size="34" autocomplete="off" spellcheck="false">
+      <button type="submit" class="btn quiet">Open</button>
+    </form>
+    <span class="hint">Any pull request in a repository that is, or is a fork of, a project's repository. It does not have to be yours.</span>
+{% if error %}
+{% if error.kind == "unreadable" %}
+    <p class="banner warn" role="alert">osaid-review cannot read this repository. It may be private: its owner can install osaid-review on it from GitHub, then try again. <a href="{{ install_url }}" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a></p>
+{% elif error.kind == "outside" %}
+    <p class="banner warn" role="alert">This repository is not part of any project here, and is not a fork of one. See <a href="{% url 'strategies' %}">Test strategies</a> for what is covered.</p>
+{% else %}
+    <p class="banner warn" role="alert">{{ error.text }}</p>
+{% endif %}
+{% endif %}
+  </section>
+
+  <section class="stack" aria-labelledby="forks-title">
+    <div class="row">
+      <h2 class="m-h2" id="forks-title">Your forks</h2>
+      <form method="post" class="refresh">
+        {% csrf_token %}
+        <span class="muted"><button type="submit" class="linkbtn">Refresh</button></span>
+      </form>
+    </div>
+{% if forks_unavailable %}
+    <p class="banner warn" role="status">{{ forks_unavailable }}</p>
+{% endif %}
+{% if notice %}
+    <p class="banner warn" role="status">{{ notice }}</p>
+{% endif %}
+{% for fork in fork_blocks %}
+    <div class="stack-s">
+      <div class="group-head">
+        <h3 class="repo-name">{{ fork.repo }}</h3>
+{% if fork.parent %}
+        <span class="tag">fork of {{ fork.parent }}</span>
+{% endif %}
+{% for name in fork.project_names %}
+        <span class="tag">{{ name }}</span>
+{% endfor %}
+{% if fork.block %}
+        <span class="muted">{{ fork.open_count }} open</span>
+{% endif %}
+      </div>
+{% if fork.block %}
+      <div>
+{% for row in fork.block.rows %}{% include "pulls/_row.html" %}{% empty %}
+        <p class="muted">No open pull requests.</p>
+{% endfor %}
+      </div>
+{% for reason in fork.reasons %}
+      <span class="muted">{{ reason }}</span>
+{% endfor %}
+{% else %}
+      <div class="banner stack-s">
+        <span>osaid-review cannot read this private repository. Install osaid-review on it to list its pull requests here. <a href="{{ install_url }}" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a></span>
+        <span class="muted">To test its pull requests, the machines of the strategy you choose must be able to read it too. The people who run that strategy set that up.</span>
+      </div>
+{% endif %}
+    </div>
+{% empty %}
+{% if not forks_unavailable and not not_in_projects %}
+    <p class="muted">None of your repositories is a fork of a project's repository.</p>
+{% endif %}
+{% endfor %}
+{% if not_in_projects %}
+    <p class="muted">{{ not_in_projects }} of your other repositories {% if not_in_projects == 1 %}is{% else %}are{% endif %} not part of any project and {% if not_in_projects == 1 %}is{% else %}are{% endif %} not shown.</p>
+{% endif %}
+  </section>
+
+  <section class="stack-s" aria-labelledby="private-title">
+    <h2 class="m-h2" id="private-title">Private repositories</h2>
+    <div class="banner stack-s">
+      <span><strong>A private repository is not listed until osaid-review is installed on it.</strong> GitHub does not show osaid-review your private repositories otherwise, so it cannot name them here. <a href="{{ install_url }}" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a></span>
+      <span class="muted">To test its pull requests, the machines of the strategy you choose must be able to read it too. The people who run that strategy set that up.</span>
+    </div>
+  </section>
+{% endblock %}

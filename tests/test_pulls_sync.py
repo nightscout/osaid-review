@@ -1,0 +1,175 @@
+"""The saved pull requests: ETags, closing, outages, freshness."""
+
+from datetime import UTC, datetime
+
+import pytest
+from django.core.management import call_command
+
+from github import PullInfo
+from github.fixtures import simulate_outage
+from pulls import sync
+from pulls.models import PullRequest, RepoSync
+from tests.pulls_helpers import Spy, shipped_gateway
+
+TRIO = "nightscout/Trio"
+
+
+@pytest.fixture
+def spy(db, use_gateway, clock):
+    return use_gateway(Spy(shipped_gateway()))
+
+
+def numbers(repo):
+    return sorted(
+        PullRequest.objects.filter(repo=repo, state="open").values_list("number", flat=True)
+    )
+
+
+def test_the_first_read_saves_the_open_pull_requests(spy):
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9002, 9003]
+    pr = PullRequest.objects.get(repo=TRIO, number=9002)
+    assert pr.title == "Rework the treatment history filter sheet"
+    assert (pr.author_login, pr.author_association) == (
+        "sample-contributor",
+        "FIRST_TIME_CONTRIBUTOR",
+    )
+    assert pr.first_time and pr.is_fork and not pr.draft
+    assert pr.head_repo == "sample-contributor/Trio"
+    assert (pr.head_ref, pr.base_ref, pr.labels) == ("history-filter-sheet", "dev", ["ui"])
+    assert len(pr.head_sha) == 40 and pr.short_sha == pr.head_sha[:7]
+    assert pr.updated_at.tzinfo is not None
+    assert PullRequest.objects.get(repo=TRIO, number=9001).is_fork is False
+    assert PullRequest.objects.get(repo=TRIO, number=9003).draft
+    row = RepoSync.objects.get(repo=TRIO)
+    assert row.etag and row.fetched_at and row.last_error_at is None
+    assert not PullRequest.objects.filter(number=8990).exists()  # closed ones are not in the list
+
+
+def test_a_copy_younger_than_three_minutes_is_not_read_again(spy, clock):
+    sync.refresh([TRIO])
+    spy.reset()
+    clock.advance(179)
+    sync.refresh([TRIO])
+    assert spy.count("list_open_pulls") == 0
+    clock.advance(2)
+    sync.refresh([TRIO])
+    assert spy.count("list_open_pulls") == 1
+
+
+def test_forcing_reads_whatever_the_age(spy):
+    sync.refresh([TRIO])
+    spy.reset()
+    sync.refresh([TRIO], force=True)
+    assert spy.count("list_open_pulls") == 1
+
+
+def test_not_modified_keeps_everything_and_bumps_the_time(spy, clock):
+    sync.refresh([TRIO])
+    etag = RepoSync.objects.get(repo=TRIO).etag
+    before = RepoSync.objects.get(repo=TRIO).fetched_at
+    PullRequest.objects.filter(number=9001).update(title="Edited locally")
+    spy.reset()
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert spy.calls == [("list_open_pulls", TRIO, etag)]  # the saved ETag went along
+    assert PullRequest.objects.get(number=9001).title == "Edited locally"  # not touched
+    assert RepoSync.objects.get(repo=TRIO).fetched_at > before
+    assert RepoSync.objects.get(repo=TRIO).etag == etag
+
+
+def test_a_changed_list_replaces_the_copy_and_closes_what_is_gone(spy, clock):
+    sync.refresh([TRIO])
+    gateway = spy.inner
+    gateway.pulls = [p for p in gateway.pulls if p.number != 9002]
+    changed = next(p for p in gateway.pulls if p.number == 9001)
+    gateway.pulls[gateway.pulls.index(changed)] = PullInfo(
+        **{**changed.__dict__, "title": "A new title", "head_sha": "f" * 40}
+    )
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9003]
+    assert PullRequest.objects.get(number=9001).title == "A new title"
+    gone = PullRequest.objects.get(repo=TRIO, number=9002)  # kept: runs refer to it
+    assert gone.state == "closed" and not gone.is_open
+    assert PullRequest.objects.get(repo=TRIO, number=9002).title.startswith("Rework")
+
+
+def test_an_outage_keeps_the_saved_data_and_says_so(spy, clock):
+    sync.refresh([TRIO])
+    fetched = RepoSync.objects.get(repo=TRIO).fetched_at
+    clock.advance(500)
+    simulate_outage(True)
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9002, 9003]
+    row = RepoSync.objects.get(repo=TRIO)
+    assert row.fetched_at == fetched and row.last_error_at is not None
+    state = sync.status([TRIO])
+    assert state.failed and state.failed_as_of == fetched
+    # it is tried again at once, and the failure clears when it works
+    simulate_outage(False)
+    sync.refresh([TRIO])
+    assert RepoSync.objects.get(repo=TRIO).last_error_at is None
+    assert not sync.status([TRIO]).failed
+
+
+def test_a_first_read_that_fails_leaves_a_record_and_no_pull_requests(spy):
+    simulate_outage(True)
+    sync.refresh([TRIO])
+    assert PullRequest.objects.count() == 0
+    state = sync.status([TRIO])
+    assert state.failed and state.failed_as_of is None and state.as_of is None
+
+
+def test_only_the_repositories_asked_for_are_read(spy):
+    sync.refresh([TRIO, "nightscout/nocturne", "nightscout/trio"])  # a repeat in other case
+    assert sorted(c[1] for c in spy.calls) == [TRIO, "nightscout/nocturne"]
+    assert not RepoSync.objects.filter(repo="LoopKit/Loop").exists()
+
+
+def test_many_repositories_are_read_together(spy):
+    repos = [r.info.full_name for r in spy.inner._repos.values()][:30]
+    sync.refresh(repos)
+    assert spy.count("list_open_pulls") == len(repos)
+    assert RepoSync.objects.count() == len(repos)
+
+
+def test_pulls_are_stored_once_per_repository(spy):
+    sync.refresh([TRIO])
+    sync.refresh([TRIO], force=True)
+    assert PullRequest.objects.filter(repo=TRIO).count() == 3
+    assert (
+        sync.store_pull(spy.inner.get_pull(TRIO, 9001)).pk
+        == PullRequest.objects.get(repo=TRIO, number=9001).pk
+    )
+
+
+def test_a_pull_request_whose_head_repository_is_gone_counts_as_from_a_fork(spy):
+    info = spy.inner.get_pull(TRIO, 9001)
+    stored = sync.store_pull(PullInfo(**{**info.__dict__, "head_repo": None}))
+    assert stored.head_repo == "" and stored.is_fork
+    same = sync.store_pull(PullInfo(**{**info.__dict__, "head_repo": "NIGHTSCOUT/trio"}))
+    assert not same.is_fork
+
+
+def test_the_sync_command_reads_now_and_seed_demo_is_safe_to_run_twice(spy, capsys):
+    call_command("sync_prs", "nocturne")
+    assert numbers("nightscout/nocturne") == [9020]
+    assert not PullRequest.objects.filter(repo=TRIO).exists()
+    call_command("seed_demo")
+    call_command("seed_demo")
+    out = capsys.readouterr().out
+    assert out.count("open pull requests") == 3
+    assert numbers(TRIO) == [9001, 9002, 9003]
+    assert numbers("jwoglom/TandemKit") == [9004]
+    assert PullRequest.objects.count() == 7
+    # the fork's pull requests are reached through "Your repositories": not synced here
+    assert not PullRequest.objects.filter(repo="example-dev/Trio").exists()
+    with pytest.raises(Exception, match="No such project"):
+        call_command("sync_prs", "nothing")
+
+
+def test_times_are_aware(spy):
+    sync.refresh(["nightscout/nocturne"])
+    pr = PullRequest.objects.get()
+    assert pr.updated_at < datetime.now(UTC) and pr.seen_at.tzinfo is not None

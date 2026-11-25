@@ -5,6 +5,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from registry.testing import CONNECTIONS
+from tests.pulls_helpers import gateway_from, shipped_data
 
 SWITCH = "/accounts/local/switch/"
 
@@ -139,8 +140,15 @@ discover = "none"
 )
 
 
-def test_a_fourth_project_appears_by_config_alone(local_client, use_registry):
-    """Acceptance test 2 (the pull request list half arrives in milestone 4)."""
+def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, use_gateway):
+    """Acceptance test 2: in the project list, the pull request list and /strategies/."""
+    data = shipped_data()
+    data["public_repos"] += ["example-org/fourth", "example-org/fifth"]
+    data["pulls"] += [
+        {"repo": "example-org/fourth", "number": 1, "title": "A <b>bold</b> idea", "author": "x"},
+        {"repo": "example-org/fifth", "number": 2, "title": "Fifth's change", "author": "y"},
+    ]
+    use_gateway(gateway_from(data))
     use_registry(FOURTH)
     html = page(local_client)
     assert "Fourth &lt;b&gt;</h2>" in html  # escaped, not interpreted
@@ -153,6 +161,17 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry):
     bar = render_to_string("partials/project_bar.html", request=request)
     assert ">Fourth &lt;b&gt;</a>" in bar
     assert 'href="/p/fourth/"' in bar
+
+    # its pull requests, on / and on its own page, and its pull request page
+    for path in ("/", "/p/fourth/"):
+        listing = local_client.get(path).content.decode()
+        assert ">Fourth &lt;b&gt;</h2>" in listing and ">example-org/fourth</h3>" in listing
+        assert "A &lt;b&gt;bold&lt;/b&gt; idea" in listing and "<b>bold</b>" not in listing
+        assert "No test set up" in listing
+    assert "Fifth&#x27;s change" in local_client.get("/").content.decode()
+    detail = local_client.get("/pr/example-org/fourth/1/").content.decode()
+    assert "No test is set up for this repository yet." in detail
+    assert local_client.get("/p/fourth/").status_code == 200
 
 
 def test_the_project_bar_lists_every_project_and_marks_the_current_one():

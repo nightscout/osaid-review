@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "accounts",
     "registry",
+    "pulls",
 ]
 
 MIDDLEWARE = [
@@ -127,3 +128,16 @@ GITHUB_APP_SLUG = env.str("GITHUB_APP_SLUG", default="osaid-review")
 DOCS_BASE_URL = env.str(
     "DOCS_BASE_URL", default="https://github.com/nightscout/osaid-review/blob/main/docs/"
 )
+
+# Pull requests: how long each saved copy is trusted, in seconds
+PULLS_FRESH_SECONDS = env.int(
+    "PULLS_FRESH_SECONDS", default=180
+)  # a repository's open pull requests
+PULLS_DISCOVERY_SECONDS = env.int(
+    "PULLS_DISCOVERY_SECONDS", default=3600
+)  # a project's repository list
+PULLS_KNOWN_REPO_SECONDS = env.int("PULLS_KNOWN_REPO_SECONDS", default=86400)  # fork resolution
+PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", default=60)
+PULLS_FORKS_SESSION_SECONDS = env.int(
+    "PULLS_FORKS_SESSION_SECONDS", default=600
+)  # "Your repositories"
