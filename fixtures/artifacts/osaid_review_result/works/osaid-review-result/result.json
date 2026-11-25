@@ -1,0 +1,13 @@
+{
+ "schema": 1,
+ "verdict": "works",
+ "summary": "The Live Activity shows the active override name while it runs.",
+ "tested": [
+  {
+   "repo": "nightscout/Trio",
+   "sha": "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
+  }
+ ],
+ "report": "report.html",
+ "comment": "comment.md"
+}

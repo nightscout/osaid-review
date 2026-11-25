@@ -1,0 +1,14 @@
+{
+ "verdict": "broken",
+ "summary": "The pump settings screen has no last-contact row: it looks the same as before the change, and scrolling to the bottom shows nothing new.",
+ "highlights": [
+  {
+   "screenshot": "screenshots/01.png",
+   "caption": "Pump settings screen"
+  },
+  {
+   "screenshot": "screenshots/02.png",
+   "caption": "Pump settings screen, scrolled down"
+  }
+ ]
+}

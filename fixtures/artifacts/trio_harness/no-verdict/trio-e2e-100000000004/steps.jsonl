@@ -1,0 +1,4 @@
+{"action": "note", "note": "Launch the app and reach the home screen."}
+{"action": "note", "note": "Start an override named Example override."}
+{"action": "note", "note": "Open the Live Activity on the lock screen: the name shows under the current reading."}
+{"action": "note", "note": "End the override: the name disappears and the other rows keep their layout."}

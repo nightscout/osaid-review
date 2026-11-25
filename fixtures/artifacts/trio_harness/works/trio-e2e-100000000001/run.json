@@ -1,0 +1,32 @@
+{
+ "name": "pr-9001-sim",
+ "created": "2026-01-15T10:00:00",
+ "finished": "2026-01-15T10:41:00",
+ "status": "passed",
+ "target": "sim",
+ "mode": "simulator",
+ "app": "trio",
+ "title": "Trio test: Show override name on the Live Activity (simulator)",
+ "build": {
+  "target": "sim",
+  "configuration": "Debug",
+  "source_dir": "/work/example/Trio",
+  "xcode": "26.2",
+  "scheme": "Trio",
+  "app": "trio",
+  "git": {
+   "app": "trio",
+   "describe": "Example commit message",
+   "pr": "nightscout/Trio#9001",
+   "pr_url": "https://github.com/nightscout/Trio/pull/9001",
+   "branch": "example-dev:override-name-live-activity",
+   "base_branch": "dev",
+   "sha": "9a1c0e5b7d",
+   "submodules": {
+    "LoopKit": "babddf0453",
+    "TandemKit": "3eec92f5ab"
+   }
+  }
+ },
+ "summary": "The Live Activity shows the name of the active override under the current reading while it runs, and drops it when the override ends. The other rows kept their layout."
+}

@@ -43,13 +43,25 @@ class Status:
     steps: tuple[Step, ...] | None = None  # None when the driver cannot report steps
 
 
+class ArtifactTooLarge(Exception):
+    """An artifact, or the file asked for inside it, is bigger than the source will read.
+
+    Raised by `ArtifactSource.read` so that "too big to keep" can be told apart from "not there"
+    (which is None). A source that cannot tell the two apart may still return None for both.
+    """
+
+
 class ArtifactSource(Protocol):
     """The files a finished run left behind, listed and fetched by name."""
 
     def names(self) -> list[str]: ...
 
     def read(self, artifact_name: str, member_name: str, max_bytes: int) -> bytes | None:
-        """One file of one artifact, or None if it is absent or longer than `max_bytes`."""
+        """One file of one artifact: its bytes, or None if it is absent.
+
+        A file longer than `max_bytes`, or an artifact over the source's own limit, raises
+        `ArtifactTooLarge` (a source that predates it may return None instead).
+        """
         ...
 
 

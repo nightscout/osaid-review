@@ -1,0 +1,18 @@
+{
+ "verdict": "works",
+ "summary": "The Live Activity shows the name of the active override under the current reading while it runs, and drops it when the override ends. The other rows kept their layout.",
+ "highlights": [
+  {
+   "screenshot": "screenshots/01.png",
+   "caption": "Lock screen with an override running"
+  },
+  {
+   "screenshot": "screenshots/02.png",
+   "caption": "Lock screen after the override ended"
+  },
+  {
+   "screenshot": "screenshots/03.png",
+   "caption": "Override list with one active"
+  }
+ ]
+}

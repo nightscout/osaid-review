@@ -1,0 +1,18 @@
+{
+ "verdict": "inconclusive",
+ "summary": "The override name appeared on the lock screen, but the Dynamic Island could not be opened on this simulator, so that layout was not checked.",
+ "highlights": [
+  {
+   "screenshot": "screenshots/01.png",
+   "caption": "Lock screen with an override running"
+  },
+  {
+   "screenshot": "screenshots/02.png",
+   "caption": "Lock screen after the override ended"
+  },
+  {
+   "screenshot": "screenshots/03.png",
+   "caption": "Override list with one active"
+  }
+ ]
+}
