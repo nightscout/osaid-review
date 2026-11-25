@@ -1,0 +1,26 @@
+# Invented users for local mode. The footer switcher signs the browser in as one of them, so
+# the view-only, access-refused and can-start states can be reached without real accounts.
+# The first user is the default. Use invented names only, never real GitHub logins.
+#
+# `passes` lists the project keys (see projects.toml) whose access rule this user passes.
+# From milestone 3 the access rules read it; until then it is only displayed.
+
+[[users]]
+login = "example-dev"
+passes = ["trio"]
+note = "Can start Trio tests"
+
+[[users]]
+login = "another-example"
+passes = ["nocturne"]
+note = "Can view everything, can start nothing in Trio"
+
+[[users]]
+login = "sample-contributor"
+passes = ["trio", "nocturne"]
+note = "Can start Trio and Nocturne tests"
+
+[[users]]
+login = "no-access-example"
+passes = []
+note = "Passes no project's rule, so is refused"

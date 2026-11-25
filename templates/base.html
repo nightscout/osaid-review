@@ -1,0 +1,53 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ title }}{% endblock %} · osaid-review</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="{% static 'js/app.js' %}" defer></script>
+</head>
+<body>
+{% if local_mode %}
+  <div class="strip strip-{{ local_mode }}" role="status">{{ local_mode_label }}</div>
+{% endif %}
+  <header class="app-head">
+    <a class="app-name" href="{% url 'pulls' %}">osaid-review</a>
+    <nav class="app-nav" aria-label="Main">
+      <a href="{% url 'pulls' %}"{% if request.resolver_match.url_name == 'pulls' %} class="here" aria-current="page"{% endif %}>Pull requests</a>
+      <a href="{% url 'runs' %}"{% if request.resolver_match.url_name == 'runs' %} class="here" aria-current="page"{% endif %}>Runs</a>
+      <a href="{% url 'strategies' %}"{% if request.resolver_match.url_name == 'strategies' %} class="here" aria-current="page"{% endif %}>Test strategies</a>
+    </nav>
+{% if user.is_authenticated %}
+    <div class="app-user">
+      <span>{{ user.get_username }}</span>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="linkbtn">Sign out</button>
+      </form>
+    </div>
+{% endif %}
+  </header>
+  <main class="page">
+{% block content %}{% endblock %}
+  </main>
+  <footer class="app-foot">
+{% if user.is_authenticated %}
+    <span>Signed in as {{ user.get_username }}</span>
+{% endif %}
+{% if local_mode %}
+    <form method="post" action="{% url 'local_switch' %}" class="switcher" data-autosubmit>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <label for="local-login">Switch local user</label>
+      <select id="local-login" name="login">
+        {% for local_user in local_users %}
+        <option value="{{ local_user.login }}"{% if local_user.login == user.get_username %} selected{% endif %}>{{ local_user.login }}: {{ local_user.note }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn quiet">Switch</button>
+    </form>
+{% endif %}
+  </footer>
+</body>
+</html>
