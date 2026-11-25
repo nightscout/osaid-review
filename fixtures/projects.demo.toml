@@ -1,0 +1,225 @@
+# A second configuration for touring the app locally: config/projects.toml plus the things the
+# shipped one has not got yet, so every state of the interface design can be reached. It is not
+# used anywhere but where you point PROJECTS_CONFIG at it (docs/local-development.md). It differs
+# from config/projects.toml in three places, each marked "DEMO:". The `fake` driver stands in
+# for every strategy's real driver in local mode, so none of the strategies below starts anything.
+
+# The projects osaid-review covers, and how each is tested. Every key is documented in
+# projects.example.toml. A change here is reviewed like code: it decides who may start tests,
+# and whose code runs on whose machines. `python manage.py check_config` validates it, and
+# CI runs that on every pull request.
+
+# ------------------------------------------------------------------ connections
+[connections.nightscout]            # App A: sign-in, access checks, every read of pull requests
+default = true                      # installed in several places; looked up per repository
+description = "Reads pull requests and checks access"
+
+[connections.trio-harness]          # App B: starts runs on the harness repository, nothing else
+description = "Starts runs on the test harness repository"
+
+# ------------------------------------------------------------------ Trio
+[projects.trio]
+name = "Trio"
+access = [{ team = "nightscout/trio-codeowners" }]
+root = "nightscout/Trio"
+base_branch = "dev"
+discover = "gitmodules"             # every github.com repository in root's .gitmodules
+extra_repos = ["jwoglom/TandemKit"]
+# DEMO: on, so a fork of a Trio repository can be opened and tested (the shipped file keeps it
+# off until the harness is confirmed to build a pull request that lives in a fork).
+forks = true
+
+[projects.trio.strategies.simulator]
+label = "Simulator test"
+summary = "Builds the pull request, installs it on an iOS Simulator with a simulated CGM and pump, and has an agent exercise what the pull request describes."
+runs_on = "Self-hosted macOS workers, through jwoglom/trio-test-harness"
+typical_minutes = [30, 90]
+max_active = 2
+max_per_user_per_day = 6
+can_read_private = ["jwoglom/TandemKit"]   # private repositories this strategy's machines can clone
+driver = "github_workflow"
+connection = "trio-harness"
+result = "trio_harness"
+repo = "jwoglom/trio-test-harness"
+workflow = "e2e.yml"
+ref = "main"
+job = "e2e"                         # the job whose steps are shown as progress
+match_run_name = "e2e: {inputs.trio}{inputs.submodules}"   # fallback correlation only
+
+# How the pull request itself becomes workflow inputs, by the repository's role in the project
+[projects.trio.strategies.simulator.pr_inputs]
+root  = { trio = "{pr.url}" }
+other = { submodules = "{pr.repo}#{pr.number}" }
+
+[[projects.trio.strategies.simulator.fields]]
+input = "agent_instructions"
+label = "What to test"
+type = "text"
+max_length = 2000
+help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
+
+[[projects.trio.strategies.simulator.fields]]
+input = "pump"
+label = "Pump"
+type = "choice"
+default = "simulator"
+choices = [
+  { value = "simulator",  label = "Pump Simulator" },
+  { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "pump_setup"
+label = "Pump setup"
+type = "choice"
+default = "preseed"
+show_if = { pump = "faketandem" }
+choices = [
+  { value = "preseed", label = "Already paired" },
+  { value = "walk",    label = "Agent pairs it" },
+]
+
+# The workflow accepts more presets (scheduled-basal, pump-boluses, ...); these three are the ones offered here
+[[projects.trio.strategies.simulator.fields]]
+input = "pump_scenario"
+label = "Pump history"
+type = "choice"
+default = "none"
+show_if = { pump = "faketandem" }
+choices = [
+  { value = "none",         label = "None" },
+  { value = "recent-doses", label = "Recent doses" },
+  { value = "auto",         label = "Let the harness choose" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "devices"
+label = "Devices"
+type = "choice"
+default = "phone"
+choices = [
+  { value = "phone",       label = "iPhone" },
+  { value = "phone+watch", label = "iPhone and Apple Watch" },
+  { value = "auto",        label = "Let the harness decide" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "agent_minutes"
+label = "Agent time limit"
+type = "choice"
+default = "30"
+choices = [
+  { value = "15", label = "15 minutes" },
+  { value = "30", label = "30 minutes" },
+  { value = "45", label = "45 minutes" },
+  { value = "60", label = "60 minutes" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "claude_model"
+label = "Model"
+type = "choice"
+default = "sonnet"
+choices = [
+  { value = "sonnet", label = "Sonnet" },
+  { value = "opus",   label = "Opus" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "trio"
+label = "Trio branch"
+type = "branch"
+only_roles = ["other"]
+help = "The branch of Trio to build with this pull request. Leave it blank and the harness picks dev, or the branch that has this submodule."
+
+# ------------------------------------------------------------------ Loop
+[projects.loop]
+name = "Loop"
+access = [{ permission = "write" }]   # on root. D1: a suggestion, not decided.
+root = "LoopKit/LoopWorkspace"
+base_branch = "dev"
+discover = "gitmodules"
+extra_repos = ["jwoglom/TandemKit"]
+# DEMO: a strategy whose machines cannot read private repositories (can_read_private is empty),
+# so a pull request in a private repository, TandemKit's, shows "cannot read this private
+# repository" for it.
+[projects.loop.strategies.build]
+label = "Build check"
+summary = "Builds the pull request on a hosted runner and reports whether it compiles."
+runs_on = "GitHub-hosted runners"
+typical_minutes = [8, 15]
+max_active = 3
+max_per_user_per_day = 10
+driver = "fake"
+result = "osaid_review_result"
+
+[[projects.loop.strategies.build.fields]]
+input = "scheme"
+label = "Scheme"
+type = "choice"
+default = "loop"
+choices = [{ value = "loop", label = "Loop" }, { value = "workspace", label = "LoopWorkspace" }]
+
+# ------------------------------------------------------------------ Nocturne
+[projects.nocturne]
+name = "Nocturne"
+access = [{ permission = "write" }]   # D1: or { team = "nightscout/nocturne-maintainers" }, undecided
+root = "nightscout/nocturne"
+base_branch = "main"                # verified: its default branch is main
+discover = "none"                   # its .gitmodules names only a vendored UI library
+# DEMO: the two strategies the interface design invents for another kind of project (a different
+# set of fields, no steps, a report without a verdict).
+
+[projects.nocturne.strategies.browser]
+label = "Browser walkthrough"
+summary = "Starts the pull request's build with a demo dataset and has an agent use the web interface in a browser."
+runs_on = "GitHub-hosted runners"
+typical_minutes = [10, 20]
+max_active = 4
+max_per_user_per_day = 10
+driver = "fake"
+result = "osaid_review_result"
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "notes"
+label = "What to check"
+type = "text"
+max_length = 1000
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "dataset"
+label = "Demo dataset"
+type = "choice"
+default = "small"
+choices = [{ value = "small", label = "Small" }, { value = "large", label = "Large" }]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "browser"
+label = "Browser"
+type = "choice"
+default = "chromium"
+choices = [{ value = "chromium", label = "Chromium" }, { value = "firefox", label = "Firefox" }]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "window"
+label = "Window"
+type = "choice"
+default = "desktop"
+choices = [{ value = "desktop", label = "Desktop" }, { value = "phone", label = "Phone-sized" }]
+
+[projects.nocturne.strategies.compare]
+label = "API comparison"
+summary = "Replays recorded requests against the pull request's build and the main branch and lists the answers that differ."
+runs_on = "GitHub-hosted runners"
+typical_minutes = [5, 5]
+max_active = 2
+max_per_user_per_day = 10
+driver = "fake"
+result = "osaid_review_result"
+
+[[projects.nocturne.strategies.compare.fields]]
+input = "check"
+label = "What to check"
+type = "choice"
+default = "recorded"
+choices = [{ value = "recorded", label = "Recorded requests" }, { value = "fresh", label = "A fresh capture" }]

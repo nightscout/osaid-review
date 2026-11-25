@@ -1,0 +1,141 @@
+"""The phase 1 sweep: the demo configuration and the demo_limits command (so every state of the
+interface design can be reached from the seeded data), and a few small fixes found on the way."""
+
+from pathlib import Path
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from registry import describe
+from registry.loader import load_path
+from runs import limits
+from runs.models import TestRun
+from tests.pulls_helpers import SWITCH, body, shipped_gateway
+
+ROOT = Path(__file__).resolve().parent.parent
+DEMO_CONFIG = ROOT / "fixtures" / "projects.demo.toml"
+
+
+@pytest.fixture
+def seeded(local_mode, use_gateway):
+    use_gateway(shipped_gateway())
+    call_command("seed_demo")
+
+
+def user(login: str):
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.get(username=login)
+
+
+def strategy():
+    from registry import get_registry
+
+    return get_registry().project("trio").strategy("simulator")
+
+
+# ---------------------------------------------------------------- the demo configuration
+
+
+def test_the_demo_configuration_is_valid_and_adds_what_the_shipped_one_lacks():
+    demo = load_path(DEMO_CONFIG)
+    shipped = load_path(ROOT / "config" / "projects.toml")
+    assert [p.key for p in demo.projects] == [p.key for p in shipped.projects]
+    assert demo.project("trio").forks and not shipped.project("trio").forks
+    assert [s.key for s in demo.project("nocturne").strategies] == ["browser", "compare"]
+    assert [s.key for s in demo.project("loop").strategies] == ["build"]
+    assert not demo.project("loop").strategy("build").can_read_private
+    # Trio's strategy is the shipped one, word for word
+    assert demo.project("trio").strategies == shipped.project("trio").strategies
+
+
+def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
+    local_client, use_gateway, use_registry
+):
+    use_gateway(shipped_gateway())
+    use_registry(DEMO_CONFIG)
+    call_command("sync_prs")
+    # an own fork of Trio can be tested; an own fork of Nocturne is view only, and says why
+    html = body(local_client.get("/mine/"))
+    assert "Try a compact layout for the bolus sheet" in html
+    page = body(local_client.get("/pr/example-dev/nocturne/3/?project=nocturne"))
+    assert "Owning this fork does not count." in page
+    assert "Nocturne · Browser walkthrough" in page and "Nocturne · API comparison" in page
+    # a private repository the strategy's machines cannot read
+    local_client.post(SWITCH, {"login": "another-example", "next": "/"})
+    page = body(local_client.get("/pr/jwoglom/TandemKit/9004/?project=loop"))
+    assert "The Build check cannot read this private repository" in page
+
+
+# ---------------------------------------------------------------- demo_limits
+
+
+def test_busy_fills_the_strategys_slots_and_clear_empties_them(seeded):
+    assert not limits.status(user("example-dev"), strategy()).busy
+    call_command("demo_limits", "busy")
+    call_command("demo_limits", "busy")  # idempotent
+    status = limits.status(user("example-dev"), strategy())
+    assert status.busy and len(status.active) == 2 and "most its machines take" in status.blocked
+    call_command("demo_limits", "clear")
+    assert not limits.status(user("example-dev"), strategy()).busy
+
+
+def test_used_up_uses_up_example_devs_day_and_only_theirs(seeded):
+    call_command("demo_limits", "used-up")
+    status = limits.status(user("example-dev"), strategy())
+    assert status.used_up and not status.busy
+    assert status.used_up_message.startswith("You have started 6 Simulator tests in the last 24")
+    assert "Your next one is available at" in status.used_up_message
+    assert not limits.status(user("sample-contributor"), strategy()).used_up
+    call_command("demo_limits", "clear")
+    assert not limits.status(user("example-dev"), strategy()).used_up
+
+
+def test_clear_leaves_the_seeded_demo_alone(seeded):
+    before = TestRun.objects.count()
+    call_command("demo_limits", "busy")
+    call_command("demo_limits", "used-up")
+    call_command("demo_limits", "clear")
+    assert TestRun.objects.count() == before
+
+
+def test_the_pages_say_it_and_the_button_is_off(seeded, local_client):
+    call_command("demo_limits", "used-up")
+    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    assert "You have started 6 Simulator tests in the last 24 hours." in html
+    assert 'btn" disabled' in html
+    call_command("demo_limits", "clear")
+    call_command("demo_limits", "busy")
+    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    assert "Two Simulator tests are running, which is the most its machines take at once." in html
+
+
+def test_it_works_in_local_mode_only(db):
+    with pytest.raises(CommandError, match="local mode only"):
+        call_command("demo_limits", "busy")
+
+
+# ---------------------------------------------------------------- small fixes
+
+
+def test_a_comment_for_a_verdict_that_could_not_be_read_is_not_offered(seeded, local_client):
+    too_large = TestRun.objects.get(driver_state__seeded="report-too-large")
+    assert too_large.comment and not too_large.verdict
+    html = body(local_client.get(too_large.path))
+    assert "The report was too large to copy here." in html
+    assert "Comment for the pull request" not in html
+    works = TestRun.objects.get(driver_state__seeded="works")
+    assert "Comment for the pull request" in body(local_client.get(works.path))
+
+
+def test_a_strategy_that_always_takes_the_same_time_says_so_once():
+    assert describe.minutes_words(30, 90) == "30 to 90 minutes"
+    assert describe.minutes_words(5, 5) == "5 minutes"
+    assert describe.minutes_words(1, 1) == "1 minute"
+
+
+def test_the_run_page_counts_the_seconds_since_the_last_check_by_itself(seeded, local_client):
+    running = TestRun.objects.get(driver_state__seeded="running")
+    html = body(local_client.get(running.path))
+    assert 'data-checked data-seconds="' in html

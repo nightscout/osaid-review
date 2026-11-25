@@ -7,6 +7,8 @@ driver says, and, the first time it sees the run completed, collects its result 
 A driver that cannot be reached (GitHub down, a bad answer) leaves the saved state as it was; the
 page says "Could not check just now". A run is never failed or started again because of that, and
 a run GitHub has not shown yet (`driver_state["match_overdue"]`) stays queued with a warning.
+A run that is still "starting" after RUN_START_TIMEOUT_SECONDS becomes "could not start"
+(stale.py).
 """
 
 import dataclasses
@@ -17,7 +19,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 
-from . import results
+from . import results, stale
 from .execution import driver_for
 from .models import IN_PROGRESS, QUEUED, TestRun
 
@@ -86,6 +88,7 @@ def follow(run: TestRun, max_age: int | None = None) -> bool:
     """Bring a run up to date if what is saved is older than `max_age` seconds (the run page's
     limit by default). Returns False only when the driver was asked and could not answer."""
     limit = settings.RUN_SYNC_SECONDS if max_age is None else max_age
+    stale.expire(run)  # a run that never got past "starting" is given up on
     if run.state in FOLLOWED and is_stale(run, limit):
         if check_failed(run):
             return False
@@ -107,6 +110,8 @@ def follow_active(runs, request=None, max_age: int | None = None) -> None:
     list limit, oldest answer first. A request checks at most RUN_LIST_SYNC_MAX runs in all,
     however many lists it draws (the count is kept on the request)."""
     limit = settings.RUN_LIST_SYNC_SECONDS if max_age is None else max_age
+    for run in runs:
+        stale.expire(run)
     left = getattr(request, "run_syncs_left", settings.RUN_LIST_SYNC_MAX)
     due = [r for r in runs if r.state in FOLLOWED and is_stale(r, limit)]
     due.sort(key=lambda r: (r.synced_at is not None, r.synced_at or r.created_at))

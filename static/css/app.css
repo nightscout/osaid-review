@@ -264,3 +264,7 @@ label { font-weight: 600; }
 .pager { justify-content: space-between; margin-top: 12px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* sweep */
+.switcher { min-width: 0; max-width: 100%; }
+.switcher select { min-width: 0; max-width: 100%; }

@@ -1,0 +1,58 @@
+# Adding a project
+
+A project is a product whose pull requests are reviewed here (Trio, Loop, Nocturne): a main
+repository, the repositories it is built from, and a rule for who may start tests. Adding one is
+a change to `config/projects.toml`, reviewed like code. No screen or code changes: the project
+bar, the lists, the Test strategies page and the picker are all drawn from the file.
+
+## The block
+
+```toml
+[projects.example]
+name = "Example"                          # shown to people
+root = "example-org/example"              # the main repository
+base_branch = "main"                      # the branch its pull requests are listed against
+discover = "gitmodules"                   # also list the github.com repositories in root's .gitmodules
+extra_repos = ["example-org/library"]     # more repositories that belong to it
+access = [{ team = "example-org/maintainers" }]
+forks = true                              # a fork of any of these counts as this project
+```
+
+`config/projects.example.toml` documents every key and is checked by CI, so it cannot drift from
+the code. `discover = "none"` lists only `root` and `extra_repos`. A repository can belong to
+several projects (Trio and Loop both list TandemKit); the same pull request can then be tested in
+each.
+
+## Who may start tests
+
+`access` is a list of rules, and passing any one is enough. An empty list means nobody.
+
+- `{ team = "org/slug" }`: membership of a GitHub team. Needs osaid-review installed in that
+  organisation, or GitHub will not say who is in the team.
+- `{ permission = "write" }`: that permission or more on the project's root (`repo = "..."` names
+  another repository). Needs nothing installed, if GitHub reports a person's permission on a
+  repository the app is not installed on. That is still to be checked against real GitHub; if it
+  fails, use the team rule.
+
+Everyone signed in can read every project. The rule decides only who may start and cancel a test.
+It is always checked on the project's own repositories, never on a fork: everyone administers
+their own fork.
+
+## Forks and private repositories
+
+- `forks = false` turns off testing pull requests that live in forks. Leave it off for a project
+  until its strategy is known to build such a pull request (Trio, for now).
+- A private repository is listed only once osaid-review is installed on it, and tested only if a
+  strategy's `can_read_private` names it. See `adding-a-strategy.md`.
+
+## Before you open the pull request
+
+```sh
+.venv/bin/python manage.py check_config
+```
+
+It reports every problem at once, each with its place in the file. A project with no strategy is
+valid: its pull requests are listed with "No test set up". Then run `scripts/run_local.sh` and look
+at `/strategies/` and `/p/<key>/`.
+
+Add the project's repositories to `fixtures/github.toml` if you want it in the offline demo.

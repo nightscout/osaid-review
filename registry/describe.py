@@ -100,6 +100,13 @@ def has_one_repository(project: Project) -> bool:
     return project.discover == "none" and not project.extra_repos
 
 
+def minutes_words(least: int, most: int) -> str:
+    """ "30 to 90 minutes", or "5 minutes" when the strategy always takes about the same."""
+    if least == most:
+        return f"{least} minute{'' if least == 1 else 's'}"
+    return f"{least} to {most} minutes"
+
+
 def forks_sentence(project: Project) -> str:
     many = not has_one_repository(project)
     if project.forks:
@@ -140,13 +147,12 @@ def gives_words(strategy: Strategy) -> str:
 
 
 def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
-    least, most = strategy.typical_minutes
     return StrategyCard(
         key=strategy.key,
         label=strategy.label,
         summary=strategy.summary,
         runs_on=strategy.runs_on,
-        takes=f"{least} to {most} minutes",
+        takes=minutes_words(*strategy.typical_minutes),
         limits=(
             f"{strategy.max_active} at once · {strategy.max_per_user_per_day} per person per day"
         ),

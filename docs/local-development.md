@@ -1,0 +1,122 @@
+# Running osaid-review on your machine
+
+```sh
+scripts/run_local.sh        # needs uv; opens nothing, serves http://localhost:8000/ (PORT=8800 to change)
+```
+
+No configuration. It builds `.venv` from the locked requirements, migrates a SQLite database in
+`data/`, loads invented demo data and signs you in as an invented person. A strip at the top of
+every page names the mode, so a screenshot is never mistaken for the deployed tool.
+
+## Modes
+
+| Mode | Set | GitHub data | Starting a test |
+|---|---|---|---|
+| Offline (default) | nothing | Invented, from `fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
+| Live read | `GITHUB_TOKEN="$(gh auth token)"` | Real repositories, pull requests and forks, read with your token | The stand-in |
+| Live runs | also `LOCAL_REAL_RUNS=1` | Real | **The strategy's real backend, on real machines, using your token.** The confirm page says so. Only for someone who owns the harness; it works only where your token has write access to the strategy's repository |
+
+Real GitHub sign-in is phase 2 and is not described here. Use another `DATA_DIR` when you change
+mode (`DATA_DIR=data/live GITHUB_TOKEN=... scripts/run_local.sh`): the demo runs belong to the
+invented pull requests, so in live read the Runs page starts empty.
+
+## Commands
+
+All are `.venv/bin/python manage.py <command>`.
+
+| Command | What it does |
+|---|---|
+| `seed_demo` | Loads the invented pull requests and one run in every state and verdict. Safe to repeat; `run_local.sh` runs it |
+| `sync_prs [project]` | Reads the open pull requests now instead of when a page needs them |
+| `advance_run <id>` | Moves a stand-in run on by one step (the demo runs are held where they are until you do) |
+| `collect_results <id>` | Reads a finished run's result again |
+| `check_config [path]` | Checks `config/projects.toml` (or another file) and lists every problem |
+| `demo_limits busy\|used-up\|clear` | Adds invented runs that make the test form's limits bite, or removes them |
+
+`PROJECTS_CONFIG=fixtures/projects.demo.toml` runs with a second configuration that adds what the
+shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, a Loop strategy that
+cannot read private repositories, and two Nocturne strategies. The rows below that need it say so.
+Use it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=fixtures/projects.demo.toml scripts/run_local.sh`.
+
+## Tour: every screen and state of the interface design
+
+Switch person with the footer's "Switch local user". The four people:
+
+- `example-dev` starts Trio tests, can only view Nocturne, owns a fork of Nocturne.
+- `another-example` passes Loop (which has no test), so can view everything and start nothing.
+- `sample-contributor` starts Trio and Nocturne tests.
+- `no-access-example` passes no project's rule.
+
+Demo runs are numbered in the order of `fixtures/seed_runs.toml` in a fresh database
+(`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/16/`, listed at the end.
+
+**Sign in**
+- [ ] Access denied, on any page: switch to `no-access-example`.
+- [ ] "Could not verify your access with GitHub": press "Simulate GitHub outage" in the footer. Your next page shows it. "End simulated GitHub outage" undoes it.
+- [ ] The sign-in page itself: not reachable here. Both offline modes sign you in on every address, `/accounts/login/` included. It shows in real sign-in mode.
+
+**Pull requests** (`/`, `/p/trio/`)
+- [ ] Rows with Fork and First-time contributor tags (Trio #9002), Draft (#9003), a repository in two projects (TandemKit "also in Loop"), each state and verdict as the latest test: `example-dev`, `/`.
+- [ ] "No test set up yet" and "No test set up": Loop and Nocturne sections.
+- [ ] View only instead of Test: `another-example`, `/p/trio/`.
+- [ ] "15 other Trio repositories have no open pull requests": "Show them".
+- [ ] "No open pull requests match": `/?author=nobody`.
+- [ ] "Showing the list as of 14:02. GitHub could not be reached": needs two browser sessions, because turning the outage on makes your own next page ask GitHub about you. In window 1 (a private window, as anyone) open `/`. In window 2 press "Simulate GitHub outage". In window 1 press Refresh, within ten minutes.
+
+**Your repositories** (`/mine/`, as `example-dev`)
+- [ ] Your forks. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: that fork is "View only" with "Owning this fork does not count", and a Trio fork has Test.
+- [ ] Paste `https://github.com/example-dev/TandemKit/pull/1`: cannot read it, may be private, install link.
+- [ ] Paste `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.
+- [ ] Paste `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
+- [ ] Paste `https://github.com/nightscout/Trio/pull/9001` (opens), `not a link`, `https://github.com/nightscout/Trio/pull/424242` (not found).
+
+**One pull request** (`/pr/<owner>/<repo>/<number>/`)
+- [ ] Form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. Choose "Emulated Tandem pump": Pump setup and Pump history appear.
+- [ ] Loop's dashed "No test is set up for Loop yet" beside Trio's option: the same page.
+- [ ] Earlier tests, with "newer commits": the same page.
+- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/`.
+- [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/`.
+- [ ] Closed: `/pr/nightscout/Trio/8990/`.
+- [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/?project=nocturne`.
+- [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/`.
+- [ ] A private repository the strategy's machines cannot read (demo configuration): `another-example`, `/pr/jwoglom/TandemKit/9004/?project=loop`.
+- [ ] All slots busy: `manage.py demo_limits busy`, then any Trio pull request as `example-dev`. The button is off and the two runs are linked.
+- [ ] Personal limit used up: `manage.py demo_limits used-up` (without `busy`), as `example-dev`. It says when the next one is available.
+  `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.
+
+**Confirm**
+- [ ] A team member's own branch, no warning: `example-dev`, Trio #9001, "Review and start".
+- [ ] Fork and first-time warning: `example-dev`, Trio #9002.
+- [ ] "Outcome of this fake run" (local only): choose how the stand-in run ends.
+- [ ] Back keeps every choice.
+- [ ] "Already being tested": start a test, then "Review and start" again with the same options.
+- [ ] "Could not start": choose outcome "Could not start", then Start test. The run page says GitHub answered 422.
+
+**Run in progress and result** (`/runs/<id>/`)
+- [ ] Live update, queued to running to result without a reload: start a test and leave the page open (35 seconds; `FAKE_DRIVER_STEP_SECONDS=60` to slow it).
+- [ ] Cancel asks first: `example-dev` on #11 (running, with steps). `sample-contributor` has no Cancel on it.
+- [ ] "Waiting for a free machine": #8. Running without steps: #9. Starting: #5.
+- [ ] Verdicts: #1 works, #2 inconclusive, #3 no verdict, #12 not working with "Tested ... newer than ...".
+- [ ] Failed at a step: #14. Cancelled: #7. Could not start: #4.
+- [ ] Results expired: #6. Report too large: #13.
+- [ ] Strategy gives no verdict: #16. Strategy retired: #15, #16 (and #5, #8, #9, #10 in the shipped configuration).
+- [ ] Copy puts the comment text on the clipboard (it selects the text when the browser refuses).
+- [ ] "Test again with these options" fills the form and still goes through Confirm.
+
+**Runs** (`/runs/`) and **Test strategies** (`/strategies/`)
+- [ ] Filters: My runs, a state, a project or strategy, with retired ones listed.
+- [ ] Strategies: Trio "You can start tests", Loop and Nocturne "View only" and "No test strategy is set up".
+
+| Run | What it is |
+|---|---|
+| 1, 2, 3 | Trio #9001: works, inconclusive, no verdict |
+| 4, 6 | Trio #9002: could not start, results expired |
+| 7 | Trio #9003: cancelled |
+| 11, 12, 13 | TandemKit #9004: running, not working with newer commits, report too large |
+| 14, 15 | OmnipodKit #9005: failed, retired Smoke test |
+| 5, 8, 9, 10, 16 | Nocturne #9020: starting, queued, running, works, report only |
+
+## What was checked against what
+
+The README's Status table says which parts have met real GitHub. Local mode proves the screens
+and the rules, not the integrations.

@@ -8,6 +8,7 @@ selected entry and checks the same facts again on the server.
 from dataclasses import dataclass, replace
 
 from accounts.access import Decision
+from registry.describe import minutes_words
 from registry.model import Registry, Strategy, same_repo
 from runs.limits import active_count
 
@@ -100,7 +101,6 @@ def _entry(
             f"The {strategy.label} cannot read this private repository, so it cannot test it "
             "yet. Ask the people who run that strategy to give its machines access.",
         )
-    least, most = strategy.typical_minutes
     return Entry(
         project_key=project.key,
         project_name=project.name,
@@ -108,7 +108,7 @@ def _entry(
         label=strategy.label,
         summary=strategy.summary,
         runs_on=strategy.runs_on,
-        takes=f"usually {least} to {most} minutes",
+        takes=f"usually {minutes_words(*strategy.typical_minutes)}",
         slots=f"{slots_in_use(project.key, strategy.key)} of {strategy.max_active} slots in use",
         access=access,
         notes=notes,

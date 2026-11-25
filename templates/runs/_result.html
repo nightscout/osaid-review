@@ -1,4 +1,4 @@
-{# What a run that has ended says. Takes `run`, `provides`, `tested` (TestedCommit or None), `stopped`, `pr_url`, `rerun_url` and `retired`. #}
+{# What a run that has ended says. Takes `run`, `provides`, `tested` (TestedCommit or None), `stopped`, `pr_url`, `rerun_url`, `retired` and `show_comment`. #}
 {% load run_tags %}
 {% if run.state == "completed" %}
 <section class="stack" id="result" aria-label="Result">
@@ -64,7 +64,7 @@
   </section>
 {% endif %}
 {% endif %}
-{% if "comment" in provides and run.comment %}
+{% if "comment" in provides and run.comment and show_comment %}
   <section class="stack-s" aria-labelledby="comment-title">
     <div class="row">
       <h2 class="m-h2" id="comment-title">Comment for the pull request</h2>

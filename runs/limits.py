@@ -16,6 +16,7 @@ from django.utils import timezone
 from pulls.text import clock_time
 from registry.model import Strategy
 
+from . import stale
 from .models import ACTIVE_STATES, START_FAILED, TestRun
 
 WINDOW = timedelta(hours=24)
@@ -35,6 +36,7 @@ _NUMBER_WORDS = (
 
 
 def active_runs(project_key: str, strategy_key: str) -> list[TestRun]:
+    stale.expire_all()  # a run stuck in "starting" must not hold a slot for good
     return list(
         TestRun.objects.filter(
             project_key=project_key, strategy_key=strategy_key, state__in=ACTIVE_STATES
@@ -43,6 +45,7 @@ def active_runs(project_key: str, strategy_key: str) -> list[TestRun]:
 
 
 def active_count(project_key: str, strategy_key: str) -> int:
+    stale.expire_all()
     return TestRun.objects.filter(
         project_key=project_key, strategy_key=strategy_key, state__in=ACTIVE_STATES
     ).count()

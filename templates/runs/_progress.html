@@ -17,7 +17,7 @@
   <p class="muted" data-note{% if not progress.no_steps_note %} hidden{% endif %}>{{ progress.no_steps_note }}</p>
   <p class="banner warn" role="status" data-overdue{% if not progress.overdue %} hidden{% endif %}>{{ progress.overdue_text }}</p>
   <p class="banner warn" role="status" data-failed{% if not progress.could_not_check %} hidden{% endif %}>Could not check just now. This is what was saved.</p>
-  <p class="muted"><span data-checked>{{ progress.checked }}</span> {{ progress.updates_itself }}</p>
+  <p class="muted"><span data-checked data-seconds="{{ progress.checked_seconds|default_if_none:'' }}">{{ progress.checked }}</span> {{ progress.updates_itself }}</p>
 {% if can_cancel %}
   <form method="post" action="{% url 'run_cancel' run.pk %}" data-confirm="Stop this test? What it has done so far is discarded.">
     {% csrf_token %}

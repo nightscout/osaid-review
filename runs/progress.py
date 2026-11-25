@@ -10,6 +10,8 @@ from typing import Any
 
 from django.utils import timezone
 
+from registry.describe import minutes_words
+
 from .models import COMPLETED, IN_PROGRESS, QUEUED, STARTING, TestRun
 from .sync import check_failed
 
@@ -89,7 +91,7 @@ def status_line(run: TestRun) -> str:
     if run.state == IN_PROGRESS:
         since = run.started_at or run.created_at
         least, most = run.snapshot.get("typical_minutes", (0, 0)) or (0, 0)
-        usual = f" · usually {least} to {most} minutes" if most else ""
+        usual = f" · usually {minutes_words(least, most)}" if most else ""
         return f"Running {_duration((now - since).total_seconds())}{usual}"
     return ""
 
@@ -123,6 +125,7 @@ def for_page(run: TestRun) -> dict[str, Any]:
         "queued": run.state == QUEUED,
         "no_steps_note": NO_STEPS if not steps and run.state == IN_PROGRESS else "",
         "checked": checked_line(run),
+        "checked_seconds": checked_seconds(run),
         "could_not_check": check_failed(run),
         "overdue": run.match_overdue,
         "overdue_text": OVERDUE,

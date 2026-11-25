@@ -174,8 +174,24 @@ def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpR
 
 @dataclass
 class OpenError:
-    kind: str  # invalid | unavailable | missing | unreadable | outside
+    kind: str  # invalid | unavailable | missing | unreadable | outside | forks_off
     text: str
+
+
+def _outside(resolution: Resolution, gateway) -> OpenError:
+    """The refusal for a repository that belongs to no project. A fork of a project's repository
+    whose project does not take forks gets its own sentence: "not a fork of one" would be false."""
+    if resolution.fork and resolution.parent:
+        registry = get_registry()
+        for member in Listings.load(gateway=gateway).listing(resolution.parent):
+            project = registry.project(member.project)
+            if not project.forks:
+                return OpenError(
+                    "forks_off",
+                    f"This is a fork of {resolution.parent}. Pull requests in forks of "
+                    f"{project.name} are not offered for testing here.",
+                )
+    return OpenError("outside", "")
 
 
 def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | OpenError:
@@ -195,7 +211,7 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
         if not resolution.readable:
             return OpenError("unreadable", "")
         if not resolution.members:
-            return OpenError("outside", "")
+            return _outside(resolution, gateway)
         pr = PullRequest.objects.filter(repo__iexact=resolution.repo, number=number).first()
         if pr is None:
             pr = sync.store_pull(gateway.get_pull(resolution.repo, number))

@@ -108,14 +108,14 @@ def test_a_person_who_passes_no_project_gets_no_page(local_client):
     assert "Test strategies" not in response.content.decode().split("</header>")[1]
 
 
-def test_nobody_may_start_tests_without_a_gateway(client, django_user_model):
+def test_nobody_may_start_tests_without_a_configured_app(client, django_user_model):
     from django.core.exceptions import ImproperlyConfigured
 
     from accounts.access import start_projects
 
     request = RequestFactory().get("/strategies/")
     request.user = django_user_model.objects.create_user("someone")
-    with pytest.raises(ImproperlyConfigured, match="no GitHub gateway configured"):
+    with pytest.raises(ImproperlyConfigured, match="CONN_NIGHTSCOUT_APP_ID"):
         start_projects(request)
 
 

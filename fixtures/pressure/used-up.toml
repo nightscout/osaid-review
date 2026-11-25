@@ -1,0 +1,73 @@
+# `python manage.py demo_limits used-up`: five finished Simulator tests that example-dev started in
+# the last 24 hours. With the run example-dev has going in the seeded demo, that is the six a
+# person may start in a day. Keys start with "pressure-": `demo_limits clear` removes exactly
+# those. Invented data. See fixtures/seed_runs.toml for how a run is described.
+
+[[runs]]
+key = "pressure-used-1"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 3
+state = "finished"
+outcome = "works"
+took_minutes = 41
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+
+[[runs]]
+key = "pressure-used-2"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 6
+state = "finished"
+outcome = "inconclusive"
+took_minutes = 52
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+
+[[runs]]
+key = "pressure-used-3"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 9
+state = "finished"
+outcome = "works"
+took_minutes = 47
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+
+[[runs]]
+key = "pressure-used-4"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 12
+state = "finished"
+outcome = "broken"
+took_minutes = 60
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+
+[[runs]]
+key = "pressure-used-5"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 15
+state = "finished"
+outcome = "works"
+took_minutes = 38
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }

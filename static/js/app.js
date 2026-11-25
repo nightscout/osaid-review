@@ -79,25 +79,31 @@ document.addEventListener("submit", (event) => {
   if (message && !window.confirm(message)) event.preventDefault();
 });
 
-// A button with data-copy="#id" puts that element's text on the clipboard.
+// A button with data-copy="#id" puts that element's text on the clipboard. Where the browser
+// refuses (no permission, an address that is not secure), the text is selected instead and the
+// note says to copy it by hand.
 document.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
   if (!button) return;
   const source = document.querySelector(button.dataset.copy);
   if (!source) return;
   const note = button.parentElement && button.parentElement.querySelector("[data-copied]");
-  const done = () => {
+  const say = (message, seconds) => {
     if (!note) return;
+    note.textContent = message;
     note.hidden = false;
     window.setTimeout(() => {
       note.hidden = true;
-    }, 2000);
+    }, seconds * 1000);
   };
-  const text = source.textContent;
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(text).then(done, () => selectText(source));
-  } else {
+  const byHand = () => {
     selectText(source);
+    say("Selected. Press Ctrl+C (Cmd+C on a Mac) to copy.", 6);
+  };
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(source.textContent).then(() => say("Copied", 2), byHand);
+  } else {
+    byHand();
   }
 });
 
@@ -117,6 +123,28 @@ function selectText(element) {
   let timer = null;
 
   const region = () => document.querySelector("[data-run-poll]");
+
+  // "Checked N seconds ago" keeps counting between the checks. `checkedAt` is when the server
+  // last asked the strategy, by this browser's clock.
+  let checkedAt = null;
+  const setChecked = (seconds) => {
+    checkedAt = typeof seconds === "number" ? Date.now() - seconds * 1000 : null;
+  };
+  const checkedText = () => {
+    if (checkedAt === null) return "Not checked yet.";
+    const seconds = Math.max(0, Math.round((Date.now() - checkedAt) / 1000));
+    if (seconds >= 120) return `Checked ${Math.floor(seconds / 60)} minutes ago.`;
+    return `Checked ${seconds} ${seconds === 1 ? "second" : "seconds"} ago.`;
+  };
+  const tick = () => {
+    const element = document.querySelector("[data-checked]");
+    if (element && region()) element.textContent = checkedText();
+  };
+  const readChecked = () => {
+    const element = document.querySelector("[data-checked]");
+    const seconds = element ? element.dataset.seconds : "";
+    setChecked(seconds === undefined || seconds === "" ? null : Number(seconds));
+  };
 
   const swapPage = async () => {
     const response = await fetch(window.location.href, {
@@ -172,8 +200,8 @@ function selectText(element) {
     }
     show(root, "note", data.no_steps_note);
     show(root, "failed", data.could_not_check ? data.could_not_check_text : "");
-    const checked = root.querySelector("[data-checked]");
-    if (checked) checked.textContent = data.checked;
+    setChecked(data.checked_seconds_ago);
+    tick();
     const overdue = root.querySelector("[data-overdue]");
     if (overdue) overdue.hidden = !data.overdue;
   };
@@ -206,8 +234,10 @@ function selectText(element) {
 
   const start = () => {
     stop();
+    readChecked();
     if (region()) timer = window.setInterval(poll, INTERVAL);
   };
 
   start();
+  window.setInterval(tick, 1000);
 })();

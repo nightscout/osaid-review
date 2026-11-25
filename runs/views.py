@@ -23,6 +23,7 @@ from accounts.access import project_decisions
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.views import render_pull
+from registry.describe import minutes_words
 from runs.pageforms import Bound
 
 from . import execution, listing, progress, results, sync
@@ -86,7 +87,7 @@ def _warning(prepared: Prepared) -> tuple[str, str] | None:
     if not reasons:
         return None
     return (
-        f"This pull request comes from {' and '.join(reasons)}.",
+        f"This pull request comes from {', by '.join(reasons)}.",
         "The test builds and runs that person's code on the machines named below. "
         "Read the changes on GitHub before you continue.",
     )
@@ -97,7 +98,6 @@ def _confirm_page(
 ) -> HttpResponse:
     pr, strategy, form = prepared.pr, prepared.strategy, prepared.form
     live = execution.runs_for_real()
-    least, most = strategy.typical_minutes
     return render(
         request,
         "runs/confirm.html",
@@ -111,8 +111,8 @@ def _confirm_page(
             "options": form.options(),
             "instructions": form.instructions(),
             "carried": form.carried(),
-            "pushed": text.ago(pr.updated_at),
-            "takes": f"Usually {least} to {most} minutes.",
+            "updated": text.ago(pr.updated_at),
+            "takes": f"Usually {minutes_words(*strategy.typical_minutes)}.",
             "head_note": HEAD_NOTE,
             "refusal": refusal,
             "show_outcome": execution.offers_outcome(strategy.driver),
@@ -266,6 +266,8 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "stopped": _stopped_text(run) if run.state == "completed" else "",
         "can_cancel": _can_cancel(request, run),
         "retired": not _strategy_exists(run),
+        # a comment written for a verdict that could not be read would contradict the page
+        "show_comment": not (run.results_state == "too_large" and not run.verdict),
         "rerun_url": _rerun_url(run),
         **extra,
     }

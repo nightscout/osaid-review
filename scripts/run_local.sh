@@ -8,6 +8,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if ! command -v uv >/dev/null 2>&1; then
+  echo "uv is needed to create the virtualenv: https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+fi
+
 if [[ ! -d .venv ]]; then
   uv venv --python 3.12 .venv
 fi
@@ -16,4 +21,5 @@ uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.tx
 mkdir -p data
 .venv/bin/python manage.py migrate --noinput
 .venv/bin/python manage.py seed_demo
+echo "Open http://localhost:${PORT:-8000}/"
 exec .venv/bin/python manage.py runserver "${PORT:-8000}"

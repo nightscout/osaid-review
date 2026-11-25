@@ -118,11 +118,9 @@ def test_a_pull_request_in_a_projects_own_repository_opens_too(local_client, spy
 
 
 def test_a_repository_in_no_project_is_refused_with_the_reason(local_client, spy):
-    # forks of repositories no project lists, and (shipped config: Trio takes no forks) of Trio's
     for link in (
         "https://github.com/example-dev/sample-cli-tool/pull/1",
         "https://github.com/example-org/sample-docs-site/pull/1",
-        GOOD,
     ):
         html = body(open_link(local_client, link))
         assert (
@@ -130,6 +128,16 @@ def test_a_repository_in_no_project_is_refused_with_the_reason(local_client, spy
             'See <a href="/strategies/">Test strategies</a> for what is covered.'
         ) in html
     assert not PullRequest.objects.filter(number=1).exists()
+
+
+def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(local_client, spy):
+    # shipped config: Trio takes no forks. "Not a fork of one" would be false here.
+    html = body(open_link(local_client, GOOD))
+    assert (
+        "This is a fork of nightscout/Trio. Pull requests in forks of Trio are not offered" in html
+    )
+    assert "is not a fork of one" not in html
+    assert not PullRequest.objects.filter(number=12, repo="example-dev/Trio").exists()
 
 
 def test_a_repository_osaid_review_cannot_read_gets_the_install_message(local_client, spy):

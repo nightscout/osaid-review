@@ -1,0 +1,17 @@
+# `python manage.py demo_limits busy`: a second run of the Simulator test that is going. The
+# seeded demo already has one, and the strategy takes two at once, so its slots are all busy.
+# Keys start with "pressure-": `demo_limits clear` removes exactly those. Invented data.
+# See fixtures/seed_runs.toml for how a run is described.
+
+[[runs]]
+key = "pressure-busy"
+pull = "nightscout/Trio#9001"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+hours_ago = 0.3
+state = "running"
+at_step = 2
+running_minutes = 14
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }

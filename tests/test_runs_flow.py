@@ -146,7 +146,7 @@ def test_a_fork_and_a_first_time_contributor_get_the_warning(local_client, use_r
             strategy="simulator",
         )
     )
-    assert "This pull request comes from a fork and a first-time contributor." in html
+    assert "This pull request comes from a fork, by a first-time contributor." in html
     assert "builds and runs that person&#x27;s code on the machines named below" in html
     assert "Read the changes on GitHub before you continue." in html
     assert "sample-contributor/Trio · history-filter-sheet" in html

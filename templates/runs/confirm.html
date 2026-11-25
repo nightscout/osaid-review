@@ -4,7 +4,7 @@
   <h1 class="m-h1">Start this test?</h1>
 {% if live_runs %}
   <div class="banner bad caution" role="alert">
-    <strong>This starts a real run on real machines</strong>{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, not the local stand-in.
+    <strong>This starts a real run on real machines</strong>{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% elif local_mode == "real-sign-in" %}, through the strategy's own connection (its GitHub App, or your personal token where that App's credentials are not set){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, not the local stand-in.
   </div>
 {% endif %}
 {% if warning %}
@@ -24,7 +24,7 @@
     <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
     <dt>Author</dt><dd>{{ pr.author_login }}</dd>
     <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{{ pr.head_repo }}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
-    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> · pull request last updated {{ pushed }}</dd>
+    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> · pull request last updated {{ updated }}</dd>
     <dt>Options</dt>
     <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>
     <dt>What to test</dt>

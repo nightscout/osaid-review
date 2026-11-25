@@ -16,6 +16,11 @@ COMPLETED = "completed"
 STATES = (STARTING, START_FAILED, QUEUED, IN_PROGRESS, COMPLETED)
 ACTIVE_STATES = (STARTING, QUEUED, IN_PROGRESS)
 
+# Said of a run whose request to start never finished (stale.py): it may have gone through
+START_UNFINISHED = (
+    "The request to start did not finish. Check the strategy's own page before starting it again."
+)
+
 RESULTS_STATES = ("pending", "stored", "missing", "too_large", "failed")
 
 # The words the interface uses for the run state and the verdict, and the chip colour of each
@@ -190,6 +195,8 @@ class TestRun(models.Model):
     @property
     def failure_text(self) -> str:
         reason = self.failure_reason.strip()
+        if reason == START_UNFINISHED:  # the request may have gone through: do not say it did not
+            return reason
         return reason if reason.endswith("Nothing ran.") else f"{reason} Nothing ran.".strip()
 
     @property
