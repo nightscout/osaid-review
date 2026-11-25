@@ -113,6 +113,11 @@ class TestRun(models.Model):
         return self.head_sha_at_request[:7]
 
     @property
+    def repo_name(self) -> str:
+        """The repository without its owner: "TandemKit"."""
+        return self.repo.rpartition("/")[2]
+
+    @property
     def snapshot(self) -> dict:
         return self.strategy_snapshot or {}
 
@@ -186,6 +191,26 @@ class TestRun(models.Model):
     def failure_text(self) -> str:
         reason = self.failure_reason.strip()
         return reason if reason.endswith("Nothing ran.") else f"{reason} Nothing ran.".strip()
+
+    @property
+    def match_overdue(self) -> bool:
+        """The driver has looked for this run for a long time without GitHub showing it. The run
+        stays queued; the page says so, and nothing is failed or started again."""
+        return bool(self.driver_state.get("match_overdue")) and self.state in (STARTING, QUEUED)
+
+    @property
+    def took_seconds(self) -> int | None:
+        if self.started_at is None or self.completed_at is None:
+            return None
+        return max(0, int((self.completed_at - self.started_at).total_seconds()))
+
+    @property
+    def failed_step(self) -> str:
+        """The name of the step a failed run broke at, when its driver reported steps."""
+        for step in self.steps or ():
+            if step.get("conclusion") == "failure":
+                return str(step.get("name", ""))
+        return ""
 
     @property
     def newer_commits(self) -> bool:

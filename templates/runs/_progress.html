@@ -1,16 +1,41 @@
-{# Progress of a run. Takes `run`. Milestone 6 replaces this with the live timeline, the waiting line and the checked-at line. #}
-{% load run_tags %}
-{% if run.steps %}
-<section class="stack-s" aria-labelledby="progress-title">
+{# An active run's progress, or the steps of one that ended. Takes `run`, `progress` (runs.progress.for_page) and `can_cancel`. While active, the page asks the status address and rewrites the marked parts from the answer (app.js). #}
+{% if progress.active %}
+<section class="stack-s" id="progress" aria-labelledby="progress-title" data-run-poll="{% url 'run_status' run.pk %}" data-run-state="{{ run.state }}">
   <h2 class="m-h2" id="progress-title">Progress</h2>
-  <ol class="steps">
-{% for step in run.steps %}
+{% if progress.has_steps %}
+  <ol class="steps" data-steps{% if not progress.steps %} hidden{% endif %}>
+{% for step in progress.steps %}
     <li class="step step-{{ step.state }}{% if step.conclusion %} step-{{ step.conclusion }}{% endif %}">
-      <span class="step-mark" aria-hidden="true">{% if step.conclusion == "success" %}&#10003;{% elif step.conclusion == "failure" %}&#10007;{% elif step.state == "in_progress" %}&#9656;{% else %}&middot;{% endif %}</span>
+      <span class="step-mark" aria-hidden="true">{{ step.mark }}</span>
       <span class="step-name">{{ step.name }}</span>
-      <span class="muted">{{ step.seconds|minutes_seconds }}{% if step.conclusion == "skipped" %}skipped{% elif step.conclusion == "cancelled" %}cancelled{% endif %}</span>
+      <span class="muted">{{ step.time }}</span>
     </li>
 {% endfor %}
   </ol>
+{% endif %}
+  <p data-line{% if progress.steps %} hidden{% endif %}>{{ progress.line }}</p>
+  <p class="muted" data-note{% if not progress.no_steps_note %} hidden{% endif %}>{{ progress.no_steps_note }}</p>
+  <p class="banner warn" role="status" data-overdue{% if not progress.overdue %} hidden{% endif %}>{{ progress.overdue_text }}</p>
+  <p class="banner warn" role="status" data-failed{% if not progress.could_not_check %} hidden{% endif %}>Could not check just now. This is what was saved.</p>
+  <p class="muted"><span data-checked>{{ progress.checked }}</span> {{ progress.updates_itself }}</p>
+{% if can_cancel %}
+  <form method="post" action="{% url 'run_cancel' run.pk %}" data-confirm="Stop this test? What it has done so far is discarded.">
+    {% csrf_token %}
+    <button type="submit" class="btn quiet">Cancel run</button>
+  </form>
+{% endif %}
 </section>
+{% elif progress.has_steps and progress.steps %}
+<details class="stack-s steps-done"{% if run.conclusion != "success" %} open{% endif %}>
+  <summary>Steps</summary>
+  <ol class="steps">
+{% for step in progress.steps %}
+    <li class="step step-{{ step.state }}{% if step.conclusion %} step-{{ step.conclusion }}{% endif %}">
+      <span class="step-mark" aria-hidden="true">{{ step.mark }}</span>
+      <span class="step-name">{{ step.name }}</span>
+      <span class="muted">{{ step.time }}</span>
+    </li>
+{% endfor %}
+  </ol>
+</details>
 {% endif %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% load static run_tags %}
+{% block content %}
+  <h1>Runs</h1>
+  <p class="muted">Every test started through this tool, newest first. This is the record of who started what: runs cannot be edited or deleted here.</p>
+  <div class="row filters">
+    <form method="get" data-autosubmit>
+      <label class="sr-only" for="f-who">Whose runs</label>
+      <select id="f-who" name="who">
+{% for value, label in who_choices %}
+        <option value="{{ value }}"{% if value == filters.who %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+      </select>
+      <label class="sr-only" for="f-project">Project and strategy</label>
+      <select id="f-project" name="project">
+        <option value="">All projects</option>
+{% for value, label in project_options %}
+        <option value="{{ value }}"{% if value == filters.project %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+      </select>
+      <label class="sr-only" for="f-state">State</label>
+      <select id="f-state" name="state">
+{% for value, label in state_choices %}
+        <option value="{{ value }}"{% if value == filters.state %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+      </select>
+      <noscript><button type="submit" class="btn quiet">Apply</button></noscript>
+    </form>
+  </div>
+{% if runs %}
+  <div class="tablewrap">
+    <table class="table runs-table">
+      <thead>
+        <tr><th scope="col">Run</th><th scope="col">Pull request</th><th scope="col">Strategy</th><th scope="col">Started</th><th scope="col">Took</th><th scope="col">State</th><th scope="col">Verdict</th></tr>
+      </thead>
+      <tbody>
+{% for run in runs %}
+        <tr>
+          <td><a href="{{ run.path }}" class="mono">#{{ run.pk }}</a></td>
+          <td class="cell-wrap"><a href="{{ run.path }}">{{ run.title }}</a><br><span class="muted mono">{{ run.repo_name }} #{{ run.number }}</span></td>
+          <td class="cell-wrap cell-strategy">{{ run.title_line }}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
+          <td>{{ run.requested_login }}<br><span class="muted">{{ run.created_at|ago }}</span></td>
+          <td>{% if not run.is_active %}{{ run.took_seconds|took }}{% endif %}</td>
+          <td>{% include "partials/run_state.html" with run=run %}</td>
+          <td>{% if not run.is_active %}{% if "verdict" in run.provides %}{% include "partials/verdict.html" with run=run %}{% else %}<span class="muted" title="This strategy produces a report, not a verdict.">Report only</span>{% endif %}{% endif %}</td>
+        </tr>
+{% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% if page.has_other_pages %}
+  <nav class="row pager" aria-label="Pages">
+{% if page.has_previous %}
+    <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">&larr; Newer</a>
+{% endif %}
+    <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+{% if page.has_next %}
+    <a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">Older &rarr;</a>
+{% endif %}
+  </nav>
+{% endif %}
+{% elif filters.active %}
+  <p class="banner">No runs match. <a href="{{ clear_url }}">Clear filters</a>.</p>
+{% else %}
+  <p class="banner">No tests have been started yet.</p>
+{% endif %}
+{% endblock %}

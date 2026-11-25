@@ -78,3 +78,18 @@ def clock(monkeypatch):
     state = Clock()
     monkeypatch.setattr("pulls.clock.now", lambda: state.current)
     return state
+
+
+@pytest.fixture(autouse=True)
+def _clean_report_storage():
+    """Stored reports are kept in memory for the whole process: none carries over to the next
+    test (run ids start again from 1)."""
+    from django.core.files.storage import default_storage
+
+    yield
+    if default_storage.exists("reports"):
+        folders, _ = default_storage.listdir("reports")
+        for folder in folders:
+            _, files = default_storage.listdir(f"reports/{folder}")
+            for name in files:
+                default_storage.delete(f"reports/{folder}/{name}")

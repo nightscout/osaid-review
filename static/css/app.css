@@ -250,4 +250,17 @@ label { font-weight: 600; }
 .step-failure .step-mark { color: var(--bad); } .step-success .step-mark { color: var(--ok); } .step-in_progress .step-mark { color: var(--run); }
 .step-in_progress .step-name { font-weight: 700; }
 
+/* A run's result: the verdict, what was tested, the report in its locked frame */
+.verdict-block { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.verdict-block p { max-width: 62ch; }
+.tested { max-width: 80ch; }
+.report-frame { display: block; width: 100%; height: 680px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; }
+.steps-done > summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.runs-table th, .runs-table td { padding: 10px 12px; }
+.runs-table .cell-wrap { white-space: normal; min-width: 15rem; }
+.runs-table .cell-strategy { min-width: 9rem; max-width: 13rem; }
+.runs-table .cell-wrap a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.runs-table .cell-wrap a:hover { text-decoration: underline; }
+.pager { justify-content: space-between; margin-top: 12px; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

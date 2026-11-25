@@ -1,0 +1,314 @@
+# Invented runs for local mode: one in every state and verdict, so every screen of the interface
+# can be opened without starting anything. `python manage.py seed_demo` creates them (once: each
+# is identified by its key) and `runs/seed.py` explains how every field is read.
+#
+# The finished ones are collected through the real result adapter from fixtures/artifacts, so
+# the stored reports are those fixtures. Shas are invented. Users are the local users.
+#
+# pull           "owner/repo#number" of a pull request in fixtures/github.toml
+# project, strategy   a strategy of config/projects.toml, or, with a `snapshot` table, the key
+#                of a strategy that is not (a retired one) and the snapshot it ran under
+# state          starting | queued | running | finished | failed | cancelled | start_failed
+# outcome        which canned result the stand-in driver hands the adapter
+# results        collect (default) | missing | too_large
+# at_step        for running and cancelled: the step (0-based) it is at
+# request_sha    the commit the pull request was at when the test was started (default: now)
+# hours_ago      when it was started; queued_minutes, took_minutes, running_minutes as named
+
+[[runs]]
+key = "works"
+pull = "nightscout/Trio#9001"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 144
+state = "finished"
+outcome = "works"
+queued_minutes = 4
+took_minutes = 52
+request_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
+instructions = "1. Start an override named Exercise for two hours. Expect its name under the current reading on the lock screen.\n2. End the override. Expect the name to disappear.\nScreenshot the lock screen and the Dynamic Island each time."
+options = [
+  { label = "Pump", value_label = "Pump Simulator" },
+  { label = "Devices", value_label = "iPhone" },
+  { label = "Agent time limit", value_label = "30 minutes" },
+  { label = "Model", value_label = "Sonnet" },
+]
+field_values = { pump = "simulator", devices = "phone", agent_minutes = "30", claude_model = "sonnet" }
+
+[[runs]]
+key = "inconclusive"
+pull = "nightscout/Trio#9001"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+hours_ago = 70
+state = "finished"
+outcome = "inconclusive"
+queued_minutes = 9
+took_minutes = 47
+request_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
+instructions = "Check that the override name also shows in the Dynamic Island."
+options = [
+  { label = "Pump", value_label = "Pump Simulator" },
+  { label = "Devices", value_label = "iPhone and Apple Watch" },
+  { label = "Agent time limit", value_label = "45 minutes" },
+]
+field_values = { pump = "simulator", devices = "phone+watch", agent_minutes = "45" }
+
+[[runs]]
+key = "no-verdict"
+pull = "nightscout/Trio#9001"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 30
+state = "finished"
+outcome = "no-verdict"
+queued_minutes = 3
+took_minutes = 38
+request_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
+options = [{ label = "Agent time limit", value_label = "15 minutes" }]
+field_values = { agent_minutes = "15" }
+
+[[runs]]
+key = "could-not-start"
+pull = "nightscout/Trio#9002"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+hours_ago = 50
+state = "start_failed"
+failure_reason = "GitHub answered 422. Nothing ran."
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+# The runs that are still going and the invented strategy below share a project that has no
+# strategy of its own, so they do not use up the slots of the real one (a demo that blocked
+# starting a test would be no demo).
+[[runs]]
+key = "starting"
+pull = "nightscout/nocturne#9020"
+project = "nocturne"
+strategy = "browser"
+user = "example-dev"
+hours_ago = 0.02
+state = "starting"
+snapshot_from = "browser"
+options = [{ label = "Window", value_label = "Phone-sized" }]
+field_values = { window = "phone" }
+
+[[runs]]
+key = "results-missing"
+pull = "nightscout/Trio#9002"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+hours_ago = 120
+state = "finished"
+outcome = "works"
+results = "missing"
+queued_minutes = 5
+took_minutes = 41
+options = [{ label = "Agent time limit", value_label = "30 minutes" }]
+field_values = { agent_minutes = "30" }
+
+[[runs]]
+key = "cancelled"
+pull = "nightscout/Trio#9003"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 96
+state = "cancelled"
+at_step = 2
+queued_minutes = 6
+running_minutes = 9
+cancelled_by = "example-dev"
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+[[runs]]
+key = "queued"
+pull = "nightscout/nocturne#9020"
+project = "nocturne"
+strategy = "browser"
+user = "sample-contributor"
+hours_ago = 0.1
+state = "queued"
+snapshot_from = "browser"
+options = [{ label = "Window", value_label = "Desktop" }]
+field_values = { window = "desktop" }
+
+[[runs]]
+key = "browser-running"
+pull = "nightscout/nocturne#9020"
+project = "nocturne"
+strategy = "browser"
+user = "example-dev"
+hours_ago = 0.12
+state = "running"
+at_step = 1
+running_minutes = 6
+snapshot_from = "browser"
+options = [
+  { label = "Demo dataset", value_label = "Small" },
+  { label = "Window", value_label = "Phone-sized" },
+]
+field_values = { dataset = "small", window = "phone" }
+
+[[runs]]
+key = "browser-works"
+pull = "nightscout/nocturne#9020"
+project = "nocturne"
+strategy = "browser"
+user = "sample-contributor"
+hours_ago = 8
+state = "finished"
+outcome = "works"
+queued_minutes = 2
+took_minutes = 14
+request_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
+snapshot_from = "browser"
+options = [{ label = "Demo dataset", value_label = "Small" }]
+field_values = { dataset = "small" }
+
+[[runs]]
+key = "running"
+pull = "jwoglom/TandemKit#9004"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 0.45
+state = "running"
+at_step = 3
+running_minutes = 22
+step_seconds = [4, 12, 1060]
+instructions = "1. Open Settings, Devices, Tandem pump. Expect a \"Last contact\" row with a time.\n2. Wait two minutes. Expect the time to move forward. Screenshot the row both times."
+options = [
+  { label = "Pump", value_label = "Emulated Tandem pump" },
+  { label = "Pump setup", value_label = "Already paired" },
+  { label = "Devices", value_label = "iPhone" },
+  { label = "Agent time limit", value_label = "30 minutes" },
+  { label = "Model", value_label = "Sonnet" },
+]
+field_values = { pump = "faketandem", pump_setup = "preseed", devices = "phone", agent_minutes = "30", claude_model = "sonnet" }
+
+[[runs]]
+key = "broken-newer-commits"
+pull = "jwoglom/TandemKit#9004"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 100
+state = "finished"
+outcome = "broken"
+queued_minutes = 7
+took_minutes = 68
+request_sha = "e02d6b1c9a47f3d85b0a6c21e4f79d83a5b0c612"
+instructions = "Open the pump settings screen and look for the time of last pump contact."
+options = [
+  { label = "Pump", value_label = "Emulated Tandem pump" },
+  { label = "Pump setup", value_label = "Agent pairs it" },
+  { label = "Trio branch", value_label = "feat/example" },
+]
+field_values = { pump = "faketandem", pump_setup = "walk", trio = "feat/example" }
+
+[[runs]]
+key = "report-too-large"
+pull = "jwoglom/TandemKit#9004"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+hours_ago = 60
+state = "finished"
+outcome = "works"
+results = "too_large"
+artifact_limit_bytes = 5000
+queued_minutes = 3
+took_minutes = 44
+request_sha = "4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7"
+options = [{ label = "Agent time limit", value_label = "60 minutes" }]
+field_values = { agent_minutes = "60" }
+
+[[runs]]
+key = "failed"
+pull = "loopandlearn/OmnipodKit#9005"
+project = "trio"
+strategy = "simulator"
+user = "example-dev"
+hours_ago = 120.5
+state = "failed"
+outcome = "failed"
+queued_minutes = 2
+took_minutes = 19
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+# An invented strategy for a project that has none (the design's example of a second kind): it
+# gives a verdict, a summary and a report but no comment, and cannot report steps or be
+# cancelled. A run names it with `snapshot_from`.
+[snapshots.browser]
+project_name = "Nocturne"
+label = "Browser walkthrough"
+summary = "Starts the pull request's build with a demo dataset and has an agent use the web interface in a browser."
+runs_on = "GitHub-hosted runners"
+typical_minutes = [10, 20]
+driver = "github_workflow"
+result = "osaid_review_result"
+capabilities = []
+provides = ["report", "summary", "tested", "verdict"]
+
+# A strategy that has since been removed from the config: its runs keep the name they ran under
+# and are marked "retired". No steps and no cancel, and it gives a report, not a verdict.
+[[runs]]
+key = "retired-smoke"
+pull = "loopandlearn/OmnipodKit#9005"
+project = "trio"
+strategy = "smoke"
+user = "sample-contributor"
+hours_ago = 75
+state = "finished"
+outcome = "report-only"
+queued_minutes = 1
+took_minutes = 6
+options = [{ label = "Scenario", value_label = "Pairing" }]
+field_values = { scenario = "pairing" }
+
+[runs.snapshot]
+project_name = "Trio"
+label = "Smoke test"
+summary = "Starts the app and opens each screen once."
+runs_on = "A cloud runner"
+typical_minutes = [3, 6]
+driver = "github_workflow"
+result = "osaid_review_result"
+capabilities = []
+provides = ["report"]
+
+# Shaped like the strategy the design sketches for another project: it produces a summary and a
+# report, no verdict, and cannot report steps or be cancelled.
+[[runs]]
+key = "report-only"
+pull = "nightscout/nocturne#9020"
+project = "nocturne"
+strategy = "compare"
+user = "example-dev"
+hours_ago = 20
+state = "finished"
+outcome = "report-only"
+queued_minutes = 1
+took_minutes = 5
+options = [{ label = "What to check", value_label = "Recorded requests" }]
+field_values = { check = "recorded" }
+
+[runs.snapshot]
+project_name = "Nocturne"
+label = "API comparison"
+summary = "Replays recorded requests against the pull request's build and the main branch and lists the answers that differ."
+runs_on = "GitHub-hosted runners"
+typical_minutes = [5, 5]
+driver = "github_workflow"
+result = "osaid_review_result"
+capabilities = []
+provides = ["report", "summary"]

@@ -11,10 +11,10 @@
 {% for run in runs %}
       <tr>
         <td><a href="{{ run.path }}">{{ run.created_at|ago }}</a></td>
-        <td>{{ run.title_line }}</td>
+        <td>{{ run.title_line }}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
         <td>{{ run.requested_login }}</td>
         <td><span class="mono">{{ run.short_sha }}</span>{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}</td>
-        <td>{% with result=run.result_display %}<a class="chip {{ result.1 }}" href="{{ run.path }}">{{ result.0 }}</a>{% endwith %}</td>
+        <td><a href="{{ run.path }}">{% include "partials/run_result.html" with run=run %}</a></td>
       </tr>
 {% endfor %}
     </tbody>

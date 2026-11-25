@@ -4,17 +4,29 @@ Both steps are POST with CSRF, and both check everything again from the registry
 pull request: the confirm page is only a restatement, never an authority.
 """
 
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+import logging
+
+from django.core.files.storage import default_storage
+from django.core.paginator import Paginator
+from django.http import (
+    Http404,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseRedirect,
+    JsonResponse,
+)
 from django.shortcuts import get_object_or_404, render
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from accounts.access import project_decisions
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.views import render_pull
 from runs.pageforms import Bound
 
-from . import execution
-from .models import TestRun
+from . import execution, listing, progress, results, sync
+from .models import AuditEvent, TestRun
 from .start import (
     InvalidValues,
     Prepared,
@@ -24,6 +36,12 @@ from .start import (
     prepare,
     start_run,
 )
+
+logger = logging.getLogger(__name__)
+
+# What the report of a run may do once it is opened: nothing. It is untrusted HTML, so it runs no
+# script, loads nothing but images inlined in it, and is treated as a page of its own.
+REPORT_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
 HEAD_NOTE = (
     "The run tests whatever the pull request's head is when a machine picks it up. If commits "
@@ -202,20 +220,181 @@ def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRespo
     return HttpResponseRedirect(run.path)
 
 
+def _stopped_text(run: TestRun) -> str:
+    """What stopped a run that ended without finishing, in plain words."""
+    if run.conclusion == "cancelled":
+        who = f" by {run.cancelled_by_login}" if run.cancelled_by_login else ""
+        return f"Cancelled{who}. What it had done was discarded, so there is no result."
+    if run.conclusion == "timed_out":
+        step = run.failed_step
+        return (
+            f'The run timed out at the step "{step}". There is no verdict.'
+            if step
+            else "The run timed out. There is no verdict."
+        )
+    step = run.failed_step
+    return (
+        f'The run failed at the step "{step}". There is no verdict.'
+        if step
+        else "The run failed. There is no verdict."
+    )
+
+
+def _can_cancel(request: HttpRequest, run: TestRun) -> bool:
+    """Cancel is offered to the person who started the run, while it is active, when the strategy
+    can cancel. The server checks all of it again, and the person's access, on the POST."""
+    return "cancel" in run.capabilities and run.is_active and run.requested_by_id == request.user.pk
+
+
+def _rerun_url(run: TestRun) -> str:
+    return (
+        f"{run.pull.path}?project={run.project_key}"
+        f"&strategy={run.project_key}/{run.strategy_key}&rerun={run.pk}"
+    )
+
+
+def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
+    return {
+        "title": f"Test of {run.repo} #{run.number}",
+        "run": run,
+        "pr_url": f"{run.pull.path}?project={run.project_key}",
+        "local_note": execution.LOCAL_MODE_NOTES.get(run.local_mode, run.local_mode),
+        "ago": text.ago(run.created_at),
+        "progress": progress.for_page(run),
+        "provides": run.provides,
+        "tested": results.tested_commit(run),
+        "stopped": _stopped_text(run) if run.state == "completed" else "",
+        "can_cancel": _can_cancel(request, run),
+        "retired": not _strategy_exists(run),
+        "rerun_url": _rerun_url(run),
+        **extra,
+    }
+
+
+def _strategy_exists(run: TestRun) -> bool:
+    from .templatetags.run_tags import strategy_exists
+
+    return strategy_exists(run.project_key, run.strategy_key)
+
+
 @require_safe
 def run_page(request: HttpRequest, run_id: int) -> HttpResponse:
-    """One run: what it is, where it has got to, and exactly what was asked."""
+    """One run: what it is, where it has got to, how it ended, and exactly what was asked."""
     run = get_object_or_404(TestRun.objects.select_related("pull"), pk=run_id)
-    if run is None:
-        raise Http404
+    sync.follow(run)
+    return render(request, "runs/run.html", _run_context(request, run))
+
+
+@require_safe
+def run_status(request: HttpRequest, run_id: int) -> JsonResponse:
+    """The run's state for the page that polls it. Asks the driver first when what is saved is
+    older than RUN_SYNC_SECONDS (and collects the result when it sees the run complete)."""
+    run = get_object_or_404(TestRun, pk=run_id)
+    sync.follow(run)
+    response = JsonResponse(progress.for_json(run))
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@require_POST
+def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
+    """Stop a run. Only the person who started it, only while it is active, only when the
+    strategy can cancel, and only if they still pass the access rule of the run's own project."""
+    run = get_object_or_404(TestRun.objects.select_related("pull"), pk=run_id)
+    login = request.user.get_username()
+    if run.requested_by_id != request.user.pk:
+        return HttpResponse("Only the person who started this test can stop it.", status=403)
+    try:
+        decision = project_decisions(request).get(run.project_key)
+    except GitHubUnavailable:
+        return _unavailable(request)
+    if decision is None or not decision.allowed:
+        return HttpResponse(
+            "You no longer have access to start tests in this project, "
+            "so you cannot stop this run.",
+            status=403,
+        )
+    if "cancel" not in run.capabilities:
+        return HttpResponse("This strategy cannot be stopped once it has started.", status=409)
+    sync.follow(run)  # it may have ended since the page was drawn
+    if run.state not in sync.FOLLOWED:
+        return HttpResponseRedirect(run.path)
+    event = AuditEvent.objects.create(
+        action=AuditEvent.CANCEL,
+        login=login,
+        project_key=run.project_key,
+        strategy_key=run.strategy_key,
+        run=run,
+        repo=run.repo,
+        number=run.number,
+        inputs=run.inputs,
+        detail="Asked to stop the run.",
+    )
+    try:
+        execution.driver_for(run).cancel(run)
+    except Exception:
+        logger.exception("Could not cancel run %s", run.pk)
+        event.detail = "Asked to stop the run. The backend did not accept it."
+        event.save(update_fields=["detail"])
+        run.save(update_fields=["driver_state"])
+        context = _run_context(
+            request,
+            run,
+            cancel_error="The request to stop this test could not be sent. It is still running. "
+            "Try again in a moment.",
+        )
+        return render(request, "runs/run.html", context, status=502)
+    run.cancelled_by_login = login
+    run.cancelled_at = event.at
+    run.save(update_fields=["cancelled_by_login", "cancelled_at", "driver_state"])
+    sync.follow(run, 0)  # shows "Cancelled" at once where the backend already says so
+    return HttpResponseRedirect(run.path)
+
+
+@require_safe
+@xframe_options_sameorigin
+def run_report(request: HttpRequest, run_id: int) -> HttpResponse:
+    """The stored report of a run, as a page that can do nothing: untrusted HTML from outside this
+    service, framed only by this app's own run page."""
+    run = get_object_or_404(TestRun, pk=run_id)
+    name = results.report_name(run.pk)
+    if run.report_key != name or not default_storage.exists(name):
+        raise Http404("No report for this run.")
+    with default_storage.open(name) as stored:
+        data = stored.read()
+    response = HttpResponse(data, content_type="text/html; charset=utf-8")
+    response["Content-Security-Policy"] = REPORT_CSP
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private"
+    return response
+
+
+@require_safe
+def run_list(request: HttpRequest) -> HttpResponse:
+    """Every run, newest first, with filters. Opening the page checks a few active runs."""
+    filters = listing.Filters.from_query(request.GET)
+    runs = listing.apply(TestRun.objects.select_related("pull"), filters, request.user)
+    page = Paginator(runs, listing.PAGE_SIZE).get_page(request.GET.get("page"))
+    sync.follow_active(list(page.object_list), request)
+    query = filters.query()
     return render(
         request,
-        "runs/run.html",
+        "runs/list.html",
         {
-            "title": f"Test of {run.repo} #{run.number}",
-            "run": run,
-            "pr_url": f"{run.pull.path}?project={run.project_key}",
-            "local_note": execution.LOCAL_MODE_NOTES.get(run.local_mode, run.local_mode),
-            "ago": text.ago(run.created_at),
+            "title": "Runs",
+            "page": page,
+            "runs": page.object_list,
+            "filters": filters,
+            "who_choices": listing.WHO_CHOICES,
+            "state_choices": listing.STATE_CHOICES,
+            "project_options": listing.project_options(),
+            "query": "&".join(f"{k}={v}" for k, v in _encoded(query)),
+            "clear_url": request.path,
         },
     )
+
+
+def _encoded(query: dict[str, str]):
+    from urllib.parse import quote
+
+    return [(key, quote(value, safe="")) for key, value in query.items()]

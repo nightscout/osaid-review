@@ -28,6 +28,9 @@
   <div class="split">
     <section class="stack" id="test" aria-labelledby="test-title">
       <h2 class="m-h2" id="test-title">Run a test</h2>
+{% if rerun_note %}
+      <p class="banner" role="status">{{ rerun_note }}</p>
+{% endif %}
 {% if not pr.is_open %}
       <p class="banner">This pull request is closed. Its earlier tests are below.</p>
 {% elif picker.has_options %}

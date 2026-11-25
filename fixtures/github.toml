@@ -224,6 +224,7 @@ installed = true
 [[pulls]]
 repo = "nightscout/Trio"
 number = 9001
+head_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
 title = "Show override name on the Live Activity"
 body = """
 The Live Activity now shows the name of the active override under the current reading, and drops it when the override ends.
@@ -273,6 +274,7 @@ updated_hours_ago = 100
 [[pulls]]
 repo = "jwoglom/TandemKit"
 number = 9004
+head_sha = "4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7"
 title = "Settings screen: show time of last pump contact"
 body = """
 Adds a row to the pump settings screen that shows when the app last heard from the pump, as a relative time ("5 minutes ago") that updates while the screen is open.

@@ -9,6 +9,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from registry import describe, get_registry
+from runs import rerun
 from runs.pageforms import Bound, OptionForm, option_forms
 
 from . import clock, listing, lookup, picker, sync, text
@@ -107,6 +108,7 @@ def render_pull(
     selected: str | None = None,
     bound: Bound | None = None,
     error: str = "",
+    rerun_note: str = "",
     status: int = 200,
 ) -> HttpResponse:
     """The page of a pull request: its facts, the strategy picker with a form for each option,
@@ -137,6 +139,7 @@ def render_pull(
             "picker": chosen,
             "forms": forms,
             "error": error,
+            "rerun_note": rerun_note,
             "context_project": context or "",
             "back_url": f"/p/{context}/" if context else "/",
         },
@@ -151,12 +154,18 @@ def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpR
         resolution, pr = lookup.find(owner, repo, int(number), get_gateway())
     except GitHubUnavailable:
         return _unavailable(request)
+    selected = request.GET.get("strategy", "")
+    bound, note = None, ""
+    if request.GET.get("rerun", "").isdecimal():
+        selected, bound, note = rerun.fill(pr, int(request.GET["rerun"]), selected)
     return render_pull(
         request,
         pr,
         resolution,
         context_project=request.GET.get("project", ""),
-        selected=request.GET.get("strategy", ""),
+        selected=selected,
+        bound=bound,
+        rerun_note=note,
     )
 
 

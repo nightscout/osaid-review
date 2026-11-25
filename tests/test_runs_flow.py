@@ -571,7 +571,9 @@ def test_a_run_without_steps_or_a_log_still_has_a_coherent_page(local_client):
         steps=[], strategy_snapshot={**run.strategy_snapshot, "capabilities": []}
     )
     page = body(local_client.get(run.path))
-    assert "Progress" not in page and "What was asked" in page
+    # no step list (it is the strategy's capability); the page still says where the run is
+    assert 'class="steps"' not in page and "Waiting for a free machine" in page
+    assert "What was asked" in page
 
 
 def test_the_run_is_open_to_anyone_signed_in_to_read(local_client):

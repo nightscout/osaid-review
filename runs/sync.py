@@ -1,15 +1,41 @@
-"""Asking a run's driver where it has got to, and keeping the answer on the run's row.
+"""Following a run: asking its driver where it has got to, and keeping the answer on its row.
 
-Milestone 5 needs only the plain case: one call, one save. Following a run (polling, collecting
-the result when it finishes) builds on `sync_run`.
+No webhook and no background job. A page that shows a run (or a list of runs) calls `follow`,
+which asks the driver only when the saved answer is older than the page's limit, saves what the
+driver says, and, the first time it sees the run completed, collects its result (results.py).
+
+A driver that cannot be reached (GitHub down, a bad answer) leaves the saved state as it was; the
+page says "Could not check just now". A run is never failed or started again because of that, and
+a run GitHub has not shown yet (`driver_state["match_overdue"]`) stays queued with a warning.
 """
 
 import dataclasses
+import logging
+from datetime import datetime, timedelta
 
+from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 
+from . import results
 from .execution import driver_for
-from .models import TestRun
+from .models import IN_PROGRESS, QUEUED, TestRun
+
+logger = logging.getLogger(__name__)
+
+# The states a driver is asked about. A run that is still "starting" has not been handed to its
+# driver (the request is being sent, or the process stopped before it was), so there is nothing
+# to ask.
+FOLLOWED = (QUEUED, IN_PROGRESS)
+
+# How long a failed check is not repeated, so a page that is polled while GitHub is down does not
+# ask again on every request
+FAILED_CHECK_SECONDS = 10
+
+
+def now() -> datetime:
+    """The clock the limits go by (a function so tests can move it)."""
+    return timezone.now()
 
 
 def apply_status(run: TestRun, status) -> None:
@@ -28,13 +54,64 @@ def apply_status(run: TestRun, status) -> None:
         run.external_id = status.external_id
     if getattr(status, "external_url", None):
         run.external_url = status.external_url
-    run.synced_at = timezone.now()
+    run.synced_at = now()
+
+
+def _failed_key(run: TestRun) -> str:
+    return f"run-check-failed-{run.pk}"
+
+
+def check_failed(run: TestRun) -> bool:
+    """Whether the last check of this run's driver failed (and has not succeeded since)."""
+    return bool(cache.get(_failed_key(run)))
 
 
 def sync_run(run: TestRun) -> TestRun:
-    """Read the run's state from its driver and save it. The driver may change `driver_state`,
-    which is saved with the rest."""
+    """Read the run's state from its driver and save it, whatever its age; then collect its
+    result if it has just completed. The driver may change `driver_state`, which is saved with
+    the rest. Errors from the driver propagate."""
     status = driver_for(run).sync(run)
     apply_status(run, status)
     run.save()
+    cache.delete(_failed_key(run))
+    results.collect_if_due(run)
     return run
+
+
+def is_stale(run: TestRun, seconds: int) -> bool:
+    return run.synced_at is None or now() - run.synced_at >= timedelta(seconds=seconds)
+
+
+def follow(run: TestRun, max_age: int | None = None) -> bool:
+    """Bring a run up to date if what is saved is older than `max_age` seconds (the run page's
+    limit by default). Returns False only when the driver was asked and could not answer."""
+    limit = settings.RUN_SYNC_SECONDS if max_age is None else max_age
+    if run.state in FOLLOWED and is_stale(run, limit):
+        if check_failed(run):
+            return False
+        try:
+            sync_run(run)
+        except Exception:
+            # A message from a driver may hold anything: log it, tell the person plainly
+            logger.exception("Could not check run %s", run.pk)
+            cache.set(_failed_key(run), True, FAILED_CHECK_SECONDS)
+            run.save(update_fields=["driver_state"])
+            return False
+        return True
+    results.collect_if_due(run)  # a run seen completed whose result was never collected
+    return True
+
+
+def follow_active(runs, request=None, max_age: int | None = None) -> None:
+    """For a list page: check the active runs among `runs` whose saved answer is older than the
+    list limit, oldest answer first. A request checks at most RUN_LIST_SYNC_MAX runs in all,
+    however many lists it draws (the count is kept on the request)."""
+    limit = settings.RUN_LIST_SYNC_SECONDS if max_age is None else max_age
+    left = getattr(request, "run_syncs_left", settings.RUN_LIST_SYNC_MAX)
+    due = [r for r in runs if r.state in FOLLOWED and is_stale(r, limit)]
+    due.sort(key=lambda r: (r.synced_at is not None, r.synced_at or r.created_at))
+    for run in due[: max(0, left)]:
+        follow(run, limit)
+        left -= 1
+    if request is not None:
+        request.run_syncs_left = left

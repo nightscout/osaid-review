@@ -7,6 +7,9 @@ Everything it needs is in the run's `driver_state` (it keeps nothing of its own)
               could-not-start (the default is works)
     started   when `start` ran, in seconds since the epoch
     advance   whole steps added by hand (the `advance_run` command)
+    hold      when true, the run stays where `advance` has put it and the clock does not move it
+              (seeded demo runs: they stay in the state they were seeded in)
+    step_seconds  optional list: how long each completed step took, in seconds
     cancelled whether `cancel` was called, and `cancelled_tick` how far the run had got
 
 The run is queued for one tick, then in progress through each step, one tick per step, then
@@ -27,7 +30,15 @@ from django.conf import settings
 from .artifacts import DirectoryArtifactSource
 from .base import ArtifactSource, Run, Started, Status, Step, Strategy, register_driver
 
-OUTCOMES = ("works", "broken", "inconclusive", "no-verdict", "failed", "could-not-start")
+OUTCOMES = (
+    "works",
+    "broken",
+    "inconclusive",
+    "no-verdict",
+    "failed",
+    "could-not-start",
+    "report-only",  # demo data: a result with a report and no verdict
+)
 DEFAULT_OUTCOME = "works"
 # Simulated: what a refused request reads like
 COULD_NOT_START = "GitHub answered 422. Nothing ran."
@@ -105,8 +116,11 @@ class FakeDriver:
         state = run.driver_state
         if state.get("cancelled"):
             return int(state.get("cancelled_tick", 0))
+        pushed = int(state.get("advance", 0))
+        if state.get("hold"):
+            return pushed
         elapsed = max(0.0, now() - float(state.get("started", now())))
-        return int(elapsed // step_seconds()) + int(state.get("advance", 0))
+        return int(elapsed // step_seconds()) + pushed
 
     def sync(self, run: Run) -> Status:
         state = run.driver_state
@@ -125,9 +139,12 @@ class FakeDriver:
         if done and "completed_at" not in state:
             state["completed_at"] = now()
 
+        timings = state.get("step_seconds")
         steps = []
         for index, name in enumerate(names):
             seconds = 5 * (index + 1)
+            if isinstance(timings, list) and index < len(timings):
+                seconds = int(timings[index])
             if cancelled:
                 if index < current:
                     steps.append(Step(name, "completed", "success", seconds))

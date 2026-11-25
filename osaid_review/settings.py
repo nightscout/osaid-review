@@ -62,9 +62,11 @@ TEMPLATES = [
     },
 ]
 
-# Files: the database and stored reports go under one folder
+# Files: the database and stored files go under one folder. Reports are saved through the
+# default storage at reports/<run id>/report.html, so they land in <STORAGE_ROOT>/reports/. They
+# are only ever served by the app's own gated view, never from a public URL.
 DATA_DIR = Path(env.str("DATA_DIR", default=str(BASE_DIR / "data")))
-REPORTS_ROOT = Path(env.str("REPORTS_ROOT", default=str(DATA_DIR / "reports")))
+STORAGE_ROOT = Path(env.str("STORAGE_ROOT", default=str(DATA_DIR)))
 
 # SQLite is the only database for now: the ORM and JSONField only, nothing database-specific
 DATABASES = {
@@ -85,7 +87,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {"location": str(REPORTS_ROOT)},
+        "OPTIONS": {"location": str(STORAGE_ROOT)},
     },
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
@@ -148,3 +150,10 @@ PULLS_FORKS_SESSION_SECONDS = env.int(
 FAKE_DRIVER_STEP_SECONDS = env.int("FAKE_DRIVER_STEP_SECONDS", default=5)
 FAKE_RUNS_FILE = BASE_DIR / "fixtures" / "fake_runs.toml"
 FAKE_ARTIFACTS_ROOT = BASE_DIR / "fixtures" / "artifacts"
+
+# Following a run: how old a run's saved state may be before a page asks its driver again. A run
+# page and its status.json use the first; a list of runs uses the second, and checks at most
+# RUN_LIST_SYNC_MAX runs per request.
+RUN_SYNC_SECONDS = env.int("RUN_SYNC_SECONDS", default=20)
+RUN_LIST_SYNC_SECONDS = env.int("RUN_LIST_SYNC_SECONDS", default=60)
+RUN_LIST_SYNC_MAX = env.int("RUN_LIST_SYNC_MAX", default=10)

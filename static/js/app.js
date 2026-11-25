@@ -71,3 +71,143 @@ document.querySelectorAll("form.strategy-form").forEach((form) => {
   form.addEventListener("change", update);
   update();
 });
+
+// A form with data-confirm asks first (cancelling a run). Delegated, so it keeps working after
+// the run page swaps its content.
+document.addEventListener("submit", (event) => {
+  const message = event.target instanceof HTMLFormElement && event.target.dataset.confirm;
+  if (message && !window.confirm(message)) event.preventDefault();
+});
+
+// A button with data-copy="#id" puts that element's text on the clipboard.
+document.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
+  if (!button) return;
+  const source = document.querySelector(button.dataset.copy);
+  if (!source) return;
+  const note = button.parentElement && button.parentElement.querySelector("[data-copied]");
+  const done = () => {
+    if (!note) return;
+    note.hidden = false;
+    window.setTimeout(() => {
+      note.hidden = true;
+    }, 2000);
+  };
+  const text = source.textContent;
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(done, () => selectText(source));
+  } else {
+    selectText(source);
+  }
+});
+
+function selectText(element) {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+// While a run is active its page asks <status.json> every 20 seconds and rewrites the progress
+// region from the answer (as text, never markup). When the state changes or the run is over, it
+// fetches the page itself and swaps the main content in, so the result appears without a reload.
+(function followRun() {
+  const INTERVAL = 20000;
+  let timer = null;
+
+  const region = () => document.querySelector("[data-run-poll]");
+
+  const swapPage = async () => {
+    const response = await fetch(window.location.href, {
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" },
+    });
+    if (!response.ok) return;
+    const next = new DOMParser().parseFromString(await response.text(), "text/html");
+    const fresh = next.querySelector("main.page");
+    const current = document.querySelector("main.page");
+    if (fresh && current) current.replaceChildren(...Array.from(fresh.childNodes));
+    const title = next.querySelector("title");
+    if (title) document.title = title.textContent;
+    start();
+  };
+
+  const drawSteps = (list, steps) => {
+    list.replaceChildren(
+      ...steps.map((step) => {
+        const item = document.createElement("li");
+        item.className = `step step-${step.state}${step.conclusion ? ` step-${step.conclusion}` : ""}`;
+        const mark = document.createElement("span");
+        mark.className = "step-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = step.mark;
+        const name = document.createElement("span");
+        name.className = "step-name";
+        name.textContent = step.name;
+        const time = document.createElement("span");
+        time.className = "muted";
+        time.textContent = step.time;
+        item.append(mark, name, time);
+        return item;
+      }),
+    );
+    list.hidden = steps.length === 0;
+  };
+
+  const show = (root, name, text) => {
+    const element = root.querySelector(`[data-${name}]`);
+    if (!element) return;
+    element.textContent = text;
+    element.hidden = !text;
+  };
+
+  const update = (root, data) => {
+    const list = root.querySelector("[data-steps]");
+    if (list) drawSteps(list, data.steps);
+    const line = root.querySelector("[data-line]");
+    if (line) {
+      line.textContent = data.line;
+      line.hidden = data.steps.length > 0 || !data.line;
+    }
+    show(root, "note", data.no_steps_note);
+    show(root, "failed", data.could_not_check ? data.could_not_check_text : "");
+    const checked = root.querySelector("[data-checked]");
+    if (checked) checked.textContent = data.checked;
+    const overdue = root.querySelector("[data-overdue]");
+    if (overdue) overdue.hidden = !data.overdue;
+  };
+
+  const poll = async () => {
+    const root = region();
+    if (!root) return stop();
+    try {
+      const response = await fetch(root.dataset.runPoll, {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.done || data.state !== root.dataset.runState) {
+        stop();
+        await swapPage();
+        return;
+      }
+      update(root, data);
+    } catch (error) {
+      // offline or the server restarted: keep what is shown and try again at the next tick
+    }
+  };
+
+  const stop = () => {
+    if (timer !== null) window.clearInterval(timer);
+    timer = null;
+  };
+
+  const start = () => {
+    stop();
+    if (region()) timer = window.setInterval(poll, INTERVAL);
+  };
+
+  start();
+})();
