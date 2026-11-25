@@ -1,0 +1,145 @@
+import re
+
+from django.template.loader import render_to_string
+from django.test import RequestFactory
+
+from registry.testing import CONNECTIONS
+
+SWITCH = "/accounts/local/switch/"
+
+
+def switch(client, login):
+    client.get("/")
+    csrf = client.cookies["csrftoken"].value
+    client.post(SWITCH, {"login": login, "next": "/", "csrfmiddlewaretoken": csrf})
+
+
+def page(client) -> str:
+    response = client.get("/strategies/")
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def test_the_three_shipped_projects_are_described(local_client):
+    html = page(local_client)
+    for name in ("Trio", "Loop", "Nocturne"):
+        assert f">{name}</h2>" in html
+    assert "<h1>Test strategies</h1>" in html
+    assert 'aria-current="page"' in html
+
+    # Trio: a team rule, extra repositories, a strategy
+    assert 'Members of the team <span class="mono">nightscout/trio-codeowners</span>' in html
+    assert (
+        '<span class="mono">nightscout/Trio</span> and the repositories it includes as '
+        "submodules (found automatically), plus "
+        '<span class="mono">jwoglom/TandemKit</span>'
+    ) in html
+    assert "Pull requests in forks of these repositories are not offered for testing." in html
+    assert "Simulator test" in html
+    assert "Usually takes</dt><dd>30 to 90 minutes" in html
+    assert "2 at once · 6 per person per day" in html
+    assert "Every Trio repository" in html
+    assert "Live steps · cancel · verdict · summary · report · comment text" in html
+    assert "Private repositories its machines can read</dt><dd><span" in html
+    assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in html
+
+    # Loop: write access, forks counted
+    assert 'People with write access to <span class="mono">LoopKit/LoopWorkspace</span>' in html
+    assert "A fork of any of these counts as Loop. Access is still decided on the original." in html
+    # Nocturne: one repository only
+    assert '<dd><span class="mono">nightscout/nocturne</span></dd>' in html
+    assert "A fork of this counts as Nocturne." in html
+
+
+def test_projects_without_a_strategy_say_so(local_client):
+    html = page(local_client)
+    for name in ("Loop", "Nocturne"):
+        assert (
+            f"No test strategy is set up for {name} yet. Its pull requests are listed, "
+            "and tests cannot be started."
+        ) in html
+    assert html.count("How a strategy is added ↗") == 2
+    assert (
+        'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
+        in html
+    )
+    assert "No test strategy is set up for Trio" not in html
+
+
+def test_the_install_link_uses_the_app_slug(local_client, settings):
+    assert 'href="https://github.com/apps/osaid-review/installations/new"' in page(local_client)
+    settings.GITHUB_APP_SLUG = "my-app"
+    settings.DOCS_BASE_URL = "https://example.org/docs"
+    html = page(local_client)
+    assert 'href="https://github.com/apps/my-app/installations/new"' in html
+    assert 'href="https://example.org/docs/adding-a-strategy.md"' in html
+    assert html.count("Install on GitHub ↗") == 3
+    assert html.count("Listed once osaid-review is installed on them.") == 3
+
+
+def badges(html: str) -> list[str]:
+    return re.findall(r'<span class="tag">([^<]*)</span>', html)
+
+
+def test_the_badges_follow_the_signed_in_local_user(local_client):
+    # example-dev passes trio only
+    assert badges(page(local_client)) == ["You can start tests", "View only", "View only"]
+    switch(local_client, "another-example")  # nocturne only
+    assert badges(page(local_client)) == ["View only", "View only", "You can start tests"]
+    switch(local_client, "sample-contributor")  # trio and nocturne
+    assert badges(page(local_client)) == ["You can start tests", "View only", "You can start tests"]
+    switch(local_client, "no-access-example")
+    assert badges(page(local_client)) == ["View only", "View only", "View only"]
+
+
+def test_nobody_may_start_tests_outside_local_mode(client, django_user_model):
+    from accounts.access import start_projects
+
+    request = RequestFactory().get("/strategies/")
+    request.user = django_user_model.objects.create_user("someone")
+    assert start_projects(request) == frozenset()
+
+
+FOURTH = (
+    CONNECTIONS
+    + """
+[projects.fourth]
+name = "Fourth <b>"
+access = []
+root = "example-org/fourth"
+base_branch = "main"
+discover = "none"
+"""
+)
+
+
+def test_a_fourth_project_appears_by_config_alone(local_client, use_registry):
+    """Acceptance test 2 (the pull request list half arrives in milestone 4)."""
+    use_registry(FOURTH)
+    html = page(local_client)
+    assert "Fourth &lt;b&gt;</h2>" in html  # escaped, not interpreted
+    assert '<span class="mono">example-org/fourth</span>' in html
+    assert "Nobody: no access rule is set" in html
+    assert "No test strategy is set up for Fourth &lt;b&gt; yet." in html
+    assert "<b>" not in html
+
+    request = RequestFactory().get("/")
+    bar = render_to_string("partials/project_bar.html", request=request)
+    assert ">Fourth &lt;b&gt;</a>" in bar
+    assert 'href="/p/fourth/"' in bar
+
+
+def test_the_project_bar_lists_every_project_and_marks_the_current_one():
+    request = RequestFactory().get("/")
+    html = render_to_string("partials/project_bar.html", {"project_bar_current": "loop"}, request)
+    assert re.findall(r"<a [^>]*>([^<]*)</a>", html) == [
+        "All projects",
+        "Trio",
+        "Loop",
+        "Nocturne",
+        "Your repositories",
+    ]
+    assert 'href="/p/loop/" class="here" aria-current="page"' in html
+    assert html.count('class="here"') == 1
+    assert 'href="/"' in html
+    assert 'href="/mine/"' in html

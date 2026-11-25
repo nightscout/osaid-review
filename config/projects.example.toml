@@ -1,0 +1,119 @@
+# Every key osaid-review's config understands, with what it means. This file is valid: CI
+# loads it, so it cannot drift from the code. The real file is projects.toml.
+#
+# The file is read once at start-up and checked in full. Anything unknown (a key, a driver, an
+# adapter, a connection, a field named in show_if, a {placeholder}) stops the start, and
+# `python manage.py check_config` reports every problem at once, each with its place in the file.
+# Names (connection, project and strategy keys) are lowercase letters, digits and hyphens.
+# Repositories are written owner/name; owner and name compare without regard to case.
+
+# ------------------------------------------------------------------ connections
+# A connection is a named GitHub App installation used for calls the server makes. Names and
+# non-secret settings live here; keys live in environment secrets, never in this file.
+[connections.main]
+default = true          # exactly one connection is the default (true), used for reading
+description = "Optional: what this connection is for"
+
+[connections.runner]    # a connection a strategy names to start its runs through
+
+# ------------------------------------------------------------------ a project
+# A project is a product: who may start tests, which repositories belong to it, its strategies.
+[projects.example-project]
+name = "Example project"            # shown to people
+root = "example-org/example"        # the main repository; its role is "root", every other is "other"
+base_branch = "main"                # the branch pull requests are listed against
+discover = "gitmodules"             # "gitmodules": also the github.com repositories in root's
+                                    # .gitmodules. "none": only root and extra_repos.
+extra_repos = ["example-org/library"]   # more repositories that belong to it (default [])
+forks = true                        # true (default): a fork of any of its repositories counts as
+                                    # the project. false: pull requests in forks are not offered.
+
+# Who may start and cancel tests: a list of rules, and passing any one is enough. An empty
+# list, [], is valid and means nobody can. Rules are always checked against the project's own
+# repositories or team, never the repository a pull request lives in.
+#   { team = "org/slug" }            membership of a GitHub team
+#   { permission = "write" }         at least this permission on the project's root. The levels
+#                                    are write, triage, maintain and admin.
+#   { permission = "admin", repo = "example-org/library" }   the same on another repository
+access = [{ team = "example-org/maintainers" }, { permission = "admin", repo = "example-org/library" }]
+
+# A project may have no strategies. Its pull requests are listed and tests cannot be started.
+[projects.example-project.strategies.nightly-check]
+label = "Nightly check"             # the strategy's name
+summary = "One sentence on what this test does, in plain words."
+runs_on = "Whose machines it runs on"
+typical_minutes = [10, 30]          # [least, most], whole minutes
+max_active = 2                      # runs of this strategy at once, 1 or more
+max_per_user_per_day = 5            # runs one person may start in 24 hours, 1 or more
+can_read_private = []               # private repositories its machines can clone (default [])
+only_repos = []                     # offered only for these repositories (default: all)
+only_roles = ["root", "other"]      # offered only for these roles (default: both)
+driver = "github_workflow"          # a registered driver: fake, github_workflow
+result = "osaid_review_result"      # a registered result adapter
+connection = "runner"               # a connection above; required by drivers that call GitHub
+
+# Keys only the driver understands (these are github_workflow's; fake takes none):
+repo = "example-org/test-runner"    # repository that holds the workflow
+workflow = "check.yml"              # the workflow file (it needs a workflow_dispatch trigger)
+ref = "main"                        # branch or tag to run it from
+job = "check"                       # the job whose steps are shown as progress
+match_run_name = "check: {inputs.target}"   # optional, a fallback for finding the run by name
+
+# {placeholders} may be used in match_run_name, pr_inputs and fixed_inputs. Allowed:
+# {pr.url} {pr.repo} {pr.number} {pr.head_sha} {pr.head_ref} {project.key} {run.id}, and
+# {inputs.<name>} in match_run_name only. They are filled in by plain lookup, so a pull request
+# title containing braces is inserted exactly as written.
+
+# How the pull request becomes the workflow's inputs, by the repository's role:
+[projects.example-project.strategies.nightly-check.pr_inputs]
+root = { target = "{pr.url}" }
+other = { library = "{pr.repo}#{pr.number}" }
+
+# Inputs always sent and never shown. (They also take {placeholders}.)
+[projects.example-project.strategies.nightly-check.fixed_inputs]
+mode = "ci"
+
+# The form. Each [[...fields]] block is one question; people can never set an input that
+# pr_inputs or fixed_inputs sets for the same repository, so a field may not share its name.
+[[projects.example-project.strategies.nightly-check.fields]]
+input = "notes"                     # the workflow input name: lowercase, digits, underscores
+label = "What to test"              # shown to people
+type = "text"                       # text, choice, bool, number or branch
+help = "Optional help under the field."
+required = false                    # default false
+max_length = 500                    # text only, required there
+# Keys every field may also have: default, show_if, only_repos, only_roles. A field with a
+# default is sent only when the person's value differs from it.
+
+[[projects.example-project.strategies.nightly-check.fields]]
+input = "device"
+label = "Device"
+type = "choice"
+default = "phone"                   # must be one of the values below
+choices = [                         # at least one; each has value and label, and may have
+  { value = "phone", label = "Phone" },   # only_repos / only_roles of its own
+  { value = "watch", label = "Phone and watch", only_repos = ["example-org/library"] },
+]
+
+[[projects.example-project.strategies.nightly-check.fields]]
+input = "watch_size"
+label = "Watch size"
+type = "number"
+min = 38                            # number only, both optional
+max = 49
+default = 45
+show_if = { device = "watch" }      # shown only when another field has this value (or one of
+                                    # a list of values). It must name a field of this strategy.
+only_roles = ["other"]              # this field is only for pull requests in this role
+
+[[projects.example-project.strategies.nightly-check.fields]]
+input = "verbose"
+label = "Verbose log"
+type = "bool"
+default = false
+
+[[projects.example-project.strategies.nightly-check.fields]]
+input = "branch"
+label = "Branch"
+type = "branch"                     # a git branch name: letters, digits and . _ / -, up to 100
+only_roles = ["root"]

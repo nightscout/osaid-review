@@ -1,0 +1,195 @@
+"""The configuration as immutable objects. Nothing here reads a file or touches the network."""
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any
+
+ROLES = ("root", "other")
+PERMISSIONS = ("write", "triage", "maintain", "admin")
+DISCOVER_MODES = ("gitmodules", "none")
+FIELD_TYPES = ("text", "choice", "bool", "number", "branch")
+
+KEY_PATTERN = re.compile(r"[a-z][a-z0-9-]*")
+INPUT_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
+REPO_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+# A branch name a person types. ASCII only: it ends up as an input to a build machine.
+# The plan's ^[\w./-]{1,100}$, plus: no leading "-" (it would read as an option to git) and no ".."
+BRANCH_PATTERN = re.compile(r"(?!.*\.\.)[\w.][\w./-]{0,99}", re.ASCII)
+
+EMPTY: Mapping[str, Any] = MappingProxyType({})
+
+
+def same_repo(a: str, b: str) -> bool:
+    """Owner and repository names compare without regard to case."""
+    return a.lower() == b.lower()
+
+
+def _listed(repo: str, repos: Iterable[str]) -> bool:
+    return any(same_repo(repo, other) for other in repos)
+
+
+def _applies(
+    only_repos: tuple[str, ...], only_roles: tuple[str, ...], repo: str, role: str
+) -> bool:
+    if only_repos and not _listed(repo, only_repos):
+        return False
+    return not (only_roles and role not in only_roles)
+
+
+@dataclass(frozen=True)
+class Connection:
+    name: str
+    default: bool = False
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class AccessRule:
+    """Either membership of a team, or a permission level on a repository (the project's root
+    unless the rule names another). Exactly one of `team` and `permission` is set."""
+
+    team: str | None = None
+    permission: str | None = None
+    repo: str | None = None
+
+    @property
+    def kind(self) -> str:
+        return "team" if self.team else "permission"
+
+
+@dataclass(frozen=True)
+class Choice:
+    value: str
+    label: str
+    only_repos: tuple[str, ...] = ()
+    only_roles: tuple[str, ...] = ()
+
+    def applies_to(self, repo: str, role: str) -> bool:
+        return _applies(self.only_repos, self.only_roles, repo, role)
+
+
+@dataclass(frozen=True)
+class Field:
+    input: str
+    label: str
+    type: str
+    help: str = ""
+    default: str | bool | int | float | None = None
+    required: bool = False
+    # field input -> the values of that field at which this one is shown
+    show_if: Mapping[str, tuple[Any, ...]] = EMPTY
+    only_repos: tuple[str, ...] = ()
+    only_roles: tuple[str, ...] = ()
+    max_length: int | None = None  # text
+    min: int | float | None = None  # number
+    max: int | float | None = None  # number
+    choices: tuple[Choice, ...] = ()  # choice
+
+    def applies_to(self, repo: str, role: str) -> bool:
+        return _applies(self.only_repos, self.only_roles, repo, role)
+
+    def visible_choices(self, repo: str, role: str) -> tuple[Choice, ...]:
+        return tuple(c for c in self.choices if c.applies_to(repo, role))
+
+
+@dataclass(frozen=True)
+class Strategy:
+    project_key: str
+    key: str
+    label: str
+    summary: str
+    runs_on: str
+    typical_minutes: tuple[int, int]
+    max_active: int
+    max_per_user_per_day: int
+    driver: str
+    result: str
+    connection: str | None = None
+    can_read_private: tuple[str, ...] = ()
+    only_repos: tuple[str, ...] = ()
+    only_roles: tuple[str, ...] = ()
+    # role -> input -> template
+    pr_inputs: Mapping[str, Mapping[str, str]] = EMPTY
+    fixed_inputs: Mapping[str, str] = EMPTY
+    fields: tuple[Field, ...] = ()
+    # The keys only the driver understands, as written in the file
+    options: Mapping[str, Any] = EMPTY
+
+    def applies_to(self, repo: str, role: str) -> bool:
+        return _applies(self.only_repos, self.only_roles, repo, role)
+
+    def input_names(self) -> frozenset[str]:
+        """Every input the strategy declares: form fields, pull-request inputs, fixed inputs."""
+        names = {f.input for f in self.fields} | set(self.fixed_inputs)
+        for inputs in self.pr_inputs.values():
+            names |= set(inputs)
+        return frozenset(names)
+
+    def field(self, name: str) -> Field:
+        for candidate in self.fields:
+            if candidate.input == name:
+                return candidate
+        raise KeyError(name)
+
+
+@dataclass(frozen=True)
+class Project:
+    key: str
+    name: str
+    access: tuple[AccessRule, ...]
+    root: str
+    base_branch: str
+    discover: str
+    extra_repos: tuple[str, ...] = ()
+    forks: bool = True
+    strategies: tuple[Strategy, ...] = ()
+
+    def role_of(self, repo: str, discovered: Iterable[str] = ()) -> str | None:
+        """ "root" for the project's root, "other" for any other repository it lists (extra
+        repositories, and `discovered` ones the caller found), None for a stranger."""
+        if same_repo(repo, self.root):
+            return "root"
+        if _listed(repo, self.extra_repos) or _listed(repo, discovered):
+            return "other"
+        return None
+
+    def strategy(self, key: str) -> Strategy:
+        for candidate in self.strategies:
+            if candidate.key == key:
+                return candidate
+        raise KeyError(key)
+
+
+@dataclass(frozen=True)
+class Registry:
+    connections: tuple[Connection, ...]
+    projects: tuple[Project, ...]
+    _projects_by_key: Mapping[str, Project] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        index = MappingProxyType({p.key: p for p in self.projects})
+        object.__setattr__(self, "_projects_by_key", index)
+
+    @property
+    def project_keys(self) -> tuple[str, ...]:
+        return tuple(p.key for p in self.projects)
+
+    def project(self, key: str) -> Project:
+        return self._projects_by_key[key]
+
+    def connection(self, name: str) -> Connection:
+        for candidate in self.connections:
+            if candidate.name == name:
+                return candidate
+        raise KeyError(name)
+
+    @property
+    def default_connection(self) -> Connection:
+        return next(c for c in self.connections if c.default)
+
+    def projects_for_repo(self, repo: str) -> tuple[Project, ...]:
+        """Projects that list `repo` by name. Forks and discovered submodules are resolved
+        by the caller, which knows them."""
+        return tuple(p for p in self.projects if p.role_of(repo) is not None)

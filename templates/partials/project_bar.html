@@ -1,0 +1,6 @@
+{# The project bar. Uses `project_bar` (from the context processor) and `project_bar_current` (set by the page). #}
+<nav class="proj-bar" aria-label="Projects">
+{% for entry in project_bar %}
+  <a href="{{ entry.path }}"{% if entry.id == project_bar_current %} class="here" aria-current="page"{% endif %}>{{ entry.label }}</a>
+{% endfor %}
+</nav>

@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.staticfiles",
     "accounts",
+    "registry",
 ]
 
 MIDDLEWARE = [
@@ -53,6 +54,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "accounts.context.local_mode",
+                "registry.context.project_bar",
             ],
         },
     },
@@ -110,3 +112,12 @@ LOGGING = {
 
 # The file of invented local users, read only in local mode
 LOCAL_USERS_FILE = BASE_DIR / "config" / "local_users.toml"
+
+# The registry of projects and strategies, and the links its page shows
+PROJECTS_CONFIG = Path(
+    env.str("PROJECTS_CONFIG", default=str(BASE_DIR / "config" / "projects.toml"))
+)
+GITHUB_APP_SLUG = env.str("GITHUB_APP_SLUG", default="osaid-review")
+DOCS_BASE_URL = env.str(
+    "DOCS_BASE_URL", default="https://github.com/nightscout/osaid-review/blob/main/docs/"
+)

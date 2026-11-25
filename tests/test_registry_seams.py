@@ -1,0 +1,102 @@
+import pytest
+
+import adapters
+import drivers
+from registry.testing import CONNECTIONS
+
+SCOPED = (
+    CONNECTIONS
+    + """
+[projects.demo]
+name = "Demo"
+access = [{ team = "o/t" }, { permission = "maintain" }]
+root = "o/demo"
+base_branch = "main"
+discover = "gitmodules"
+extra_repos = ["o/a", "o/b"]
+
+[projects.demo.strategies.one]
+label = "One"
+summary = "First."
+runs_on = "Here"
+typical_minutes = [2, 4]
+max_active = 1
+max_per_user_per_day = 1
+driver = "fake"
+result = "osaid_review_result"
+only_repos = ["o/a", "o/b"]
+only_roles = ["other"]
+
+[projects.demo.strategies.two]
+label = "Two"
+summary = "Second."
+runs_on = "There"
+typical_minutes = [2, 4]
+max_active = 1
+max_per_user_per_day = 1
+driver = "fake"
+result = "osaid_review_result"
+only_roles = ["root"]
+"""
+)
+
+
+def test_the_shipped_drivers_and_adapters_are_registered():
+    assert drivers.driver_keys() == ["fake", "github_workflow"]
+    assert adapters.adapter_keys() == ["osaid_review_result", "trio_harness"]
+    github = drivers.get_driver("github_workflow")
+    assert github.capabilities == {"steps", "cancel"}
+    assert github.needs_connection
+    assert github.config_keys == {
+        "repo": True,
+        "workflow": True,
+        "ref": True,
+        "job": True,
+        "match_run_name": False,
+    }
+    fake = drivers.get_driver("fake")
+    assert fake.capabilities == {"steps", "cancel"}
+    assert not fake.needs_connection
+    assert fake.config_keys == {}
+    for key in adapters.adapter_keys():
+        assert adapters.get_adapter(key).provides == {
+            "verdict",
+            "summary",
+            "report",
+            "comment",
+            "tested",
+        }
+
+
+def test_unfinished_parts_say_which_milestone_finishes_them():
+    with pytest.raises(NotImplementedError):
+        drivers.get_driver("fake").start(None, {})
+    with pytest.raises(NotImplementedError):
+        adapters.get_adapter("trio_harness").collect(None, None)
+
+
+def test_registering_twice_or_with_an_unknown_capability_is_refused():
+    class Odd:
+        key = "odd"
+        capabilities = frozenset({"teleport"})
+        provides = frozenset({"magic"})
+
+    with pytest.raises(ValueError, match="already registered"):
+        drivers.register_driver(drivers.get_driver("fake"))
+    with pytest.raises(ValueError, match="unknown capability"):
+        drivers.register_driver(Odd())
+    with pytest.raises(ValueError, match="unknown output"):
+        adapters.register_adapter(Odd())
+
+
+def test_the_page_words_rules_scopes_and_forks(local_client, use_registry):
+    use_registry(SCOPED)
+    html = local_client.get("/strategies/").content.decode()
+    assert (
+        'Members of the team <span class="mono">o/t</span> or People with maintain access to '
+        '<span class="mono">o/demo</span>'
+    ) in html
+    assert 'plus <span class="mono">o/a</span>, <span class="mono">o/b</span>' in html
+    assert "Only o/a, o/b, and only the repositories other than the main one" in html
+    assert "Only the main repository, o/demo" in html
+    assert "A fork of any of these counts as Demo." in html

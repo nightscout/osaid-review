@@ -1,0 +1,176 @@
+"""The registry in words, for the Test strategies page. Plain data out, no HTML: the template
+escapes everything."""
+
+from dataclasses import dataclass
+
+from django.conf import settings
+
+from .model import Project, Registry, Strategy
+
+PERMISSION_WORDS = {
+    "write": "write access",
+    "triage": "triage access",
+    "maintain": "maintain access",
+    "admin": "admin access",
+}
+# The words for the machine-readable outputs, in the order the page lists them
+CAPABILITY_WORDS = (("steps", "Live steps"), ("cancel", "cancel"))
+PROVIDES_WORDS = (
+    ("verdict", "verdict"),
+    ("summary", "summary"),
+    ("report", "report"),
+    ("comment", "comment text"),
+)
+
+
+@dataclass(frozen=True)
+class RuleWords:
+    """A rule as `lead` + `before` + `subject` (shown as code), e.g. "Members of the team " and
+    the slug. `lead` joins it to the rule before it."""
+
+    lead: str
+    before: str
+    subject: str
+
+
+@dataclass(frozen=True)
+class Item:
+    """One entry of a list shown inline, with the text that follows it."""
+
+    text: str
+    after: str
+
+
+def listed(items: tuple[str, ...]) -> tuple[Item, ...]:
+    """The entries of an inline list, each knowing its separator, so a template needs no
+    counter."""
+    return tuple(
+        Item(text, ", " if index < len(items) - 1 else "") for index, text in enumerate(items)
+    )
+
+
+@dataclass(frozen=True)
+class StrategyCard:
+    key: str
+    label: str
+    summary: str
+    runs_on: str
+    takes: str
+    limits: str
+    applies_to: str
+    gives: str
+    private: tuple[Item, ...]
+
+
+@dataclass(frozen=True)
+class ProjectCard:
+    key: str
+    name: str
+    can_start: bool
+    root: str
+    finds_submodules: bool
+    extra_repos: tuple[Item, ...]
+    rules: tuple[RuleWords, ...]
+    forks_sentence: str
+    strategies: tuple[StrategyCard, ...]
+
+
+def _capitalised(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def rule_words(project: Project) -> tuple[RuleWords, ...]:
+    words = []
+    for rule in project.access:
+        lead = " or " if words else ""
+        if rule.team:
+            words.append(RuleWords(lead, "Members of the team ", rule.team))
+        else:
+            level = PERMISSION_WORDS[rule.permission or "write"]
+            words.append(RuleWords(lead, f"People with {level} to ", rule.repo or project.root))
+    return tuple(words)
+
+
+def has_one_repository(project: Project) -> bool:
+    return project.discover == "none" and not project.extra_repos
+
+
+def forks_sentence(project: Project) -> str:
+    many = not has_one_repository(project)
+    if project.forks:
+        which = "any of these" if many else "this"
+        return (
+            f"A fork of {which} counts as {project.name}. Access is still decided on the original."
+        )
+    which = "these repositories" if many else "this repository"
+    return f"Pull requests in forks of {which} are not offered for testing."
+
+
+def applies_to_words(project: Project, strategy: Strategy) -> str:
+    parts = []
+    if strategy.only_repos:
+        parts.append("only " + ", ".join(strategy.only_repos))
+    roles = set(strategy.only_roles)
+    if roles == {"root"}:
+        parts.append(f"only the main repository, {project.root}")
+    elif roles == {"other"}:
+        parts.append("only the repositories other than the main one")
+    if not parts:
+        return f"Every {project.name} repository"
+    return _capitalised(", and ".join(parts))
+
+
+def gives_words(strategy: Strategy) -> str:
+    # Imported here: the tables are filled in by importing the shipped drivers and adapters
+    import adapters
+    import drivers
+
+    capabilities = drivers.get_driver(strategy.driver).capabilities
+    provides = adapters.get_adapter(strategy.result).provides
+    words = [text for key, text in CAPABILITY_WORDS if key in capabilities]
+    words += [text for key, text in PROVIDES_WORDS if key in provides]
+    if not words:
+        return "Only whether the run finished"
+    return " · ".join([_capitalised(words[0]), *words[1:]])
+
+
+def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
+    least, most = strategy.typical_minutes
+    return StrategyCard(
+        key=strategy.key,
+        label=strategy.label,
+        summary=strategy.summary,
+        runs_on=strategy.runs_on,
+        takes=f"{least} to {most} minutes",
+        limits=(
+            f"{strategy.max_active} at once · {strategy.max_per_user_per_day} per person per day"
+        ),
+        applies_to=applies_to_words(project, strategy),
+        gives=gives_words(strategy),
+        private=listed(strategy.can_read_private),
+    )
+
+
+def project_cards(registry: Registry, can_start: frozenset[str]) -> list[ProjectCard]:
+    return [
+        ProjectCard(
+            key=p.key,
+            name=p.name,
+            can_start=p.key in can_start,
+            root=p.root,
+            finds_submodules=p.discover == "gitmodules",
+            extra_repos=listed(p.extra_repos),
+            rules=rule_words(p),
+            forks_sentence=forks_sentence(p),
+            strategies=tuple(strategy_card(p, s) for s in p.strategies),
+        )
+        for p in registry.projects
+    ]
+
+
+def install_url() -> str:
+    return f"https://github.com/apps/{settings.GITHUB_APP_SLUG}/installations/new"
+
+
+def docs_url(page: str) -> str:
+    return settings.DOCS_BASE_URL.rstrip("/") + "/" + page

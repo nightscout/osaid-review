@@ -65,3 +65,23 @@ label { font-weight: 500; }
 .chip.run::before { border-radius: 2px; } .chip.none::before { background: transparent; border: 1.5px solid currentColor; box-sizing: border-box; }
 .banner { padding: 10px 14px; border-radius: 6px; font-size: 14px; border: 1px solid var(--line); background: var(--sunken); }
 .banner.warn { border-color: var(--warn); background: var(--warn-bg); color: var(--warn); }
+
+/* Project bar: the project tabs on the pull request pages */
+.proj-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+.proj-bar a { padding: 3px 12px; border-radius: 999px; font: 500 13px var(--sans); color: var(--muted); border: 1px solid transparent; text-decoration: none; }
+.proj-bar a:hover { color: var(--ink); }
+.proj-bar .here { background: var(--surface); color: var(--ink); border-color: var(--line); }
+
+/* Test strategies: a block per project, a card per strategy */
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.cat { display: flex; flex-direction: column; gap: 12px; padding-top: 20px; border-top: 2px solid var(--line); }
+.cat:first-of-type { border-top: 0; padding-top: 0; }
+.proj-name { font: 600 21px/1.3 var(--sans); }
+.tag { display: inline-block; padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; font: 500 12px/1.5 var(--sans); color: var(--muted); white-space: nowrap; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; font-size: 14px; }
+.kv dt { color: var(--muted); }
+.kv dd { overflow-wrap: anywhere; }
+.strat { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.strat.empty { border-style: dashed; color: var(--muted); background: transparent; }
+.strat-name { font: 600 15px/1.3 var(--sans); }
+@media (max-width: 560px) { .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; } .kv dd { margin-bottom: 8px; } }

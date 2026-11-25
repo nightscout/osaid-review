@@ -27,6 +27,7 @@ jobs:
         run: ruff check .
       - name: Ruff format
         run: ruff format --check .
-      # Milestone 2 adds a step here: python manage.py check_config
+      - name: Check config
+        run: python manage.py check_config
       - name: Pytest
         run: pytest

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Test strategies</h1>
+  <p class="lede">What is set up, read from the configuration osaid-review is running with. Nothing can be changed here.</p>
+{% for project in projects %}
+  <section class="cat" aria-labelledby="project-{{ project.key }}">
+    <div class="row">
+      <h2 class="proj-name" id="project-{{ project.key }}">{{ project.name }}</h2>
+      <span class="tag">{% if project.can_start %}You can start tests{% else %}View only{% endif %}</span>
+    </div>
+    <dl class="kv">
+      <dt>Repositories</dt>
+      <dd><span class="mono">{{ project.root }}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>
+      <dt>Who can start tests</dt>
+      <dd>{% for rule in project.rules %}{{ rule.lead }}{{ rule.before }}<span class="mono">{{ rule.subject }}</span>{% empty %}Nobody: no access rule is set{% endfor %}</dd>
+      <dt>Forks</dt>
+      <dd>{{ project.forks_sentence }}</dd>
+      <dt>Private repositories</dt>
+      <dd>Listed once osaid-review is installed on them. <a href="{{ install_url }}" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a></dd>
+    </dl>
+{% for strategy in project.strategies %}
+    <div class="strat">
+      <h3 class="strat-name">{{ strategy.label }}</h3>
+      <p>{{ strategy.summary }}</p>
+      <dl class="kv">
+        <dt>Runs on</dt><dd>{{ strategy.runs_on }}</dd>
+        <dt>Usually takes</dt><dd>{{ strategy.takes }}</dd>
+        <dt>Limits</dt><dd>{{ strategy.limits }}</dd>
+        <dt>Applies to</dt><dd>{{ strategy.applies_to }}</dd>
+        <dt>Gives you</dt><dd>{{ strategy.gives }}</dd>
+{% if strategy.private %}
+        <dt>Private repositories its machines can read</dt><dd>{% for repo in strategy.private %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}</dd>
+{% endif %}
+      </dl>
+    </div>
+{% empty %}
+    <div class="strat empty">
+      <p>No test strategy is set up for {{ project.name }} yet. Its pull requests are listed, and tests cannot be started.</p>
+      <a href="{{ adding_url }}" target="_blank" rel="noopener noreferrer">How a strategy is added ↗</a>
+    </div>
+{% endfor %}
+  </section>
+{% endfor %}
+{% endblock %}
