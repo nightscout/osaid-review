@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import json
 import logging
 import threading
 from datetime import UTC, datetime
@@ -261,7 +262,7 @@ def test_list_open_pulls_maps_every_field(gw, mocked):
     assert "state=open" in url
     assert "sort=updated" in url
     assert "direction=desc" in url
-    assert "per_page=50" in url
+    assert "per_page=100" in url
     assert "If-None-Match" not in mocked.calls[0].request.headers
 
 
@@ -280,6 +281,93 @@ def test_list_open_pulls_errors(gw, mocked):
     mocked.get(f"{API}/repos/a/c/pulls", status=500)
     with pytest.raises(GitHubUnavailable):
         gw.list_open_pulls("a/c", None)
+
+
+def link(path, page, rel="next", host="api.github.com"):
+    return f'<https://{host}{path}?state=open&per_page=100&page={page}>; rel="{rel}"'
+
+
+def test_list_open_pulls_follows_next_links_and_keeps_the_first_etag(gw, mocked):
+    path = "/repos/a/b/pulls"
+    mocked.get(
+        f"{API}{path}",
+        match=[
+            responses.matchers.query_param_matcher(
+                {"state": "open", "sort": "updated", "direction": "desc", "per_page": "100"}
+            )
+        ],
+        json=[pull_json(1), pull_json(2)],
+        headers={"ETag": 'W/"first"', "Link": link(path, 2)},
+    )
+    mocked.get(
+        f"{API}{path}",
+        match=[
+            responses.matchers.query_param_matcher(
+                {"state": "open", "per_page": "100", "page": "2"}
+            )
+        ],
+        json=[pull_json(2), pull_json(3)],  # 2 moved down a page: repeated
+        headers={"ETag": 'W/"second"'},
+    )
+    page = gw.list_open_pulls("a/b", 'W/"old"')
+    assert [p.number for p in page.pulls] == [1, 2, 3]
+    assert page.etag == 'W/"first"'
+    assert page.complete is True
+    assert mocked.calls[0].request.headers["If-None-Match"] == 'W/"old"'
+    assert "If-None-Match" not in mocked.calls[1].request.headers
+    assert mocked.calls[1].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_list_open_pulls_stops_at_the_page_cap_and_says_incomplete(gw, mocked):
+    path = "/repos/a/b/pulls"
+    for number in range(1, 8):
+        mocked.get(
+            f"{API}{path}",
+            match=[
+                responses.matchers.query_param_matcher(
+                    {"state": "open", "per_page": "100", "page": str(number)}, strict_match=False
+                )
+            ],
+            json=[pull_json(number)],
+            headers={"Link": link(path, number + 1)},
+        )
+    mocked.get(
+        f"{API}{path}",
+        match=[responses.matchers.query_param_matcher({"sort": "updated"}, strict_match=False)],
+        json=[pull_json(100)],
+        headers={"Link": link(path, 2)},
+    )
+    page = gw.list_open_pulls("a/b", None)
+    assert page.complete is False
+    assert len(mocked.calls) == 5
+    assert [p.number for p in page.pulls] == [100, 2, 3, 4, 5]
+
+
+def test_a_later_page_that_will_not_load_makes_the_list_incomplete(gw, mocked):
+    path = "/repos/a/b/pulls"
+    mocked.get(f"{API}{path}", json=[pull_json(1)], headers={"Link": link(path, 2)})
+    mocked.get(f"{API}{path}?state=open&per_page=100&page=2", status=404)
+    page = gw.list_open_pulls("a/b", None)
+    assert [p.number for p in page.pulls] == [1]
+    assert page.complete is False
+
+
+def test_a_next_link_to_another_host_is_refused(gw, mocked):
+    path = "/repos/a/b/pulls"
+    mocked.get(
+        f"{API}{path}",
+        json=[pull_json(1)],
+        headers={"Link": link(path, 2, host="evil.example")},
+    )
+    with pytest.raises(GitHubUnavailable):
+        gw.list_open_pulls("a/b", None)
+    assert len(mocked.calls) == 1
+
+
+def test_not_modified_on_the_first_page_stops_there(gw, mocked):
+    mocked.get(f"{API}/repos/a/b/pulls", status=304)
+    page = gw.list_open_pulls("a/b", 'W/"x"')
+    assert (page.pulls, page.complete, len(mocked.calls)) == (None, True, 1)
 
 
 def test_get_pull_reads_state_and_merged(gw, mocked):
@@ -340,6 +428,42 @@ def test_user_forks_uses_the_given_token_in_place_of_the_personal_one(gw, mocked
     )
     gw.user_forks("a", "ghu_theirs")
     assert mocked.calls[0].request.headers["Authorization"] == "Bearer ghu_theirs"
+
+
+def test_the_forks_query_orders_by_the_latest_push(gw, mocked):
+    mocked.post(
+        f"{API}/graphql",
+        json={"data": {"viewer": {"repositories": {"nodes": [fork_node("a/b")]}}}},
+    )
+    gw.user_forks("x", None)
+    query = json.loads(mocked.calls[0].request.body)["query"]
+    assert "first: 100" in query
+    assert "orderBy: {field: PUSHED_AT, direction: DESC}" in query
+
+
+# ---- token_login
+
+
+def test_token_login_asks_once_per_process(gw, mocked):
+    mocked.get(f"{API}/user", json={"login": "example-dev"})
+    assert gw.token_login() == "example-dev"
+    assert gw.token_login() == "example-dev"
+    assert len(mocked.calls) == 1
+    assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_token_login_is_none_without_a_token_or_an_answer(settings, mocked):
+    settings.GITHUB_TOKEN = ""
+    assert LiveGateway().token_login() is None
+    assert len(mocked.calls) == 0
+    settings.GITHUB_TOKEN = TOKEN
+    gateway = LiveGateway()
+    mocked.get(f"{API}/user", status=401)
+    assert gateway.token_login() is None
+    mocked.replace(responses.GET, f"{API}/user", json={"login": "bad login!"})
+    assert gateway.token_login() is None
+    mocked.replace(responses.GET, f"{API}/user", json={"login": "example-dev"})
+    assert gateway.token_login() == "example-dev"  # failures are not remembered
 
 
 def rest_fallback(mocked):

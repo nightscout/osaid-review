@@ -21,7 +21,7 @@ import re
 import threading
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import requests
 from django.conf import settings
@@ -43,6 +43,9 @@ API_HOST = "api.github.com"
 TIMEOUT = (5, 15)
 MAX_REDIRECTS = 3
 FORK_LIMIT = 100
+PULLS_PER_PAGE = 100
+MAX_PULL_PAGES = 5
+CHUNK = 64 * 1024
 
 _NAME = re.compile(r"[\w.-]+", re.ASCII)
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
@@ -106,19 +109,20 @@ def _when(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
-class LiveGateway:
+# For the other code that talks to GitHub (the workflow driver): the same checks
+valid_name = _name
+split_repo = _split
+
+
+class DownloadTooLarge(Exception):
+    """A download passed its byte cap and was abandoned."""
+
+
+class GitHubClient:
+    """The HTTP half: one call at a time, the hygiene above, no knowledge of any endpoint."""
+
     def __init__(self) -> None:
         self._local = threading.local()
-
-    # ---- the one place that chooses a token
-
-    def token_for(self, repo_full_name: str) -> str | None:
-        """The token that reads this repository ("owner/repo", or just an organisation's login
-        for organisation calls); None sends no credentials (public data only).
-
-        Live-read local mode: the personal token. Phase 2 replaces this body with App
-        installation tokens (plan 6.1) and nothing else here changes."""
-        return getattr(settings, "GITHUB_TOKEN", "") or None
 
     # ---- HTTP
 
@@ -140,10 +144,12 @@ class LiveGateway:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         json: Any = None,
+        raise_on_trouble: bool = True,
     ) -> requests.Response:
         """One call, redirects checked by hand. Raises GitHubUnavailable for a connection
-        failure, a timeout, a server error, a refused token or a rate limit; otherwise returns
-        the response, whatever its status."""
+        failure or a timeout, and (unless `raise_on_trouble` is False, for a caller that wants
+        to read the status itself) for a server error, a refused token or a rate limit;
+        otherwise returns the response, whatever its status."""
         url = f"{API_URL}{path}"
         all_headers = {
             "Accept": "application/vnd.github+json",
@@ -183,8 +189,117 @@ class LiveGateway:
             break
         else:
             raise GitHubUnavailable("GitHub redirected too many times")
-        self._raise_for_trouble(response)
+        if raise_on_trouble:
+            self._raise_for_trouble(response)
         return response
+
+    @staticmethod
+    def _next_link(response: requests.Response, path: str) -> tuple[str, dict[str, str]] | None:
+        """The path and query of the `rel="next"` page, if it is on the API and the same path."""
+        link = (response.links.get("next") or {}).get("url")
+        if not link:
+            return None
+        target = urlsplit(link)
+        if target.scheme != "https" or target.hostname != API_HOST or target.port:
+            raise GitHubUnavailable("GitHub linked to a page somewhere other than its API")
+        if target.path != path:
+            raise GitHubUnavailable("GitHub linked to an unexpected page")
+        return target.path, dict(parse_qsl(target.query))
+
+    def _get_pages(
+        self,
+        path: str,
+        token: str | None,
+        *,
+        params: dict[str, Any],
+        headers: dict[str, str] | None = None,
+        max_pages: int,
+    ) -> tuple[list[requests.Response], bool]:
+        """GET a list and follow `Link: rel="next"` up to `max_pages` pages. `headers` go on the
+        first request only. Returns the responses (the first may be any status; the rest are
+        200s) and whether the list ended, rather than being cut off by the cap or a page that
+        would not load."""
+        response = self._send("GET", path, token, params=params, headers=headers)
+        pages = [response]
+        while response.status_code == 200:
+            following = self._next_link(response, path)
+            if following is None:
+                return pages, True
+            if len(pages) >= max_pages:
+                return pages, False
+            response = self._send("GET", following[0], token, params=following[1])
+            if response.status_code != 200:
+                return pages, False
+            pages.append(response)
+        return pages, True
+
+    def _download(self, path: str, token: str, max_bytes: int) -> bytes | None:
+        """A file GitHub serves by redirecting to a pre-signed address on another host.
+
+        The first call is to the API with the token; the redirect is followed without any
+        credential, to an https host (not an address or an unqualified name). At most
+        `max_bytes` are read: more raises DownloadTooLarge. None when GitHub says it is gone (404,
+        410). Anything else unexpected is GitHubUnavailable.
+        """
+        url, headers = f"{API_URL}{path}", {"Authorization": f"Bearer {token}"}
+        for _ in range(MAX_REDIRECTS + 1):
+            parts = urlsplit(url)
+            try:
+                response = self._session().request(
+                    "GET",
+                    url,
+                    headers={
+                        "Accept": "application/vnd.github+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                        "User-Agent": "osaid-review",
+                        **headers,
+                    },
+                    timeout=TIMEOUT,
+                    allow_redirects=False,
+                    stream=True,
+                )
+            except requests.RequestException as exc:
+                logger.warning("github GET %s failed: %s", parts.path, type(exc).__name__)
+                raise GitHubUnavailable(
+                    f"GitHub could not be reached ({type(exc).__name__})"
+                ) from None
+            try:
+                status = response.status_code
+                # The path only for the API; for the blob host only the host: the path and
+                # query of a pre-signed address are not for logs.
+                logger.info(
+                    "github GET %s -> %s",
+                    parts.path if parts.hostname == API_HOST else f"[{parts.hostname}]",
+                    status,
+                )
+                if status in (301, 302, 303, 307, 308):
+                    url = response.headers.get("Location", "")
+                    if not _is_safe_download_host(url):
+                        raise GitHubUnavailable("GitHub redirected somewhere it should not")
+                    headers = {}  # the pre-signed address is the credential
+                    continue
+                if status in (404, 410):
+                    return None
+                if status != 200:
+                    self._raise_for_trouble(response)
+                    raise GitHubUnavailable(f"GitHub answered {status}")
+                declared = response.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > max_bytes:
+                    raise DownloadTooLarge("download is larger than the limit")
+                out = bytearray()
+                try:
+                    for chunk in response.iter_content(CHUNK):
+                        out += chunk
+                        if len(out) > max_bytes:
+                            raise DownloadTooLarge("download is larger than the limit")
+                except requests.RequestException as exc:
+                    raise GitHubUnavailable(
+                        f"the download was interrupted ({type(exc).__name__})"
+                    ) from None
+                return bytes(out)
+            finally:
+                response.close()
+        raise GitHubUnavailable("GitHub redirected too many times")
 
     @staticmethod
     def _raise_for_trouble(response: requests.Response) -> None:
@@ -220,6 +335,57 @@ class LiveGateway:
         if response.status_code != 200:
             raise NotFound(what)
         return self._json(response)
+
+
+def _is_safe_download_host(url: str) -> bool:
+    """An https address with a real host name: no credentials in it, no IP literal, no
+    unqualified or local name. The host is otherwise GitHub's to choose (its pre-signed blob
+    storage), and no credential is sent there."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
+        return False
+    if "." not in host or host.endswith(".local") or host.replace(".", "").isdigit():
+        return False
+    return ":" not in host and host.lower() != "localhost"
+
+
+class LiveGateway(GitHubClient):
+    def __init__(self) -> None:
+        super().__init__()
+        self._login: tuple[str, str] | None = None  # (token, login)
+
+    # ---- the one place that chooses a token
+
+    def token_for(self, repo_full_name: str) -> str | None:
+        """The token that reads this repository ("owner/repo", or just an organisation's login
+        for organisation calls); None sends no credentials (public data only).
+
+        Live-read local mode: the personal token. Phase 2 replaces this body with App
+        installation tokens (plan 6.1) and nothing else here changes."""
+        return getattr(settings, "GITHUB_TOKEN", "") or None
+
+    def token_login(self) -> str | None:
+        """The login the personal token belongs to (for the live-runs banner), asked once per
+        process. None when there is no token or GitHub will not say."""
+        token = self.token_for("")
+        if not token:
+            return None
+        if self._login is not None and self._login[0] == token:
+            return self._login[1]
+        try:
+            me = self._get_json("/user", token, "the token's user")
+        except (NotFound, GitHubUnavailable):
+            return None
+        login = me.get("login") if isinstance(me, dict) else None
+        if not isinstance(login, str) or not _LOGIN.fullmatch(login):
+            return None
+        self._login = (token, login)
+        return login
 
     # ---- mapping GitHub's shapes to ours
 
@@ -303,24 +469,39 @@ class LiveGateway:
             raise GitHubUnavailable("GitHub sent a file that could not be decoded") from None
 
     def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage:
+        """The open pull requests, most recently updated first, following `Link: rel="next"`
+        for up to MAX_PULL_PAGES pages of 100. The ETag goes on the first request only: a 304
+        there means not modified. (A change that leaves page 1 as it was, such as the closing
+        of a pull request that sits on a later page, is seen once page 1 changes or the copy
+        is refreshed without the ETag.) `complete` is False when the cap cut the list short."""
         owner, repo = _split(full_name)
-        response = self._send(
-            "GET",
+        pages, complete = self._get_pages(
             f"/repos/{owner}/{repo}/pulls",
             self.token_for(full_name),
-            params={"state": "open", "sort": "updated", "direction": "desc", "per_page": 50},
+            params={
+                "state": "open",
+                "sort": "updated",
+                "direction": "desc",
+                "per_page": PULLS_PER_PAGE,
+            },
             headers={"If-None-Match": etag} if etag else None,
+            max_pages=MAX_PULL_PAGES,
         )
-        if response.status_code == 304:
+        first = pages[0]
+        if first.status_code == 304:
             return PullPage(pulls=None, etag=etag)
-        if response.status_code != 200:
+        if first.status_code != 200:
             raise NotFound(full_name)
-        rows = self._json(response)
-        if not isinstance(rows, list):
-            raise GitHubUnavailable("GitHub sent pull requests in an unexpected shape")
+        pulls: dict[int, PullInfo] = {}
+        for page in pages:
+            rows = self._json(page)
+            if not isinstance(rows, list):
+                raise GitHubUnavailable("GitHub sent pull requests in an unexpected shape")
+            for row in rows:
+                info = self._pull_info(row, full_name)
+                pulls.setdefault(info.number, info)  # a page can repeat one that moved
         return PullPage(
-            pulls=[self._pull_info(row, full_name) for row in rows],
-            etag=response.headers.get("ETag"),
+            pulls=list(pulls.values()), etag=first.headers.get("ETag"), complete=complete
         )
 
     def get_pull(self, full_name: str, number: int) -> PullInfo:

@@ -84,10 +84,15 @@ class PullInfo:
 
 @dataclass(frozen=True)
 class PullPage:
-    """`pulls` is None when GitHub said "not modified" for the etag that was sent."""
+    """`pulls` is None when GitHub said "not modified" for the etag that was sent.
+
+    `complete` is False when the list was cut short (a repository with more open pull requests
+    than a gateway will page through): a pull request missing from it may still be open.
+    """
 
     pulls: list[PullInfo] | None
     etag: str | None
+    complete: bool = True
 
 
 class Gateway(Protocol):

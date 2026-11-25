@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from django.core.management import call_command
 
-from github import PullInfo
+from github import PullInfo, PullPage
 from github.fixtures import simulate_outage
 from pulls import sync
 from pulls.models import PullRequest, RepoSync
@@ -93,6 +93,45 @@ def test_a_changed_list_replaces_the_copy_and_closes_what_is_gone(spy, clock):
     gone = PullRequest.objects.get(repo=TRIO, number=9002)  # kept: runs refer to it
     assert gone.state == "closed" and not gone.is_open
     assert PullRequest.objects.get(repo=TRIO, number=9002).title.startswith("Rework")
+
+
+class CutOff:
+    """A gateway whose list stops short: it says so, and leaves out one pull request."""
+
+    def __init__(self, inner, leave_out, complete):
+        self.inner, self.leave_out, self.complete = inner, leave_out, complete
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def list_open_pulls(self, full_name, etag):
+        page = self.inner.list_open_pulls(full_name, None)
+        kept = [p for p in page.pulls if p.number != self.leave_out]
+        return PullPage(kept, page.etag, self.complete)
+
+
+def test_an_incomplete_list_closes_nothing(spy, clock, use_gateway):
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9002, 9003]
+    use_gateway(CutOff(spy.inner, leave_out=9002, complete=False))
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9002, 9003]  # 9002 may be on a page that was not read
+    assert RepoSync.objects.get(repo=TRIO).last_error_at is None
+
+
+def test_a_complete_list_still_closes_what_is_missing(spy, clock, use_gateway):
+    sync.refresh([TRIO])
+    use_gateway(CutOff(spy.inner, leave_out=9002, complete=True))
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9003]
+
+
+def test_an_incomplete_list_still_saves_the_pull_requests_it_has(spy, clock, use_gateway):
+    use_gateway(CutOff(spy.inner, leave_out=9002, complete=False))
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9003]
 
 
 def test_an_outage_keeps_the_saved_data_and_says_so(spy, clock):

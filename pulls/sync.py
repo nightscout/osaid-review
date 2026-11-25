@@ -3,8 +3,8 @@
 A repository is read again once its copy is older than settings.PULLS_FRESH_SECONDS (or when
 asked to), with the saved ETag so an unchanged list costs almost nothing. Reads run in a small
 thread pool and touch no database; every write happens on the calling thread. A pull request
-that is no longer in the open list is marked closed, never deleted: runs refer to it. If GitHub
-cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
+that is no longer in a complete open list is marked closed, never deleted: runs refer to it. If
+GitHub cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
 """
 
 from collections.abc import Iterable
@@ -84,11 +84,13 @@ def _apply(repo: str, page: PullPage) -> None:
         if page.pulls is not None:
             for info in page.pulls:
                 store_pull(info)
-            listed = {info.number for info in page.pulls}
-            gone = PullRequest.objects.filter(repo__iexact=repo, state="open").exclude(
-                number__in=listed
-            )
-            gone.update(state="closed")
+            if page.complete:
+                # Only a whole list can say a pull request is gone; a cut-off one cannot
+                listed = {info.number for info in page.pulls}
+                gone = PullRequest.objects.filter(repo__iexact=repo, state="open").exclude(
+                    number__in=listed
+                )
+                gone.update(state="closed")
         sync.etag = page.etag or ""
         sync.fetched_at = now
         sync.last_error_at = None

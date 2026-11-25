@@ -6,6 +6,7 @@ anything it needs later goes in the run's `driver_state`. Strategies name a driv
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 CAPABILITIES = frozenset({"steps", "cancel"})
@@ -41,6 +42,12 @@ class Status:
     state: str  # queued, in_progress, completed
     conclusion: str | None = None  # success, failure, cancelled, timed_out
     steps: tuple[Step, ...] | None = None  # None when the driver cannot report steps
+    started_at: datetime | None = None  # timezone-aware, when the run began executing
+    completed_at: datetime | None = None  # timezone-aware, when it finished
+    # Set when the driver learned the run's identity after `start` (a dispatch GitHub answered
+    # without one), so the caller can save it on the run.
+    external_id: str | None = None
+    external_url: str | None = None
 
 
 class ArtifactTooLarge(Exception):
