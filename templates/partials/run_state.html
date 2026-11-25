@@ -1,0 +1,2 @@
+{# The run state: an outlined pill whose glyph says where the machinery is. Never the verdict's shape. Takes `run`. #}
+<span class="state state-{{ run.state }}{% if run.state == "completed" %} state-{{ run.conclusion|default:"success" }}{% endif %}" data-run-state="{{ run.state }}">{{ run.state_display.0 }}</span>

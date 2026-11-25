@@ -1,0 +1,2 @@
+{# The verdict: a solid stamp in words. Never the run state's shape. Takes `run`; `large` for the result page. #}
+<span class="stamp stamp-{{ run.verdict|default:"none" }}{% if large %} stamp-large{% endif %}">{{ run.verdict_display.0 }}</span>

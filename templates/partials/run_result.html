@@ -1,0 +1,2 @@
+{# A list's result cell: the verdict once there is one, else the run state. Takes `run`. #}
+{% if run.shows_verdict %}{% include "partials/verdict.html" %}{% else %}{% include "partials/run_state.html" %}{% endif %}
