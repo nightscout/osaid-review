@@ -5,7 +5,16 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DIRECTORIES = ("osaid_review", "accounts", "pulls", "runs", "registry", "drivers", "templates")
+DIRECTORIES = (
+    "osaid_review",
+    "accounts",
+    "github",
+    "pulls",
+    "runs",
+    "registry",
+    "drivers",
+    "templates",
+)
 FORBIDDEN = re.compile("trio|loop|nocturne|harness", re.IGNORECASE)
 SUFFIXES = {".py", ".html", ".txt", ".css", ".js", ".toml"}
 

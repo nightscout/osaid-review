@@ -11,10 +11,13 @@ SWITCH = "/accounts/local/switch/"
 def test_local_users_file_has_the_invented_users():
     users = {u.login: u for u in load_local_users()}
     assert len(users) >= 4
-    assert any("trio" in u.passes for u in users.values())
-    assert any(u.passes == ("nocturne",) for u in users.values())
-    assert any({"trio", "nocturne"} <= set(u.passes) for u in users.values())
-    assert any(u.passes == () for u in users.values())
+    assert {"example-dev", "another-example", "sample-contributor", "no-access-example"} <= set(
+        users
+    )
+    assert users["example-dev"].teams == ("nightscout/trio-codeowners",)
+    assert users["example-dev"].permissions == {"nightscout/nocturne": "read"}
+    assert users["another-example"].permissions == {"LoopKit/LoopWorkspace": "write"}
+    assert users["no-access-example"].teams == ()
 
 
 def test_first_local_user_is_signed_in_on_demand(local_client):
@@ -100,7 +103,7 @@ def test_the_strip_names_the_mode(local_client, local_mode, mode, text):
     assert f"strip-{mode}" in page
 
 
-def test_no_strip_and_no_switcher_outside_local_mode(client, django_user_model):
+def test_no_strip_and_no_switcher_outside_local_mode(client, django_user_model, gateway):
     user = django_user_model.objects.create_user("someone")
     client.force_login(user)
     page = client.get("/").content.decode()

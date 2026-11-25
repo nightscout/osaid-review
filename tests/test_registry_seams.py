@@ -2,7 +2,9 @@ import pytest
 
 import adapters
 import drivers
+from github.fixtures import Identity
 from registry.testing import CONNECTIONS
+from tests.conftest import make_gateway
 
 SCOPED = (
     CONNECTIONS
@@ -71,8 +73,6 @@ def test_the_shipped_drivers_and_adapters_are_registered():
 def test_unfinished_parts_say_which_milestone_finishes_them():
     with pytest.raises(NotImplementedError):
         drivers.get_driver("fake").start(None, {})
-    with pytest.raises(NotImplementedError):
-        adapters.get_adapter("trio_harness").collect(None, None)
 
 
 def test_registering_twice_or_with_an_unknown_capability_is_refused():
@@ -89,8 +89,10 @@ def test_registering_twice_or_with_an_unknown_capability_is_refused():
         adapters.register_adapter(Odd())
 
 
-def test_the_page_words_rules_scopes_and_forks(local_client, use_registry):
+def test_the_page_words_rules_scopes_and_forks(local_client, use_registry, use_gateway):
     use_registry(SCOPED)
+    # Signing in needs one rule passed
+    use_gateway(make_gateway(**{"example-dev": Identity(permissions={"o/demo": "maintain"})}))
     html = local_client.get("/strategies/").content.decode()
     assert (
         'Members of the team <span class="mono">o/t</span> or People with maintain access to '

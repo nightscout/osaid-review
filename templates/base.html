@@ -13,11 +13,13 @@
 {% endif %}
   <header class="app-head">
     <a class="app-name" href="{% url 'pulls' %}">osaid-review</a>
+{% block nav %}
     <nav class="app-nav" aria-label="Main">
       <a href="{% url 'pulls' %}"{% if request.resolver_match.url_name == 'pulls' %} class="here" aria-current="page"{% endif %}>Pull requests</a>
       <a href="{% url 'runs' %}"{% if request.resolver_match.url_name == 'runs' %} class="here" aria-current="page"{% endif %}>Runs</a>
       <a href="{% url 'strategies' %}"{% if request.resolver_match.url_name == 'strategies' %} class="here" aria-current="page"{% endif %}>Test strategies</a>
     </nav>
+{% endblock %}
 {% if user.is_authenticated %}
     <div class="app-user">
       <span>{{ user.get_username }}</span>
@@ -46,6 +48,12 @@
         {% endfor %}
       </select>
       <button type="submit" class="btn quiet">Switch</button>
+    </form>
+    <form method="post" action="{% url 'local_outage' %}" class="switcher">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="state" value="{% if github_outage %}off{% else %}on{% endif %}">
+      <button type="submit" class="btn quiet">{% if github_outage %}End simulated GitHub outage{% else %}Simulate GitHub outage{% endif %}</button>
     </form>
 {% endif %}
   </footer>

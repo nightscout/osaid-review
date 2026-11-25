@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block nav %}{% endblock %}
+{% block content %}
+  <section class="notice" aria-labelledby="sign-in-title">
+    <h1 id="sign-in-title">osaid-review</h1>
+    <p class="lede">Start and read agentic tests of pull requests for {{ projects_sentence }}.</p>
+    <p><button type="button" class="btn" disabled aria-disabled="true">Sign in with GitHub</button></p>
+    <p class="hint">For developers of any project listed above. Your access is read from GitHub.</p>
+    <p class="hint">Signing in with GitHub is not switched on in this setup yet.</p>
+  </section>
+{% endblock %}

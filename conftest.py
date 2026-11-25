@@ -13,3 +13,26 @@ def use_registry():
 
     with ExitStack() as stack:
         yield lambda source: stack.enter_context(swap(source))
+
+
+@pytest.fixture(autouse=True)
+def _clean_github_state():
+    """No simulated outage, and no overridden gateway, carries over from one test to the next."""
+    from django.core.cache import cache
+
+    from github import set_gateway
+
+    cache.clear()
+    yield
+    cache.clear()
+    set_gateway(None)
+
+
+@pytest.fixture
+def use_gateway():
+    """Swap in another GitHub gateway for the test: `use_gateway(gateway)`. Whatever was in
+    place comes back afterwards."""
+    from github.testing import use_gateway as swap
+
+    with ExitStack() as stack:
+        yield lambda gateway: stack.enter_context(swap(gateway))

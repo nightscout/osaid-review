@@ -1,0 +1,248 @@
+"""A gateway that reads invented data from a file and never touches the network.
+
+The data file (fixtures/github.toml) holds repositories, `.gitmodules` text, pull requests and
+the organisations the app is installed in. Who a person is on GitHub (their teams and
+permissions) comes in as `Identity` objects, which local mode reads from config/local_users.toml.
+
+A switch can make every call fail as if GitHub were down. It lives in Django's cache so that it
+survives from one request to the next in a running development server.
+"""
+
+import hashlib
+import tomllib
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
+
+from .gateway import (
+    PERMISSION_LEVELS,
+    CannotCheck,
+    GitHubUnavailable,
+    NotFound,
+    PullInfo,
+    PullPage,
+    RepoInfo,
+    at_least,
+)
+
+OUTAGE_KEY = "github-fixtures-simulated-outage"
+
+
+def simulate_outage(on: bool) -> None:
+    """Make every FixtureGateway call raise GitHubUnavailable (or stop doing so)."""
+    if on:
+        cache.set(OUTAGE_KEY, True, None)
+    else:
+        cache.delete(OUTAGE_KEY)
+
+
+def outage_active() -> bool:
+    return bool(cache.get(OUTAGE_KEY, False))
+
+
+@dataclass
+class Identity:
+    """What GitHub says about one person: team slugs ("org/slug") and permission levels by
+    repository. Mutable, so a test can change what GitHub says mid-way."""
+
+    teams: set[str] = field(default_factory=set)
+    permissions: dict[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.teams = {t.lower() for t in self.teams}
+        self.permissions = {repo.lower(): level for repo, level in self.permissions.items()}
+        for repo, level in self.permissions.items():
+            if level not in PERMISSION_LEVELS:
+                raise ImproperlyConfigured(f"{repo}: {level!r} is not a permission level.")
+
+
+@dataclass
+class FixtureRepo:
+    info: RepoInfo
+    installed: bool
+    # ref -> the text of .gitmodules at that ref
+    gitmodules: dict[str, str] = field(default_factory=dict)
+
+
+def _same(a: str, b: str) -> bool:
+    return a.lower() == b.lower()
+
+
+def _time(row: dict[str, Any], now: datetime) -> datetime:
+    if "updated_at" in row:
+        value = row["updated_at"]
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    # "updated_hours_ago" keeps the demo looking recent however long ago it was written
+    return now - timedelta(hours=float(row.get("updated_hours_ago", 1)))
+
+
+class FixtureGateway:
+    def __init__(
+        self,
+        repos: list[FixtureRepo],
+        pulls: list[PullInfo],
+        installed_orgs: set[str],
+        identities: dict[str, Identity],
+    ) -> None:
+        self._repos = {r.info.full_name.lower(): r for r in repos}
+        self.pulls = pulls
+        self.installed_orgs = {org.lower() for org in installed_orgs}
+        self.identities = dict(identities)
+
+    # ---- building it from a file
+
+    @classmethod
+    def from_path(
+        cls, path: Path, identities: dict[str, Identity], now: datetime | None = None
+    ) -> "FixtureGateway":
+        with Path(path).open("rb") as handle:
+            data = tomllib.load(handle)
+        return cls.from_data(data, identities, now)
+
+    @classmethod
+    def from_data(
+        cls, data: dict[str, Any], identities: dict[str, Identity], now: datetime | None = None
+    ) -> "FixtureGateway":
+        now = now or datetime.now(UTC)
+        orgs = {org.lower() for org in data.get("installed_orgs", [])}
+        rows = list(data.get("repos", []))
+        rows += [{"full_name": name} for name in data.get("public_repos", [])]
+        repos = []
+        for row in rows:
+            full_name = row["full_name"]
+            owner = full_name.split("/", 1)[0]
+            parent = row.get("parent")
+            info = RepoInfo(
+                full_name=full_name,
+                private=bool(row.get("private", False)),
+                fork=parent is not None,
+                parent=parent,
+                default_branch=row.get("default_branch", "main"),
+                html_url=f"https://github.com/{full_name}",
+                owner=owner,
+            )
+            installed = bool(row.get("installed", owner.lower() in orgs))
+            repos.append(FixtureRepo(info, installed, dict(row.get("gitmodules", {}))))
+        gateway = cls(repos, [], orgs, identities)
+        gateway.pulls = [gateway._pull(row, now) for row in data.get("pulls", [])]
+        return gateway
+
+    @staticmethod
+    def _sha(repo: str, number: int) -> str:
+        return hashlib.sha256(f"{repo}#{number}".encode()).hexdigest()[:40]
+
+    def _pull(self, row: dict[str, Any], now: datetime) -> PullInfo:
+        repo = self._repo(row["repo"]).info.full_name
+        if row.get("head_repo_deleted"):
+            head_repo = None
+        else:
+            head = row.get("head_repo", repo)
+            head_repo = (
+                self._repos[head.lower()].info.full_name if head.lower() in self._repos else head
+            )
+        number = int(row["number"])
+        return PullInfo(
+            repo=repo,
+            number=number,
+            title=row["title"],
+            body=row.get("body", ""),
+            author_login=row["author"],
+            author_association=row.get("association", "NONE"),
+            draft=bool(row.get("draft", False)),
+            head_ref=row.get("head_ref", f"change-{number}"),
+            head_sha=row.get("head_sha", self._sha(repo, number)),
+            head_repo=head_repo,
+            base_ref=row.get("base_ref", self._repo(repo).info.default_branch),
+            labels=tuple(row.get("labels", [])),
+            updated_at=_time(row, now),
+            html_url=f"https://github.com/{repo}/pull/{number}",
+            state=row.get("state", "open"),
+            merged=bool(row.get("merged", False)),
+        )
+
+    # ---- helpers
+
+    def _down(self) -> None:
+        if outage_active():
+            raise GitHubUnavailable("GitHub is not reachable (simulated outage).")
+
+    def _repo(self, full_name: str) -> FixtureRepo:
+        repo = self._repos.get(full_name.lower())
+        if repo is None:
+            raise NotFound(full_name)
+        return repo
+
+    def _visible(self, full_name: str) -> FixtureRepo:
+        """A repository the app can read: public, or private with the app installed. GitHub
+        answers 404 for anything else, so there is no telling the two apart."""
+        repo = self._repo(full_name)
+        if repo.info.private and not repo.installed:
+            raise NotFound(full_name)
+        return repo
+
+    def _identity(self, login: str) -> Identity:
+        for known, identity in self.identities.items():
+            if _same(known, login):
+                return identity
+        return Identity()
+
+    # ---- the Gateway interface
+
+    def get_repo(self, full_name: str) -> RepoInfo:
+        self._down()
+        return self._visible(full_name).info
+
+    def read_file(self, full_name: str, path: str, ref: str) -> str | None:
+        self._down()
+        repo = self._visible(full_name)
+        if path != ".gitmodules":
+            return None
+        return repo.gitmodules.get(ref)
+
+    def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage:
+        self._down()
+        repo = self._visible(full_name)
+        pulls = sorted(
+            (p for p in self.pulls if p.repo == repo.info.full_name and p.state == "open"),
+            key=lambda p: p.updated_at,
+            reverse=True,
+        )
+        digest = hashlib.sha256(
+            repr([(p.number, p.title, p.head_sha, p.draft, p.labels) for p in pulls]).encode()
+        ).hexdigest()
+        new_etag = f'"{digest[:16]}"'
+        return PullPage(None if etag == new_etag else pulls, new_etag)
+
+    def get_pull(self, full_name: str, number: int) -> PullInfo:
+        self._down()
+        repo = self._visible(full_name)
+        for pull in self.pulls:
+            if pull.repo == repo.info.full_name and pull.number == number:
+                return pull
+        raise NotFound(f"{full_name}#{number}")
+
+    def user_forks(self, login: str, user_token: str | None) -> list[RepoInfo]:
+        self._down()
+        return [
+            r.info
+            for r in self._repos.values()
+            if _same(r.info.owner, login) and r.info.fork and (not r.info.private or r.installed)
+        ]
+
+    def team_membership(self, org: str, team_slug: str, login: str) -> bool:
+        self._down()
+        if org.lower() not in self.installed_orgs:
+            raise CannotCheck(f"osaid-review is not installed in {org}")
+        return f"{org}/{team_slug}".lower() in self._identity(login).teams
+
+    def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
+        self._down()
+        level = self._identity(login).permissions.get(full_name.lower(), "none")
+        # A repository's owner is its administrator: this is why a fork gives nothing
+        if _same(full_name.split("/", 1)[0], login) and not at_least(level, "admin"):
+            level = "admin"
+        return level

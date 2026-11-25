@@ -1,7 +1,9 @@
 """The registry in words, for the Test strategies page. Plain data out, no HTML: the template
 escapes everything."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from django.conf import settings
 
@@ -67,6 +69,9 @@ class ProjectCard:
     key: str
     name: str
     can_start: bool
+    # Why, in a sentence; cannot_check when a rule could not be evaluated
+    reason: str
+    cannot_check: bool
     root: str
     finds_submodules: bool
     extra_repos: tuple[Item, ...]
@@ -151,12 +156,23 @@ def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
     )
 
 
-def project_cards(registry: Registry, can_start: frozenset[str]) -> list[ProjectCard]:
+def access_words(decision: Any) -> str:
+    """A decision (see accounts.access) as a sentence."""
+    if decision is None:
+        return ""
+    return _capitalised(decision.reason) + "." if decision.allowed else decision.reason
+
+
+def project_cards(registry: Registry, decisions: Mapping[str, Any]) -> list[ProjectCard]:
+    """The cards, with each project's access decision (an object with allowed, reason and
+    cannot_check) for the person looking; a project with none is View only."""
     return [
         ProjectCard(
             key=p.key,
             name=p.name,
-            can_start=p.key in can_start,
+            can_start=bool(decisions.get(p.key) and decisions[p.key].allowed),
+            reason=access_words(decisions.get(p.key)),
+            cannot_check=bool(decisions.get(p.key) and decisions[p.key].cannot_check),
             root=p.root,
             finds_submodules=p.discover == "gitmodules",
             extra_repos=listed(p.extra_repos),

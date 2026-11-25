@@ -36,7 +36,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    # settings_local swaps this for automatic sign-in
+    # settings_local puts automatic sign-in in front of this
     "accounts.middleware.GateMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -110,8 +110,14 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": env.str("LOG_LEVEL", default="INFO")},
 }
 
-# The file of invented local users, read only in local mode
+# The files of invented users and invented GitHub data, read only in local mode
 LOCAL_USERS_FILE = BASE_DIR / "config" / "local_users.toml"
+GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
+
+# Sign-in and the access check. A person's access to each project is read from GitHub at
+# sign-in and again once it is this many seconds old.
+LOGIN_URL = "/accounts/login/"
+ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
 
 # The registry of projects and strategies, and the links its page shows
 PROJECTS_CONFIG = Path(

@@ -21,6 +21,8 @@ def test_healthz_accepts_get_only(client):
     assert client.post("/healthz").status_code == 405
 
 
-def test_gate_refuses_everything_else_without_a_session(client):
+def test_gate_sends_everything_else_to_sign_in_without_a_session(client):
     for path in ("/", "/runs/", "/strategies/"):
-        assert client.get(path).status_code == 403
+        response = client.get(path)
+        assert response.status_code == 302
+        assert response["Location"].startswith("/accounts/login/?next=")

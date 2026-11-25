@@ -7,7 +7,13 @@
     <div class="row">
       <h2 class="proj-name" id="project-{{ project.key }}">{{ project.name }}</h2>
       <span class="tag">{% if project.can_start %}You can start tests{% else %}View only{% endif %}</span>
+{% if project.cannot_check %}
+      <span class="tag warn">The rule cannot be checked</span>
+{% endif %}
     </div>
+{% if project.reason %}
+    <p class="hint reason">{{ project.reason }}</p>
+{% endif %}
     <dl class="kv">
       <dt>Repositories</dt>
       <dd><span class="mono">{{ project.root }}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>

@@ -1,0 +1,383 @@
+# Invented GitHub data for local mode (no network). Repository names are the real ones from
+# config/projects.toml so discovery and fork resolution behave as they will for real; every
+# person, title and pull request body is made up. Bodies describe interface behaviour only.
+#
+# Repositories: `installed` says whether osaid-review is installed on it. It defaults to true
+# for any repository under an organisation listed in `installed_orgs`, false otherwise.
+# `parent` makes a repository a fork. A private repository the app is not installed on answers
+# 404, like GitHub does. Who a person is (teams, permissions) is in config/local_users.toml.
+# `updated_hours_ago` keeps the pull requests looking recent.
+
+# The organisations osaid-review is installed in. A team rule in any other organisation
+# cannot be checked.
+installed_orgs = ["nightscout"]
+
+# Public repositories with nothing special about them (default branch main)
+public_repos = [
+  "loopandlearn/CGMBLEKit",
+  "loopandlearn/dexcom-share-client-swift",
+  "loopandlearn/RileyLinkKit",
+  "loopandlearn/G7SensorKit",
+  "loopandlearn/MinimedKit",
+  "loopandlearn/LibreTransmitter",
+  "loopandlearn/TidepoolService",
+  "loopandlearn/DanaKit",
+  "loopandlearn/MedtrumKit",
+  "loopandlearn/OmnipodKit",
+  "loopandlearn/AccuChekKit",
+  "loopandlearn/EversenseKit",
+  "loopandlearn/RoundWhiteDiscKit",
+  "loopandlearn/LibreLoop",
+  "nightscout/SyaiKit",
+  "LoopKit/Loop",
+  "LoopKit/LoopKit",
+  "LoopKit/CGMBLEKit",
+  "LoopKit/dexcom-share-client-swift",
+  "LoopKit/RileyLinkKit",
+  "LoopKit/NightscoutService",
+  "LoopKit/G7SensorKit",
+  "LoopKit/TidepoolService",
+  "LoopKit/MinimedKit",
+  "LoopKit/LibreTransmitter",
+  "jbr7rr/MedtrumKit",
+  # Upstreams of forks that belong to no project
+  "example-org/sample-chart-lib",
+  "example-org/sample-cli-tool",
+  "example-org/sample-docs-site",
+  "example-org/sample-theme-pack",
+]
+
+# ---------------------------------------------------------------- the projects' repositories
+
+[[repos]]
+full_name = "nightscout/Trio"
+default_branch = "main"
+
+# At the project's base branch (dev), not the default one
+[repos.gitmodules]
+dev = """
+[submodule "LoopKit"]
+	path = LoopKit
+	url = https://github.com/loopandlearn/LoopKit
+[submodule "CGMBLEKit"]
+	path = CGMBLEKit
+	url = https://github.com/loopandlearn/CGMBLEKit.git
+[submodule "dexcom-share-client-swift"]
+	path = dexcom-share-client-swift
+	url = https://github.com/loopandlearn/dexcom-share-client-swift
+[submodule "RileyLinkKit"]
+	path = RileyLinkKit
+	url = https://github.com/loopandlearn/RileyLinkKit.git
+[submodule "G7SensorKit"]
+	path = G7SensorKit
+	url = https://github.com/loopandlearn/G7SensorKit
+[submodule "MinimedKit"]
+	path = MinimedKit
+	url = https://github.com/loopandlearn/MinimedKit.git
+[submodule "LibreTransmitter"]
+	path = LibreTransmitter
+	url = https://github.com/loopandlearn/LibreTransmitter
+[submodule "TidepoolService"]
+	path = TidepoolService
+	url = https://github.com/loopandlearn/TidepoolService.git
+[submodule "DanaKit"]
+	path = DanaKit
+	url = https://github.com/loopandlearn/DanaKit
+[submodule "MedtrumKit"]
+	path = MedtrumKit
+	url = https://github.com/loopandlearn/MedtrumKit.git
+[submodule "OmnipodKit"]
+	path = OmnipodKit
+	url = https://github.com/loopandlearn/OmnipodKit
+[submodule "AccuChekKit"]
+	path = AccuChekKit
+	url = https://github.com/loopandlearn/AccuChekKit.git
+[submodule "EversenseKit"]
+	path = EversenseKit
+	url = https://github.com/loopandlearn/EversenseKit
+[submodule "RoundWhiteDiscKit"]
+	path = RoundWhiteDiscKit
+	url = https://github.com/loopandlearn/RoundWhiteDiscKit.git
+[submodule "LibreLoop"]
+	path = LibreLoop
+	url = https://github.com/loopandlearn/LibreLoop
+[submodule "SyaiKit"]
+	path = SyaiKit
+	url = https://github.com/nightscout/SyaiKit.git
+"""
+
+[[repos]]
+full_name = "LoopKit/LoopWorkspace"
+default_branch = "main"
+
+[repos.gitmodules]
+dev = """
+[submodule "Loop"]
+	path = Loop
+	url = https://github.com/LoopKit/Loop.git
+[submodule "LoopKit"]
+	path = LoopKit
+	url = https://github.com/LoopKit/LoopKit.git
+[submodule "CGMBLEKit"]
+	path = CGMBLEKit
+	url = https://github.com/LoopKit/CGMBLEKit
+[submodule "dexcom-share-client-swift"]
+	path = dexcom-share-client-swift
+	url = https://github.com/LoopKit/dexcom-share-client-swift.git
+[submodule "RileyLinkKit"]
+	path = RileyLinkKit
+	url = https://github.com/LoopKit/RileyLinkKit
+[submodule "NightscoutService"]
+	path = NightscoutService
+	url = https://github.com/LoopKit/NightscoutService.git
+[submodule "G7SensorKit"]
+	path = G7SensorKit
+	url = https://github.com/LoopKit/G7SensorKit
+[submodule "TidepoolService"]
+	path = TidepoolService
+	url = https://github.com/LoopKit/TidepoolService.git
+[submodule "MinimedKit"]
+	path = MinimedKit
+	url = https://github.com/LoopKit/MinimedKit
+[submodule "LibreTransmitter"]
+	path = LibreTransmitter
+	url = https://github.com/LoopKit/LibreTransmitter.git
+[submodule "OmnipodKit"]
+	path = OmnipodKit
+	url = https://github.com/loopandlearn/OmnipodKit
+[submodule "MedtrumKit"]
+	path = MedtrumKit
+	url = https://github.com/jbr7rr/MedtrumKit.git
+"""
+
+[[repos]]
+full_name = "nightscout/nocturne"
+default_branch = "main"
+
+# Trio's copy of a library that Loop's copy was forked from: the nearest listed ancestor wins
+[[repos]]
+full_name = "loopandlearn/LoopKit"
+default_branch = "main"
+parent = "LoopKit/LoopKit"
+
+# Private, so it is readable only because osaid-review is installed on it
+[[repos]]
+full_name = "jwoglom/TandemKit"
+default_branch = "main"
+private = true
+installed = true
+
+# ---------------------------------------------------------------- forks of the people above
+
+[[repos]]
+full_name = "example-dev/Trio"
+default_branch = "main"
+parent = "nightscout/Trio"
+
+[[repos]]
+full_name = "example-dev/nocturne"
+default_branch = "main"
+parent = "nightscout/nocturne"
+
+# Private, osaid-review not installed: GitHub answers 404 and it is not listed
+[[repos]]
+full_name = "example-dev/TandemKit"
+default_branch = "main"
+parent = "jwoglom/TandemKit"
+private = true
+installed = false
+
+# Four more forks that are not forks of anything in a project
+[[repos]]
+full_name = "example-dev/sample-chart-lib"
+parent = "example-org/sample-chart-lib"
+
+[[repos]]
+full_name = "example-dev/sample-cli-tool"
+parent = "example-org/sample-cli-tool"
+
+[[repos]]
+full_name = "example-dev/sample-docs-site"
+parent = "example-org/sample-docs-site"
+
+[[repos]]
+full_name = "example-dev/sample-theme-pack"
+parent = "example-org/sample-theme-pack"
+
+[[repos]]
+full_name = "sample-contributor/Trio"
+parent = "nightscout/Trio"
+
+[[repos]]
+full_name = "sample-contributor/nocturne"
+parent = "nightscout/nocturne"
+
+# Private, osaid-review installed
+[[repos]]
+full_name = "sample-contributor/TandemKit"
+parent = "jwoglom/TandemKit"
+private = true
+installed = true
+
+# ---------------------------------------------------------------- open pull requests
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9001
+title = "Show override name on the Live Activity"
+body = """
+The Live Activity now shows the name of the active override under the current reading, and drops it when the override ends.
+
+Checked on the lock screen and in the Dynamic Island; the layout of the other rows is unchanged.
+"""
+author = "example-dev"
+association = "MEMBER"
+head_ref = "override-name-live-activity"
+base_ref = "dev"
+updated_hours_ago = 3
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9002
+title = "Rework the treatment history filter sheet"
+body = """
+Replaces the filter sheet with a single list of toggles and moves the Reset button to the top of the sheet.
+
+This is my first contribution here, so please say if the layout does not match the rest of the app.
+"""
+author = "sample-contributor"
+association = "FIRST_TIME_CONTRIBUTOR"
+head_repo = "sample-contributor/Trio"
+head_ref = "history-filter-sheet"
+base_ref = "dev"
+labels = ["ui"]
+updated_hours_ago = 26
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9003
+title = "Watch app: complication refresh after a reading"
+body = """
+Draft. The watch complication redraws as soon as a new reading arrives instead of at the next scheduled refresh.
+
+Still to do: the always-on display state.
+"""
+author = "another-example"
+association = "CONTRIBUTOR"
+draft = true
+head_ref = "watch-complication-refresh"
+base_ref = "dev"
+labels = ["watch"]
+updated_hours_ago = 100
+
+[[pulls]]
+repo = "jwoglom/TandemKit"
+number = 9004
+title = "Settings screen: show time of last pump contact"
+body = """
+Adds a row to the pump settings screen that shows when the app last heard from the pump, as a relative time ("5 minutes ago") that updates while the screen is open.
+"""
+author = "example-dev"
+association = "MEMBER"
+head_ref = "last-contact-row"
+base_ref = "main"
+updated_hours_ago = 5
+
+[[pulls]]
+repo = "loopandlearn/OmnipodKit"
+number = 9005
+title = "Pod status wording"
+body = """
+Rewords the pod status lines on the settings screen so each one is a short sentence, and aligns the capitalisation with the other settings screens.
+"""
+author = "example-dev"
+association = "CONTRIBUTOR"
+head_ref = "pod-status-wording"
+base_ref = "main"
+updated_hours_ago = 120
+
+[[pulls]]
+repo = "LoopKit/Loop"
+number = 9010
+title = "Tidy the carb entry sheet layout"
+body = """
+Evens out the spacing between the rows of the carb entry sheet and keeps the Save button visible when the keyboard is open.
+"""
+author = "another-example"
+association = "CONTRIBUTOR"
+head_ref = "carb-entry-layout"
+base_ref = "dev"
+updated_hours_ago = 50
+
+[[pulls]]
+repo = "nightscout/nocturne"
+number = 9020
+title = "Reports page: keep the date range when switching tabs"
+body = """
+The date range picked on the Reports page now stays selected when you move between the report tabs, instead of resetting to the default.
+"""
+author = "sample-contributor"
+association = "FIRST_TIME_CONTRIBUTOR"
+head_repo = "sample-contributor/nocturne"
+head_ref = "reports-keep-date-range"
+base_ref = "main"
+labels = ["reports"]
+updated_hours_ago = 8
+
+# In forks: reached through "Your repositories"
+[[pulls]]
+repo = "example-dev/Trio"
+number = 12
+title = "Try a compact layout for the bolus sheet"
+body = """
+An experiment: a denser layout for the bolus sheet with smaller row spacing. Not meant to be merged as it is.
+"""
+author = "example-dev"
+association = "OWNER"
+head_ref = "compact-bolus-sheet"
+base_ref = "main"
+updated_hours_ago = 2
+
+[[pulls]]
+repo = "example-dev/nocturne"
+number = 3
+title = "Draft: glucose chart colour options"
+body = """
+Draft. Lets the chart colours be picked from a short list in the display settings.
+"""
+author = "example-dev"
+association = "OWNER"
+draft = true
+head_ref = "chart-colour-options"
+base_ref = "main"
+updated_hours_ago = 72
+
+[[pulls]]
+repo = "sample-contributor/TandemKit"
+number = 7
+title = "Pump settings: tidy the row labels"
+body = """
+Shortens the labels of the rows on the pump settings screen so none of them wrap on a small phone.
+"""
+author = "sample-contributor"
+association = "OWNER"
+head_ref = "tidy-row-labels"
+base_ref = "main"
+updated_hours_ago = 30
+
+# ---------------------------------------------------------------- closed
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 8990
+title = "Fix label truncation in the settings list"
+body = """
+Long labels in the settings list now wrap onto a second line instead of being cut off.
+"""
+author = "example-dev"
+association = "MEMBER"
+state = "closed"
+merged = true
+head_ref = "settings-label-wrap"
+base_ref = "dev"
+updated_hours_ago = 200

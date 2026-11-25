@@ -1,11 +1,15 @@
 import importlib
 import sys
+from pathlib import Path
 
 import pytest
 from django.test import Client
 from django.urls import clear_url_caches
 
+from github.fixtures import FixtureGateway, Identity
 from osaid_review.localmode import OFFLINE
+
+SHIPPED_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "github.toml"
 
 
 def _reload_urls() -> None:
@@ -23,12 +27,12 @@ def local_mode(settings, db):
     """
     settings.DEBUG = True
     settings.ALLOWED_HOSTS = ["localhost"]
-    settings.MIDDLEWARE = [
-        "accounts.local.LocalAutoLoginMiddleware"
-        if m == "accounts.middleware.GateMiddleware"
-        else m
-        for m in settings.MIDDLEWARE
-    ]
+    middleware = list(settings.MIDDLEWARE)
+    middleware.insert(
+        middleware.index("accounts.middleware.GateMiddleware"),
+        "accounts.local.LocalAutoLoginMiddleware",
+    )
+    settings.MIDDLEWARE = middleware
 
     def set_mode(mode: str = OFFLINE) -> None:
         settings.LOCAL_MODE = mode
@@ -44,3 +48,15 @@ def local_mode(settings, db):
 def local_client(local_mode) -> Client:
     """A browser talking to a local-mode server (a host the local-mode guard accepts)."""
     return Client(HTTP_HOST="localhost", enforce_csrf_checks=True)
+
+
+def make_gateway(**identities: Identity) -> FixtureGateway:
+    """The shipped invented GitHub data, with the given people (`name=Identity(...)`)."""
+    return FixtureGateway.from_path(SHIPPED_FIXTURES, identities)
+
+
+@pytest.fixture
+def gateway(use_gateway) -> FixtureGateway:
+    """A gateway in which the user "someone" is in the team the first project's rule names,
+    so a test can sign in as "someone" with force_login."""
+    return use_gateway(make_gateway(someone=Identity(teams={"nightscout/trio-codeowners"})))

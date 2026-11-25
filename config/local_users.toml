@@ -2,25 +2,41 @@
 # the view-only, access-refused and can-start states can be reached without real accounts.
 # The first user is the default. Use invented names only, never real GitHub logins.
 #
-# `passes` lists the project keys (see projects.toml) whose access rule this user passes.
-# From milestone 3 the access rules read it; until then it is only displayed.
+# Each user is a set of GitHub facts, which the fixture gateway answers from (see
+# fixtures/github.toml for the repositories). The access rules in projects.toml are then
+# evaluated against them exactly as they would be against GitHub:
+#   teams        teams ("org/slug") the user belongs to
+#   permissions  the user's permission on a repository: read, triage, write, maintain, admin
+# A person is always an administrator of the repositories they own; that is not listed here.
 
 [[users]]
 login = "example-dev"
-passes = ["trio"]
-note = "Can start Trio tests"
+note = "Can start Trio tests; can only view Nocturne, though they own a fork of it"
+teams = ["nightscout/trio-codeowners"]
+
+[users.permissions]
+"nightscout/nocturne" = "read"
 
 [[users]]
 login = "another-example"
-passes = ["nocturne"]
-note = "Can view everything, can start nothing in Trio"
+note = "Passes Loop, which has no strategy: can view everything, can start nothing"
+teams = []
+
+[users.permissions]
+"LoopKit/LoopWorkspace" = "write"
 
 [[users]]
 login = "sample-contributor"
-passes = ["trio", "nocturne"]
 note = "Can start Trio and Nocturne tests"
+teams = ["nightscout/trio-codeowners"]
+
+[users.permissions]
+"nightscout/nocturne" = "write"
 
 [[users]]
 login = "no-access-example"
-passes = []
 note = "Passes no project's rule, so is refused"
+teams = []
+
+[users.permissions]
+"nightscout/nocturne" = "read"

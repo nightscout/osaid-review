@@ -1,20 +1,22 @@
 from django.core.management import call_command
 
 
-def test_logout_requires_post(client, django_user_model):
+def test_logout_requires_post(client, django_user_model, gateway):
     client.force_login(django_user_model.objects.create_user("someone"))
     assert client.get("/accounts/logout/").status_code == 405
     assert client.get("/").status_code == 200  # still signed in
 
 
-def test_logout_post_signs_out(client, django_user_model):
+def test_logout_post_signs_out(client, django_user_model, gateway):
     client.force_login(django_user_model.objects.create_user("someone"))
     response = client.post("/accounts/logout/")
     assert response.status_code == 302
-    assert client.get("/").status_code == 403
+    after = client.get("/")
+    assert after.status_code == 302
+    assert after["Location"] == "/accounts/login/?next=%2F"
 
 
-def test_logout_needs_a_csrf_token(django_user_model):
+def test_logout_needs_a_csrf_token(django_user_model, gateway):
     from django.test import Client
 
     client = Client(enforce_csrf_checks=True)
@@ -22,7 +24,7 @@ def test_logout_needs_a_csrf_token(django_user_model):
     assert client.post("/accounts/logout/").status_code == 403
 
 
-def test_the_pages_the_navigation_links_to_exist(client, django_user_model):
+def test_the_pages_the_navigation_links_to_exist(client, django_user_model, gateway):
     client.force_login(django_user_model.objects.create_user("someone"))
     for path, heading in (
         ("/", "Pull requests"),

@@ -14,8 +14,10 @@ scripts/run_local.sh      # needs uv; then open http://localhost:8000/
 
 No configuration is needed. It creates `.venv`, installs the locked requirements, migrates a
 SQLite database under `data/`, and signs you in as an invented user from
-`config/local_users.toml`. The footer switches between those users. A strip at the top of every
-page says the app is in local mode.
+`config/local_users.toml`. The footer switches between those users, each a set of invented GitHub
+facts (teams and permissions) that the access rules are evaluated against, using the invented
+repositories in `fixtures/github.toml`. A footer button simulates a GitHub outage. A strip at the
+top of every page says the app is in local mode.
 
 ## Configuration
 

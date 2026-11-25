@@ -1,5 +1,6 @@
 import re
 
+import pytest
 from django.template.loader import render_to_string
 from django.test import RequestFactory
 
@@ -82,22 +83,39 @@ def badges(html: str) -> list[str]:
 
 
 def test_the_badges_follow_the_signed_in_local_user(local_client):
-    # example-dev passes trio only
+    # example-dev: in the Trio team, only read on Nocturne's repository
     assert badges(page(local_client)) == ["You can start tests", "View only", "View only"]
-    switch(local_client, "another-example")  # nocturne only
-    assert badges(page(local_client)) == ["View only", "View only", "You can start tests"]
-    switch(local_client, "sample-contributor")  # trio and nocturne
+    switch(local_client, "another-example")  # write on the Loop repository only
+    assert badges(page(local_client)) == ["View only", "You can start tests", "View only"]
+    switch(local_client, "sample-contributor")  # the Trio team, write on Nocturne
     assert badges(page(local_client)) == ["You can start tests", "View only", "You can start tests"]
+
+
+def test_each_project_says_why(local_client):
+    html = page(local_client)
+    assert "You are in nightscout/trio-codeowners." in html
+    assert "Starting Loop tests needs write access to LoopKit/LoopWorkspace." in html
+    assert "Starting Nocturne tests needs write access to nightscout/nocturne." in html
+    switch(local_client, "sample-contributor")
+    assert "You have write access to nightscout/nocturne." in page(local_client)
+
+
+def test_a_person_who_passes_no_project_gets_no_page(local_client):
     switch(local_client, "no-access-example")
-    assert badges(page(local_client)) == ["View only", "View only", "View only"]
+    response = local_client.get("/strategies/")
+    assert response.status_code == 403
+    assert "Test strategies" not in response.content.decode().split("</header>")[1]
 
 
-def test_nobody_may_start_tests_outside_local_mode(client, django_user_model):
+def test_nobody_may_start_tests_without_a_gateway(client, django_user_model):
+    from django.core.exceptions import ImproperlyConfigured
+
     from accounts.access import start_projects
 
     request = RequestFactory().get("/strategies/")
     request.user = django_user_model.objects.create_user("someone")
-    assert start_projects(request) == frozenset()
+    with pytest.raises(ImproperlyConfigured, match="no GitHub gateway configured"):
+        start_projects(request)
 
 
 FOURTH = (
@@ -107,6 +125,14 @@ FOURTH = (
 name = "Fourth <b>"
 access = []
 root = "example-org/fourth"
+base_branch = "main"
+discover = "none"
+
+# The signed-in local user must pass some project's rule to see any page
+[projects.fifth]
+name = "Fifth"
+access = [{ team = "nightscout/trio-codeowners" }]
+root = "example-org/fifth"
 base_branch = "main"
 discover = "none"
 """

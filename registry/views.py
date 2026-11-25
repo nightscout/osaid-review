@@ -2,7 +2,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_safe
 
-from accounts.access import start_projects
+from accounts.access import project_decisions
 
 from . import describe, get_registry
 
@@ -15,7 +15,7 @@ def strategies(request: HttpRequest) -> HttpResponse:
         "registry/strategies.html",
         {
             "title": "Test strategies",
-            "projects": describe.project_cards(get_registry(), start_projects(request)),
+            "projects": describe.project_cards(get_registry(), project_decisions(request)),
             "install_url": describe.install_url(),
             "adding_url": describe.docs_url("adding-a-strategy.md"),
         },

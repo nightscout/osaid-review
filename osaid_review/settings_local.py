@@ -31,8 +31,7 @@ LOCAL_MODE = mode_from_env(GITHUB_TOKEN, LOCAL_REAL_RUNS)
 assert_local_safe(DEBUG, DATABASES, ALLOWED_HOSTS)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-# Signs every request in as the selected local user, in place of the real gate
-MIDDLEWARE = [
-    "accounts.local.LocalAutoLoginMiddleware" if m == "accounts.middleware.GateMiddleware" else m
-    for m in MIDDLEWARE
-]
+# Signs every request in as the selected local user, in front of the real gate, which then
+# runs locally as it does anywhere else
+_gate = MIDDLEWARE.index("accounts.middleware.GateMiddleware")
+MIDDLEWARE.insert(_gate, "accounts.local.LocalAutoLoginMiddleware")

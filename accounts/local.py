@@ -9,8 +9,10 @@ from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, HttpR
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from github.fixtures import simulate_outage
 from osaid_review.localmode import assert_local_safe
 
+from .access import expire
 from .local_users import find_local_user, load_local_users
 from .paths import is_always_open
 
@@ -46,6 +48,21 @@ def switch_user(request: HttpRequest) -> HttpResponse:
     if selected is None:
         return HttpResponseBadRequest("Unknown local user.", content_type="text/plain")
     request.session[SESSION_KEY] = selected.login
+    target = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(target, {request.get_host()}):
+        target = "/"
+    return HttpResponseRedirect(target)
+
+
+@require_POST
+def set_outage(request: HttpRequest) -> HttpResponse:
+    """Turn the simulated GitHub outage on or off ("state" is "on" or anything else for off).
+    Only routed in local mode.
+
+    The person's last access check is marked old, so the very next page asks GitHub again:
+    the outage is seen at once, and so is its end."""
+    simulate_outage(request.POST.get("state") == "on")
+    expire(request)
     target = request.POST.get("next", "")
     if not url_has_allowed_host_and_scheme(target, {request.get_host()}):
         target = "/"
