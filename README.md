@@ -18,8 +18,9 @@ tour of every screen and state: [docs/local-development.md](docs/local-developme
 
 ## Status
 
-Phase 1 (the whole app, locally) is built. Phase 2 (real GitHub sign-in) is in progress. What has
-met real GitHub, and what has only met mocks and fixtures:
+Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and
+tested against mocks; it has not met a real GitHub App, because none exists yet. What has met real
+GitHub, and what has only met mocks and fixtures:
 
 | Part | Checked against |
 |---|---|
@@ -31,6 +32,19 @@ met real GitHub, and what has only met mocks and fixtures:
 | Team and permission checks for the access rules | Mocks and invented fixtures only |
 | `trio_harness` result adapter | The shape of one real downloaded run, not end to end |
 | Every screen and state in the interface design | The seeded demo data (`docs/local-development.md`) |
+
+## To verify once the GitHub Apps exist
+
+Each is one branch in the code, so either answer needs a setting at most:
+
+- Whether a GitHub App user token reports a person's real `permissions` on a public repository
+  where the App is not installed (the write-access rule for Loop and Nocturne). If not, set
+  `ACCESS_PERMISSION_VIA_USER_TOKEN=false` and give those projects a team rule or install the App.
+- Whether an installation token reads public repositories outside its installation
+  (`loopandlearn/*`, `LoopKit/*`). If not, set `GITHUB_READ_TOKEN` (public read only).
+- What the forks query returns with a user token (private forks only where the App is installed).
+- Whether `/collaborators/{login}/permission` needs more than Metadata read.
+- The real OAuth round trip (`LOCAL_REAL_SIGNIN=1` on `http://localhost:8000`, not `127.0.0.1`).
 
 ## Not done yet
 
@@ -55,7 +69,11 @@ should follow.
 Settings from the environment: `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG`
 (default `osaid-review`, for the install link), `DOCS_BASE_URL` (where the docs are linked from),
 `PULLS_FRESH_SECONDS` (how old a repository's pull request list may get before it is read again,
-default 180), and, in local mode only, `GITHUB_TOKEN` and `LOCAL_REAL_RUNS=1`.
+default 180), and, in local mode only, `GITHUB_TOKEN`, `LOCAL_REAL_RUNS=1` and `LOCAL_REAL_SIGNIN=1`.
+Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` and
+`CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
+`GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing
+one stops start-up and names the variable.
 
 ## Checks
 
