@@ -1,8 +1,27 @@
 {% extends "base.html" %}
 {% load run_tags %}
-
+{% block title %}Commits: {{ pr.title }}{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
 {% include "pulls/_pr_head.html" %}
-  <p class="muted">Being built.</p>
+{% if days %}
+  <div class="stack">
+{% for day in days %}
+    <section class="stack-s" aria-labelledby="{{ day.key }}">
+      <h2 class="day-h" id="{{ day.key }}">{{ day.heading }}</h2>
+      <ol class="commit-list">
+{% for row in day.rows %}
+        <li class="commit">
+{% include "pulls/_commit_row.html" with row=row link=True %}
+        </li>
+{% endfor %}
+      </ol>
+    </section>
+{% endfor %}
+  </div>
+{% elif loaded %}
+  <p class="muted">This pull request has no commits.</p>
+{% else %}
+  <p class="muted">The commits could not be loaded.</p>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,60 @@
+{# The files tree beside the diffs. Takes `diff` (pulls.files_view.DiffView, None when it could not be read); `picker` and `selection` on the Files changed tab; `counts_note` on a commit's page. #}
+{% if diff %}
+  <div class="files-layout" data-spy>
+    <div class="files-side" data-file-filter>
+{% if picker %}
+      <details class="commit-pick">
+        <summary class="commit-pick-btn"><svg class="ico commit-pick-ico" aria-hidden="true"><use href="#i-commit"/></svg><span class="commit-pick-label">{% if picker.kind == "all" %}All commits{% elif picker.kind == "one" %}<span class="mono">{{ picker.first|slice:":7" }}</span> {{ picker.title }}{% else %}{{ picker.count }} commits <span class="mono">{{ picker.first|slice:":7" }}…{{ picker.last|slice:":7" }}</span>{% endif %}</span><svg class="ico commit-pick-chev" aria-hidden="true"><use href="#i-chev"/></svg></summary>
+        <div class="commit-menu" data-commit-pick data-current="{{ picker.current }}">
+          <a class="commit-opt commit-all{% if picker.kind == "all" %} here{% endif %}" href="{{ picker.all_url }}"{% if picker.kind == "all" %} aria-current="true"{% endif %}><span class="commit-opt-body"><span class="commit-opt-title">All commits</span><span class="commit-opt-meta">{{ picker.options|length }} commit{{ picker.options|length|pluralize }}</span></span></a>
+          <p class="commit-hint">Shift-click to select a range</p>
+{% for option in picker.options %}
+          <a class="commit-opt{% if option.here %} here{% endif %}" href="{{ option.url }}" data-sha="{{ option.short }}"><span class="commit-box" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></span><span class="commit-opt-body"><span class="commit-opt-title">{{ option.title }}</span><span class="commit-opt-meta"><span class="mono">{{ option.short|slice:":7" }}</span> {{ option.meta }}</span></span></a>
+{% endfor %}
+        </div>
+      </details>
+{% endif %}
+      <div class="files-tools">
+        <label class="sr-only" for="file-filter">Filter files</label>
+        <input type="search" id="file-filter" class="files-filter" placeholder="Filter files…" autocomplete="off">
+        <details class="files-opts">
+          <summary class="files-opts-btn" title="Filter options"><svg class="ico"><title>Filter options</title><use href="#i-sliders"/></svg></summary>
+          <div class="files-menu">
+            <label class="check"><input type="checkbox" data-only="errors"> Only files with CI errors</label>
+            <label class="check"><input type="checkbox" data-only="comments"> Only files with comments</label>
+            <label class="check"><input type="checkbox" data-only="nontest"> Only non-test files</label>
+          </div>
+        </details>
+      </div>
+      <nav class="ftree" aria-label="Changed files">
+        {{ diff.tree }}
+        <p class="ft-none muted" hidden>No files match.</p>
+      </nav>
+    </div>
+    <div class="files-main stack">
+{% if selection and selection.kind != "all" %}
+      <p class="files-note">Changes in {% if selection.kind == "one" %}<span class="mono">{{ picker.first|slice:":7" }}</span> only{% else %}{{ picker.count }} commits, <span class="mono">{{ picker.first|slice:":7" }}</span> to <span class="mono">{{ picker.last|slice:":7" }}</span>{% endif %}: {{ diff.file_count }} file{{ diff.file_count|pluralize }}, <span class="file-counts"><span class="add">+{{ diff.additions }}</span> <span class="del">−{{ diff.deletions }}</span></span>. <a href="{{ picker.all_url }}">Show all commits</a></p>
+{% elif counts_note %}
+      <p class="files-note">{{ diff.file_count }} file{{ diff.file_count|pluralize }} changed, <span class="file-counts"><span class="add">+{{ diff.additions }}</span> <span class="del">−{{ diff.deletions }}</span></span></p>
+{% endif %}
+{% if diff.incomplete %}
+      <p class="banner warn" role="note">The list of files is cut short. The rest is on GitHub.</p>
+{% endif %}
+{% if not diff.sections %}
+      <p class="muted">No files changed.</p>
+{% endif %}
+{% for file in diff.sections %}
+      <details class="file" id="{{ file.anchor }}" open>
+        <summary class="file-head">{{ file.icon }}<span class="mono file-path">{{ file.label }}</span><span class="file-counts"><span class="add">+{{ file.additions }}</span>{% if file.deletions %} <span class="del">−{{ file.deletions }}</span>{% endif %}</span>{% if file.view_url %}<a class="file-link" href="{{ file.view_url }}" target="_blank" rel="noopener noreferrer">View file ↗</a>{% endif %}</summary>
+{% if file.loose %}        <div class="offdiff">{{ file.loose }}</div>
+{% endif %}{% if file.table %}        <div class="diff-wrap"><table class="diff">
+{{ file.table }}
+        </table></div>
+{% else %}        <p class="file-none muted">This diff is not shown. <a href="{{ file.github_diff_url }}" target="_blank" rel="noopener noreferrer">See it on GitHub ↗</a></p>
+{% endif %}      </details>
+{% endfor %}
+    </div>
+  </div>
+{% else %}
+  <p class="muted">The changed files could not be loaded.</p>
+{% endif %}

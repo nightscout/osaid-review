@@ -9,21 +9,23 @@ runs views draw it again (with the person's choices) through `render_pull`.
 """
 
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlencode
 
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.views.decorators.http import require_safe
 
 from accounts.access import project_decisions
 from github import GitHubUnavailable, get_gateway
+from github.gateway import FileList
 from registry import get_registry
 from runs import rerun
 from runs import sync as run_sync
 from runs.models import TestRun
 from runs.pageforms import Bound, OptionForm, option_forms
 
-from . import lookup, picker, rail, timeline
+from . import checks_view, commits_view, files_view, lookup, picker, rail, timeline
 from .checks import summarise
 from .membership import Resolution
 from .models import PullRequest
@@ -144,8 +146,19 @@ def commits(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
     except GitHubUnavailable:
         return _unavailable(request)
     context = base_context(request, pr, resolution, data, "commits")
-    context["commits"] = data.commits()
+    found = data.commits()
+    rows = commits_view.commit_rows(pr, data, found or [], context["context_project"])
+    context["days"] = commits_view.by_day(rows)
+    context["loaded"] = found is not None
     return render(request, "pulls/pr_commits.html", context)
+
+
+def _diff_for(
+    pr: PullRequest, resolution: Resolution, data: PullData, files: FileList | None, **where: Any
+) -> files_view.DiffView | None:
+    if files is None:
+        return None
+    return files_view.build_diff(pr, data, resolution.project_keys, files, **where)
 
 
 @require_safe
@@ -155,8 +168,26 @@ def commit(request: HttpRequest, owner: str, repo: str, number: str, sha: str) -
         resolution, pr, data = _find(owner, repo, number)
     except GitHubUnavailable:
         return _unavailable(request)
+    found = data.find_commit(sha)
+    if found is None and not data.unavailable:
+        raise Http404("That commit is not part of this pull request.")
     context = base_context(request, pr, resolution, data, "commits")
-    context["commit"] = data.find_commit(sha)
+    project = context["context_project"]
+    if found is not None:
+        rows = commits_view.commit_rows(pr, data, data.commits() or [], project)
+        row = next(r for r in rows if r.commit.sha == found.sha)
+        context.update({"row": row, "body": commits_view.body_of(found)})
+        diff = data.commit_diff(found.sha)
+        context["diff"] = _diff_for(
+            pr,
+            resolution,
+            data,
+            diff.files if diff else None,
+            notes_at=found.sha,
+            threads_on=frozenset({found.sha}),
+            view_at=found.sha,
+            github_diff_url=row.github_url,
+        )
     return render(request, "pulls/pr_commit.html", context)
 
 
@@ -171,6 +202,16 @@ def checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResp
     except GitHubUnavailable:
         return _unavailable(request)
     context = base_context(request, pr, resolution, data, "checks")
+    page = checks_view.build_checks(
+        pr,
+        data,
+        context["context_project"],
+        request.GET.get("sha", "").strip().lower(),
+        request.GET.get("check", ""),
+    )
+    if page is None:
+        raise Http404("That commit is not part of this pull request.")
+    context["page"] = page
     return render(request, "pulls/pr_checks.html", context)
 
 
@@ -179,12 +220,53 @@ def checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResp
 
 @require_safe
 def files(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """The files the pull request changes: all commits, one (?commit=) or a range (?commits=)."""
+    """The files the pull request changes: all commits, one (?commits=<sha>) or a range
+    (?commits=<a>..<b>)."""
     try:
         resolution, pr, data = _find(owner, repo, number)
     except GitHubUnavailable:
         return _unavailable(request)
+    commit_list = data.commits()
+    selection = files_view.ALL
+    if request.GET.get("commits", "").strip():
+        if commit_list is not None:
+            parsed = files_view.parse_selection(request.GET["commits"], commit_list, data)
+            if parsed is None:
+                raise Http404("That commit is not part of this pull request.")
+            selection = parsed
+        elif not data.unavailable:
+            raise Http404("That commit is not part of this pull request.")
     context = base_context(request, pr, resolution, data, "files")
+    project = context["context_project"]
+    github = f"https://github.com/{pr.repo}"
+    first, last = selection.first, selection.last
+    listed: FileList | None
+    if first is None or last is None:
+        listed, notes_at, view_at = data.files(), pr.head_sha, pr.head_sha
+        threads_on, diff_url = None, f"{pr.github_url}/files"
+    else:
+        notes_at = view_at = last.sha
+        threads_on, diff_url = selection.shas, f"{github}/commit/{last.sha}"
+        if selection.kind == "one":
+            one = data.commit_diff(first.sha)
+            listed = one.files if one else None
+        else:
+            listed = data.compare(first.parents[0], last.sha) if first.parents else None
+    diff = _diff_for(
+        pr,
+        resolution,
+        data,
+        listed,
+        notes_at=notes_at,
+        threads_on=threads_on,
+        view_at=view_at,
+        github_diff_url=diff_url,
+    )
+    context["diff"] = diff
+    context["selection"] = selection
+    if commit_list:
+        shorts = commits_view.short_shas(commit_list)
+        context["picker"] = files_view.build_picker(pr, commit_list, selection, shorts, project)
     return render(request, "pulls/pr_files.html", context)
 
 

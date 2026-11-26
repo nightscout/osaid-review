@@ -1,8 +1,23 @@
 {% extends "base.html" %}
 {% load run_tags %}
+{% block title %}{% if row %}{{ row.title }}{% else %}Commit{% endif %}: {{ pr.title }}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
 {% include "pulls/_pr_head.html" %}
-  <p class="muted">Being built.</p>
+{% if row %}
+{% include "pulls/_sprite.html" %}
+  <div class="commit-list commit-card">
+    <div class="commit">
+{% include "pulls/_commit_row.html" with row=row pager=True %}
+    </div>
+  </div>
+  <section class="commit-message" aria-label="Commit message">
+    <h2 class="m-h2">{{ row.title }}</h2>
+{% if body %}    <p>{{ body }}</p>
+{% endif %}  </section>
+{% include "pulls/_diff_layout.html" with counts_note=True %}
+{% else %}
+  <p class="muted">This commit could not be loaded.</p>
+{% endif %}
 {% endblock %}

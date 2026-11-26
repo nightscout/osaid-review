@@ -1,0 +1,11 @@
+{# One commit's row: the commits list, and the card on a commit's own page. Takes `row` (pulls.commits_view.CommitRow), `link` (the title links to the commit's page) and `pager` (the older and newer buttons). #}
+        <div class="commit-main">
+          <p class="commit-msg">{% if link %}<a class="commit-link" href="{{ row.url }}">{{ row.title }}</a>{% else %}<span class="commit-msg-text">{{ row.title }}</span>{% endif %}{% if row.is_head %} <span class="tag">head</span>{% endif %}</p>
+          <p class="commit-meta"><strong>{{ row.who }}</strong> committed {{ row.ago }}</p>
+        </div>
+        <div class="commit-side">
+{% if row.ci %}          <a class="commit-ci" href="{{ row.ci_url }}">{% for bit in row.ci %}<span class="ci ci-{{ bit.glyph }}">{{ bit.count }}<span class="sr-only">{% if bit.count %} {% endif %}{{ bit.word }}</span></span>{% endfor %}</a>
+{% endif %}{% if row.run %}          <a href="{{ row.run.path }}">{% include "partials/run_result.html" with run=row.run %}</a>
+{% endif %}          <a class="commit-sha mono" href="{{ row.github_url }}" target="_blank" rel="noopener noreferrer">{{ row.commit.sha|slice:":7" }} ↗</a>
+{% if pager %}          <span class="pager-pair">{% if row.older_url %}<a class="pager-btn" href="{{ row.older_url }}" title="Previous commit"><span aria-hidden="true">‹</span><span class="sr-only">Previous commit</span></a>{% else %}<span class="pager-btn" aria-disabled="true"><span aria-hidden="true">‹</span><span class="sr-only">No previous commit</span></span>{% endif %}{% if row.newer_url %}<a class="pager-btn" href="{{ row.newer_url }}" title="Next commit"><span aria-hidden="true">›</span><span class="sr-only">Next commit</span></a>{% else %}<span class="pager-btn" aria-disabled="true"><span aria-hidden="true">›</span><span class="sr-only">No next commit</span></span>{% endif %}</span>
+{% endif %}        </div>

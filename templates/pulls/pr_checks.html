@@ -1,8 +1,70 @@
 {% extends "base.html" %}
 {% load run_tags %}
+{% block title %}Checks: {{ pr.title }}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
 {% include "pulls/_pr_head.html" %}
-  <p class="muted">Being built.</p>
+  <div class="section-head">
+    <form method="get" class="row" data-autosubmit>
+{% if context_project %}      <input type="hidden" name="project" value="{{ context_project }}">
+{% endif %}      <label for="sha">Commit</label>
+      <select id="sha" name="sha">
+{% for option in page.options %}        <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+{% endfor %}      </select>
+    </form>
+{% if page.summary.items %}    <p class="row">{% if page.summary.failed %}<span class="ci ci-failure">{{ page.summary.failed }} failed</span> {% endif %}{% if page.summary.running %}<span class="ci ci-running">{{ page.summary.running }} running</span> {% endif %}{% if page.summary.passed %}<span class="ci ci-success">{{ page.summary.passed }} passed</span>{% endif %}</p>
+{% endif %}  </div>
+{% if page.summary.awaiting_approval %}
+  <p class="banner warn caution" role="note"><strong>{{ page.summary.awaiting_approval }} workflow{{ page.summary.awaiting_approval|pluralize }} awaiting approval.</strong>{% if page.approval_url %} <a href="{{ page.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
+{% endif %}
+{% if page.detail %}
+  <div class="checks-layout">
+    <nav class="checks-nav" aria-label="Checks">
+{% for group in page.groups %}
+      <p class="checks-group">{{ group.title }}</p>
+{% for entry in group.items %}
+      <a href="{{ entry.url }}"{% if entry.here %} class="here" aria-current="true"{% endif %}><span class="ci ci-{{ entry.item.glyph }}"><span class="sr-only">{{ entry.item.word }}</span></span>{{ entry.item.name }}</a>
+{% endfor %}
+{% endfor %}
+    </nav>
+
+    <section class="check-detail stack" aria-labelledby="check-title">
+{% with detail=page.detail %}
+      <div class="check-detail-head">
+        <h2 class="m-h2" id="check-title">{{ detail.item.full_name }}</h2>
+        <span class="ci ci-{{ detail.item.glyph }}">{{ detail.item.word }}</span>
+{% if detail.meta %}        <span class="muted">{{ detail.meta }}</span>
+{% endif %}{% if detail.link_url %}        <a class="pr-github" href="{{ detail.link_url }}" target="_blank" rel="noopener noreferrer">{{ detail.link_label }}</a>
+{% endif %}      </div>
+{% if detail.item.status %}
+{% if detail.item.status.description %}      <p>{{ detail.item.status.description }}</p>
+{% endif %}{% endif %}
+{% if detail.steps %}
+      <ol class="steps">
+{% for step in detail.steps %}        <li class="step {{ step.css }}"><span class="step-mark">{{ step.mark }}</span><span class="step-name">{{ step.name }}</span><span class="muted">{{ step.note }}</span></li>
+{% endfor %}      </ol>
+{% endif %}
+{% if detail.annotations %}
+      <div class="stack-s">
+        <h3 class="m-h2">{{ detail.annotations_heading }}</h3>
+        <ul class="annot-list">
+{% for note in detail.annotations %}          <li><a class="mono" href="{{ note.url }}">{{ note.label }}</a><span>{{ note.message }}</span></li>
+{% endfor %}        </ul>
+      </div>
+{% endif %}
+{% if detail.log %}
+      <div class="stack-s">
+        <h3 class="m-h2">{{ detail.log_title }}</h3>
+        <pre class="log">{{ detail.log }}</pre>
+      </div>
+{% endif %}
+{% endwith %}
+    </section>
+  </div>
+{% elif page.summary %}
+  <p class="muted">No checks have run on this commit.</p>
+{% else %}
+  <p class="muted">The checks could not be loaded.</p>
+{% endif %}
 {% endblock %}

@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% load run_tags %}
+{% block title %}Files changed: {{ pr.title }}{% endblock %}
 {% block page_class %} page-wide{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
 {% include "pulls/_pr_head.html" %}
-  <p class="muted">Being built.</p>
+{% include "pulls/_sprite.html" %}
+{% include "pulls/_diff_layout.html" %}
 {% endblock %}
