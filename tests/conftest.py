@@ -7,6 +7,7 @@ from django.test import Client
 from django.urls import clear_url_caches
 
 from github.fixtures import FixtureGateway, Identity
+from github.gateway import RowFactsPage
 from osaid_review.localmode import OFFLINE
 
 SHIPPED_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "github.toml"
@@ -18,6 +19,16 @@ def _reload_urls() -> None:
     for name in ("accounts.urls", "osaid_review.urls"):
         if name in sys.modules:
             importlib.reload(sys.modules[name])
+
+
+@pytest.fixture(autouse=True)
+def _fixture_gateway_has_row_facts(monkeypatch):
+    """Until the fixture gateway reads facts itself, it answers "none" for every repository, so
+    every page that refreshes pull requests can run on it."""
+    if not hasattr(FixtureGateway, "row_facts"):
+        monkeypatch.setattr(
+            FixtureGateway, "row_facts", lambda self, full_name: RowFactsPage({}), raising=False
+        )
 
 
 @pytest.fixture

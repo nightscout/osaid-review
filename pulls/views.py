@@ -1,7 +1,9 @@
+import contextlib
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 
 from django.conf import settings
+from django.db.models import Case, Q, When
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_safe
@@ -13,7 +15,7 @@ from runs import rerun
 from runs.pageforms import Bound, OptionForm, option_forms
 
 from . import clock, listing, lookup, picker, sync, text
-from .listing import Block, Filters, make_row
+from .listing import Filters, make_row
 from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 
@@ -52,7 +54,8 @@ def _updated(repos: list[str]) -> str:
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
-    """Every project's open pull requests (`/`), or one project's (`/p/<key>/`)."""
+    """Every project's open pull requests (`/`), or one project's (`/p/<key>/`): one row per
+    pull request, however many projects list its repository."""
     registry = get_registry()
     if key is None:
         projects = list(registry.projects)
@@ -69,127 +72,35 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     if request.method == "POST":
         return HttpResponseRedirect(request.get_full_path())
 
-    decisions = project_decisions(request)
-    login = _login(request)
     everything = listing.shown_repos(projects, listings, Filters())
-    pulls = listing.open_pulls(repos)
-    groups = listing.build_groups(projects, listings, filters, decisions, login, pulls)
-    if settings.LOCAL_MODE and request.GET.get("v") == "2":
-        return _mock_v2_list(request, groups, login, key, sorted(everything, key=str.lower))
+    rows = listing.build_rows(
+        projects,
+        listings,
+        filters,
+        project_decisions(request),
+        _login(request),
+        listing.open_pulls(repos),
+    )
+    shown, unset = rows, []
+    if key is None:
+        # Projects with no test set up yet add nothing to a worklist: they are folded away
+        shown = [r for r in rows if r.has_strategy]
+        unset = [r for r in rows if not r.has_strategy]
     return render(
         request,
         "pulls/list.html",
         {
             "title": "Pull requests",
             "project_bar_current": key or "all",
-            "groups": groups,
+            "rows": shown,
+            "unset": unset,
+            "unset_names": ", ".join(sorted({c.project.name for r in unset for c in r.cells})),
             "filters": filters,
+            "sorts": listing.SORTS,
             "repo_options": sorted(everything, key=str.lower),
-            "author_options": listing.authors(pulls, login),
             "notice": _notice(repos),
             "updated": _updated(repos),
-            "no_match": filters.active and not any(g.blocks for g in groups),
             "clear_url": request.path,
-        },
-    )
-
-
-# ---------------------------------------------------------------- MOCK-UP (local only, ?v=2)
-
-# Invented facts the list does not read yet: checks, review state, comments, size.
-_MOCK_FACTS = {
-    9001: ("success", "Checks passed", "approved", 4, 120, 14),
-    9002: ("running", "Checks running", "", 1, 64, 31),
-    9003: ("failure", "2 failed", "", 0, 18, 6),
-    9004: ("failure", "1 failed", "approved", 6, 52, 1),
-    9005: ("success", "Checks passed", "requested", 0, 9, 9),
-    9010: ("success", "Checks passed", "approved", 2, 40, 22),
-    9020: ("waiting", "Awaiting approval", "", 1, 12, 3),
-    12: ("success", "Checks passed", "", 0, 33, 12),
-    3: ("failure", "1 failed", "", 2, 21, 4),
-    7: ("running", "Checks running", "requested", 0, 15, 2),
-}
-
-
-# Pretend these got a push after their last test, so "Needs a test" has something to show.
-_MOCK_PUSHED_SINCE = {9002}
-
-
-@dataclass
-class _MockRow:
-    row: object
-    cells: list
-    needs: bool
-    facts: tuple
-
-
-def _mock_v2_list(request, groups, login, key, repo_options):
-    """One row per pull request, worklist filters and sort, and the nav bar's search."""
-    from runs.models import START_FAILED, TestRun
-
-    query = request.GET.get("q", "").strip()
-    link = PULL_LINK.fullmatch(query)
-    if link:
-        return HttpResponseRedirect(f"/pr/{link[1]}/{link[2]}/{link[3]}/?v=2")
-    merged: dict[int, _MockRow] = {}
-    for group in groups:
-        for block in group.blocks:
-            for row in block.rows:
-                item = merged.get(row.pr.pk)
-                if item is None:
-                    facts = _MOCK_FACTS.get(row.pr.number)
-                    merged[row.pr.pk] = _MockRow(row, list(row.cells), False, facts)
-                else:
-                    seen = {c.project.key for c in item.cells}
-                    item.cells += [c for c in row.cells if c.project.key not in seen]
-    items = list(merged.values())
-    for item in items:
-        pr = item.row.pr
-        tested = (
-            TestRun.objects.filter(pull_id=pr.pk, head_sha_at_request=pr.head_sha)
-            .exclude(state=START_FAILED)
-            .exclude(conclusion="cancelled")
-            .exists()
-        )
-        tested = tested and pr.number not in _MOCK_PUSHED_SINCE
-        item.needs = any(c.project.strategies for c in item.cells) and not pr.draft and not tested
-    number = re.fullmatch(r"#?(\d+)", query)
-    if number:
-        items = [i for i in items if i.row.pr.number == int(number[1])]
-        if len(items) == 1:
-            return HttpResponseRedirect(f"{items[0].row.pr.path}?v=2")
-    elif query:
-        needle = query.lower()
-        items = [
-            i
-            for i in items
-            if needle in i.row.pr.title.lower() or needle in i.row.pr.author_login.lower()
-        ]
-    if request.GET.get("needs") == "1":
-        items = [i for i in items if i.needs]
-    if request.GET.get("mine") == "1":
-        items = [i for i in items if i.row.pr.author_login.lower() == login.lower()]
-    order = request.GET.get("sort", "updated")
-    items.sort(key=lambda i: i.row.pr.updated_at, reverse=order != "oldest")
-    if order == "needs":
-        items.sort(key=lambda i: not i.needs)
-    shown = [i for i in items if any(c.project.strategies for c in i.cells)]
-    unset = [i for i in items if not any(c.project.strategies for c in i.cells)]
-    unset_projects = sorted({c.project.name for i in unset for c in i.cells})
-    return render(
-        request,
-        "pulls/list_v2_mockup.html",
-        {
-            "title": "Pull requests",
-            "project_bar_current": key or "all",
-            "items": shown,
-            "unset": unset,
-            "unset_projects": ", ".join(unset_projects),
-            "match_count": len(shown) + len(unset),
-            "repo_options": repo_options,
-            "query": query,
-            "f": request.GET,
-            "updated": _updated(repo_options),
         },
     )
 
@@ -335,17 +246,13 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
     return HttpResponseRedirect(pr.path)
 
 
-@dataclass
-class ForkBlock:
+@dataclass(frozen=True)
+class Fork:
+    """One of the person's forks that belongs to a project, as a chip above the list."""
+
     repo: str
     parent: str
-    project_names: list[str]
-    block: Block | None  # None: osaid-review cannot read it
-    reasons: list[str] = field(default_factory=list)
-
-    @property
-    def open_count(self) -> int:
-        return self.block.open_count if self.block else 0
+    readable: bool  # False: private, and osaid-review is not installed on it
 
 
 def _cached_forks(request: HttpRequest, force: bool) -> list[RepoInfo] | None:
@@ -380,8 +287,8 @@ def _own_forks(request: HttpRequest, gateway, force: bool) -> list[RepoInfo]:
     return forks
 
 
-def _fork_blocks(request: HttpRequest, gateway, force: bool) -> dict:
-    """The person's forks that belong to a project, with their open pull requests."""
+def _forks(request: HttpRequest, gateway, force: bool) -> dict:
+    """The person's forks that belong to a project, and their open pull requests as one list."""
     registry = get_registry()
     decisions = project_decisions(request)
     login = _login(request)
@@ -391,74 +298,112 @@ def _fork_blocks(request: HttpRequest, gateway, force: bool) -> dict:
         (info, resolve(info.full_name, known=info, listings=listings, gateway=gateway))
         for info in infos
     ]
-    inside = [(info, res) for info, res in resolved if res.members]
-    readable = [res.repo for _, res in inside if res.readable]
+    inside = [res for _, res in resolved if res.members]
+    readable = [res.repo for res in inside if res.readable]
     sync.refresh(readable, force=force, gateway=gateway)
     pulls = listing.open_pulls(readable)
-    blocks = []
-    for _, res in inside:
-        names = [registry.project(m.project).name for m in res.members]
-        if not res.readable:
-            blocks.append(ForkBlock(res.repo, res.parent, names, None))
-            continue
-        members = list(res.members)
-        rows = [
-            make_row(pr, members, registry, decisions, login)
-            for pr in pulls.get(res.repo.lower(), [])
-        ]
-        reasons = list(
-            dict.fromkeys(
-                cell.action.reason
-                for row in rows
-                for cell in row.cells
-                if cell.action.kind == "view_only"
-            )
-        )
-        blocks.append(
-            ForkBlock(res.repo, res.parent, names, Block(res.repo, rows), reasons=reasons)
-        )
+    rows = []
+    for res in inside:
+        if res.readable:
+            members = list(res.members)
+            rows += [
+                make_row(pr, members, registry, decisions, login)
+                for pr in pulls.get(res.repo.lower(), [])
+            ]
+    rows = listing.ordered(listing.with_needs(rows), listing.DEFAULT_SORT)
+    reasons = dict.fromkeys(
+        cell.action.reason for row in rows for cell in row.cells if cell.action.kind == "view_only"
+    )
     return {
-        "fork_blocks": blocks,
-        "not_in_projects": len(resolved) - len(inside),
+        "forks": [Fork(res.repo, res.parent, res.readable) for res in inside],
+        "rows": rows,
+        "reasons": list(reasons),
         "notice": _notice(readable),
     }
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def mine(request: HttpRequest) -> HttpResponse:
-    """Open any pull request by its link, and the person's own forks that belong to a project."""
-    error = None
-    link = ""
-    force = False
-    if request.method == "POST":
-        if "link" in request.POST:
-            link = request.POST["link"]
-            outcome = _open_by_link(request, link)
-            if isinstance(outcome, HttpResponseRedirect):
-                return outcome
-            error = outcome
-        else:
-            force = True
+    """The pull requests in the person's own forks that belong to a project."""
     context = {
         "title": "Your repositories",
         "project_bar_current": "mine",
-        "error": error,
-        "link": link,
         "install_url": describe.install_url(),
     }
     try:
-        context.update(_fork_blocks(request, get_gateway(), force))
+        context.update(_forks(request, get_gateway(), request.method == "POST"))
     except GitHubUnavailable:
         context["forks_unavailable"] = f"{UNREACHABLE} Your repositories are not listed."
-    if settings.LOCAL_MODE and request.GET.get("v") == "2":
-        context["items"] = [
-            _MockRow(row, list(row.cells), False, _MOCK_FACTS.get(row.pr.number))
-            for fork in context.get("fork_blocks", [])
-            if fork.block
-            for row in fork.block.rows
-        ]
-        context["reasons"] = list(
-            dict.fromkeys(r for fork in context.get("fork_blocks", []) for r in fork.reasons)
-        )
-        return render(request, "pulls/mine_v2_mockup.html", context)
     return render(request, "pulls/mine.html", context)
+
+
+# ---------------------------------------------------------------- search
+
+MAX_RESULTS = 100
+NUMBER = re.compile(r"#?(\d{1,9})", re.ASCII)
+
+
+def _search_rows(request: HttpRequest, pulls: list[PullRequest]) -> list[listing.Row]:
+    """Rows for saved pull requests of any state. A repository that no project lists is asked
+    about by its fork ancestry (answered from what is saved, mostly); one GitHub cannot be asked
+    about just now gets no cells, so its rows have no Test button."""
+    registry = get_registry()
+    gateway = get_gateway()
+    listings = Listings.load(registry, gateway)
+    decisions = project_decisions(request)
+    login = _login(request)
+    members: dict[str, list] = {}
+    rows = []
+    for pr in pulls:
+        key = pr.repo.lower()
+        if key not in members:
+            members[key] = listings.listing(pr.repo)
+            if not members[key]:
+                with contextlib.suppress(GitHubUnavailable):
+                    found = resolve(pr.repo, listings=listings, gateway=gateway)
+                    members[key] = list(found.members)
+        rows.append(make_row(pr, members[key], registry, decisions, login))
+    return listing.with_needs(rows)
+
+
+@require_safe
+def search(request: HttpRequest) -> HttpResponse:
+    """The nav band's search. A pull request link opens it (or says why it cannot), `#123` finds
+    pull requests by number (one is opened at once), and any other words are looked for in the
+    titles and authors of every pull request saved, open or closed."""
+    query = request.GET.get("q", "").strip()
+    if not query:
+        return HttpResponseRedirect("/")
+    context = {
+        "title": "Search",
+        "query": query,
+        "rows": [],
+        "error": None,
+        "searched": False,
+        "install_url": describe.install_url(),
+    }
+    if PULL_LINK.fullmatch(query) or query.lower().startswith("http"):
+        outcome = _open_by_link(request, query)
+        if isinstance(outcome, HttpResponseRedirect):
+            return outcome
+        context["error"] = outcome
+        return render(request, "pulls/search.html", context)
+
+    number = NUMBER.fullmatch(query)
+    if number:
+        matches = Q(number=int(number[1]))
+    else:
+        matches = Q(title__icontains=query) | Q(author_login__icontains=query)
+    found = list(
+        PullRequest.objects.filter(matches).order_by(
+            Case(When(state="open", then=0), default=1), "-updated_at", "-number"
+        )[: MAX_RESULTS + 1]
+    )
+    if number and len(found) == 1:
+        return HttpResponseRedirect(found[0].path)
+    context.update(
+        searched=True,
+        rows=_search_rows(request, found[:MAX_RESULTS]),
+        match_count=f"{MAX_RESULTS}+" if len(found) > MAX_RESULTS else str(len(found)),
+    )
+    return render(request, "pulls/search.html", context)

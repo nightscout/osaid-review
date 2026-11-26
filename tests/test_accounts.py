@@ -1,3 +1,6 @@
+import re
+
+
 def test_logout_requires_post(client, django_user_model, gateway):
     client.force_login(django_user_model.objects.create_user("someone"))
     assert client.get("/accounts/logout/").status_code == 405
@@ -29,7 +32,7 @@ def test_the_pages_the_navigation_links_to_exist(client, django_user_model, gate
         ("/strategies/", "Test strategies"),
     ):
         page = client.get(path).content.decode()
-        assert f"<h1>{heading}</h1>" in page
+        assert re.search(rf"<h1[^>]*>{heading}</h1>", page)
         assert 'aria-current="page"' in page
 
 

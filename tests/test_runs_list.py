@@ -249,7 +249,7 @@ def test_the_pull_request_lists_use_the_state_and_verdict_partials(client, me):
     pull = make_pull()
     make_run(me, pull, state="completed", conclusion="success", verdict="works")
     html = body(client.get("/?project=trio"))
-    assert "stamp stamp-works" in html and "chip" not in html
+    assert "stamp stamp-works" in html and not re.search(r'class="chip[ "]', html)
     make_run(me, pull, state="in_progress")
     html = body(client.get("/?project=trio"))
     assert 'data-run-state="in_progress"' in html

@@ -1,0 +1,8 @@
+{# Why a pasted pull request link could not be opened. Takes `error` (pulls.views.OpenError) and `install_url`. #}
+{% if error.kind == "unreadable" %}
+  <p class="banner warn" role="alert">osaid-review cannot read this repository. It may be private: its owner can install osaid-review on it from GitHub, then try again. <a href="{{ install_url }}" target="_blank" rel="noopener noreferrer">Install on GitHub ↗</a></p>
+{% elif error.kind == "outside" %}
+  <p class="banner warn" role="alert">This repository is not part of any project here, and is not a fork of one. See <a href="{% url 'strategies' %}">Test strategies</a> for what is covered.</p>
+{% else %}
+  <p class="banner warn" role="alert">{{ error.text }}</p>
+{% endif %}

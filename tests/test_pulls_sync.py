@@ -7,6 +7,7 @@ from django.core.management import call_command
 
 from github import PullInfo, PullPage
 from github.fixtures import simulate_outage
+from github.gateway import RowFacts
 from pulls import sync
 from pulls.models import PullRequest, RepoSync
 from tests.pulls_helpers import Spy, shipped_gateway
@@ -72,7 +73,8 @@ def test_not_modified_keeps_everything_and_bumps_the_time(spy, clock):
     spy.reset()
     clock.advance(200)
     sync.refresh([TRIO])
-    assert spy.calls == [("list_open_pulls", TRIO, etag)]  # the saved ETag went along
+    # the saved ETag went along, and the facts were read though the list had not changed
+    assert spy.calls == [("list_open_pulls", TRIO, etag), ("row_facts", TRIO)]
     assert PullRequest.objects.get(number=9001).title == "Edited locally"  # not touched
     assert RepoSync.objects.get(repo=TRIO).fetched_at > before
     assert RepoSync.objects.get(repo=TRIO).etag == etag
@@ -162,7 +164,10 @@ def test_a_first_read_that_fails_leaves_a_record_and_no_pull_requests(spy):
 
 def test_only_the_repositories_asked_for_are_read(spy):
     sync.refresh([TRIO, "nightscout/nocturne", "nightscout/trio"])  # a repeat in other case
-    assert sorted(c[1] for c in spy.calls) == [TRIO, "nightscout/nocturne"]
+    assert sorted(c[1] for c in spy.calls if c[0] == "list_open_pulls") == [
+        TRIO,
+        "nightscout/nocturne",
+    ]
     assert not RepoSync.objects.filter(repo="LoopKit/Loop").exists()
 
 
@@ -212,3 +217,85 @@ def test_times_are_aware(spy):
     sync.refresh(["nightscout/nocturne"])
     pr = PullRequest.objects.get()
     assert pr.updated_at < datetime.now(UTC) and pr.seen_at.tzinfo is not None
+
+
+# ---------------------------------------------------------------- the facts beside each row
+
+
+def test_the_facts_are_saved_with_the_pull_request(spy):
+    spy.inner.facts[(TRIO, 9002)] = RowFacts(
+        9002,
+        spy.inner.get_pull(TRIO, 9002).head_sha,
+        "failure",
+        2,
+        1,
+        5,
+        "changes_requested",
+        7,
+        120,
+        31,
+    )
+    sync.refresh([TRIO])
+    pr = PullRequest.objects.get(repo=TRIO, number=9002)
+    assert (pr.checks_state, pr.checks_failed, pr.checks_running, pr.checks_passed) == (
+        "failure",
+        2,
+        1,
+        5,
+    )
+    assert (pr.review_decision, pr.comment_count, pr.additions, pr.deletions) == (
+        "changes_requested",
+        7,
+        120,
+        31,
+    )
+    assert pr.facts_sha == pr.head_sha and pr.facts_at is not None and pr.facts_current
+    other = PullRequest.objects.get(repo=TRIO, number=9001)
+    assert (other.checks_state, other.review_decision) == ("success", "approved")
+
+
+def test_facts_are_read_even_when_the_list_is_not_modified(spy, clock):
+    sync.refresh([TRIO])
+    changed = spy.inner.get_pull(TRIO, 9001)
+    spy.inner.facts[(TRIO, 9001)] = RowFacts(
+        9001, changed.head_sha, "pending", 0, 2, 4, "", 0, 1, 1
+    )
+    spy.reset()
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert spy.count("row_facts") == 1
+    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    assert (pr.checks_state, pr.checks_running, pr.review_decision) == ("pending", 2, "")
+
+
+def test_failing_to_read_facts_keeps_the_old_ones_and_is_no_failure_of_the_repository(spy, clock):
+    sync.refresh([TRIO])
+    before = PullRequest.objects.get(repo=TRIO, number=9001)
+    spy.inner.facts_down = True
+    clock.advance(200)
+    sync.refresh([TRIO])
+    row = RepoSync.objects.get(repo=TRIO)
+    assert row.last_error_at is None
+    assert sync.status([TRIO]).failed is False
+    after = PullRequest.objects.get(repo=TRIO, number=9001)
+    assert after.facts_at == before.facts_at and after.checks_state == "success"
+    assert row.fetched_at > before.facts_at  # the list itself was read
+
+
+def test_facts_about_an_older_head_are_not_current(spy, clock):
+    sync.refresh([TRIO])
+    gateway = spy.inner
+    changed = gateway.get_pull(TRIO, 9001)
+    gateway.pulls[gateway.pulls.index(changed)] = PullInfo(
+        **{**changed.__dict__, "head_sha": "e" * 40}
+    )
+    gateway.facts_down = True  # the new head's facts cannot be read yet
+    clock.advance(200)
+    sync.refresh([TRIO])
+    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    assert pr.head_sha == "e" * 40 and pr.facts_sha == changed.head_sha
+    assert pr.checks_state == "success" and not pr.facts_current
+    gateway.facts_down = False
+    clock.advance(200)
+    sync.refresh([TRIO])
+    assert PullRequest.objects.get(repo=TRIO, number=9001).facts_current

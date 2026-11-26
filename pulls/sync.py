@@ -5,6 +5,11 @@ asked to), with the saved ETag so an unchanged list costs almost nothing. Reads 
 thread pool and touch no database; every write happens on the calling thread. A pull request
 that is no longer in a complete open list is marked closed, never deleted: runs refer to it. If
 GitHub cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
+
+The facts the lists show beside each pull request (checks, review, size, comments) are read with
+the list, every time a repository is refreshed: checks change without the list changing, so an
+unchanged list does not skip them. Failing to read facts is not a failure of the repository: the
+old facts stay, and the head commit they were read at says whether they still apply.
 """
 
 from collections.abc import Iterable
@@ -17,12 +22,22 @@ from django.db import transaction
 from django.db.models.functions import Lower
 
 from github import GitHubError, PullInfo, PullPage, get_gateway
-from github.gateway import Gateway
+from github.gateway import Gateway, RowFactsPage
 
 from . import clock
 from .models import PullRequest, RepoSync
 
 MAX_WORKERS = 8
+
+
+@dataclass(frozen=True)
+class _Read:
+    """What one repository's reads came back with. `page` and `error` are the open list's (one of
+    them is set); `facts` is None when they could not be read."""
+
+    page: PullPage | None = None
+    error: GitHubError | None = None
+    facts: RowFactsPage | None = None
 
 
 def _unique(repos: Iterable[str]) -> list[str]:
@@ -97,6 +112,26 @@ def _apply(repo: str, page: PullPage) -> None:
         sync.save()
 
 
+def _save_facts(repo: str, page: RowFactsPage) -> None:
+    """Keep what GitHub said about each open pull request it knows. A pull request it did not
+    mention keeps its old facts."""
+    now = clock.now()
+    with transaction.atomic():
+        for number, facts in page.facts.items():
+            PullRequest.objects.filter(repo__iexact=repo, number=number, state="open").update(
+                checks_state=facts.checks,
+                checks_failed=facts.failed,
+                checks_running=facts.running,
+                checks_passed=facts.passed,
+                review_decision=facts.review,
+                comment_count=facts.comments,
+                additions=facts.additions,
+                deletions=facts.deletions,
+                facts_sha=facts.head_sha,
+                facts_at=now,
+            )
+
+
 def _record_failure(repo: str) -> None:
     sync = _sync_row(repo) or RepoSync(repo=repo)
     sync.last_error_at = clock.now()
@@ -116,19 +151,25 @@ def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | Non
         return
     gateway = gateway or get_gateway()
 
-    def fetch(repo: str) -> PullPage | GitHubError:
+    def fetch(repo: str) -> _Read:
         try:
-            return gateway.list_open_pulls(repo, etags[repo])
+            page = gateway.list_open_pulls(repo, etags[repo])
         except GitHubError as error:
-            return error
+            return _Read(error=error)
+        try:
+            return _Read(page=page, facts=gateway.row_facts(repo))
+        except GitHubError:
+            return _Read(page=page)
 
     with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(etags))) as pool:
         results = list(zip(etags, pool.map(fetch, etags), strict=True))
     for repo, result in results:
-        if isinstance(result, GitHubError):
+        if result.page is None:
             _record_failure(repo)
-        else:
-            _apply(repo, result)
+            continue
+        _apply(repo, result.page)
+        if result.facts is not None:
+            _save_facts(repo, result.facts)
 
 
 @dataclass(frozen=True)

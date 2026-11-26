@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1 class="m-h1">Search</h1>
+{% if error %}
+{% include "pulls/_open_error.html" %}
+{% endif %}
+{% if searched %}
+  <p class="files-note">{{ match_count }} matching “{{ query }}”. <a href="{% url 'pulls' %}">Clear search</a></p>
+{% if rows %}
+  <div class="prlist">
+    <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Checks and review</span><span>Agentic test</span><span></span></div>
+{% for row in rows %}
+{% include "pulls/_prrow.html" %}
+{% endfor %}
+  </div>
+{% endif %}
+{% endif %}
+{% endblock %}

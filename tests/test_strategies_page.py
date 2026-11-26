@@ -163,12 +163,15 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
     assert 'href="/p/fourth/"' in bar
 
     # its pull requests, on / and on its own page, and its pull request page
-    for path in ("/", "/p/fourth/"):
-        listing = local_client.get(path).content.decode()
-        assert ">Fourth &lt;b&gt;</h2>" in listing and ">example-org/fourth</h3>" in listing
-        assert "A &lt;b&gt;bold&lt;/b&gt; idea" in listing and "<b>bold</b>" not in listing
-        assert "No test set up" in listing
-    assert "Fifth&#x27;s change" in local_client.get("/").content.decode()
+    home = local_client.get("/").content.decode()
+    # folded away on the home page, with the project's name escaped
+    assert "Fifth, Fourth &lt;b&gt;: no test set up yet (2 open)" in home
+    assert "A &lt;b&gt;bold&lt;/b&gt; idea" in home and "<b>bold</b>" not in home
+    own = local_client.get("/p/fourth/").content.decode()  # and listed normally on its own page
+    assert '<span class="mono">example-org/fourth</span>' in own
+    assert "A &lt;b&gt;bold&lt;/b&gt; idea" in own and "<b>bold</b>" not in own
+    assert "No test set up</span>" in own
+    assert "Fifth&#x27;s change" in home
     detail = local_client.get("/pr/example-org/fourth/1/").content.decode()
     assert "No test is set up for this repository yet." in detail
     assert local_client.get("/p/fourth/").status_code == 200

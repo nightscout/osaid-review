@@ -110,6 +110,8 @@ outcome = "works"
 results = "missing"
 queued_minutes = 5
 took_minutes = 41
+# tested before its latest push, so the pull request "needs a test" again
+request_sha = "5c7e1a90b3d2486f1e0a9b8c7d6e5f4a3b2c1d0e"
 options = [{ label = "Agent time limit", value_label = "30 minutes" }]
 field_values = { agent_minutes = "30" }
 

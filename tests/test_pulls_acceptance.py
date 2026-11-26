@@ -10,7 +10,6 @@ from tests.pulls_helpers import (
     Spy,
     body,
     gateway_from,
-    post,
     shipped_data,
     switch,
 )
@@ -48,16 +47,26 @@ def radios(html):
     ]
 
 
+def go(client, link):
+    """What the search box does with a pasted link."""
+    return client.get("/search/", {"q": link})
+
+
 def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_client, spy):
-    html = page(local_client, "/")
-    loop = html.split('id="group-loop"')[1].split('id="group-nocturne"')[0]
-    nocturne = html.split('id="group-nocturne"')[1]
-    assert "Tidy the carb entry sheet layout" in loop
-    assert "Reports page: keep the date range when switching tabs" in nocturne
-    for part in (loop, nocturne):
-        assert '<span class="tag">No test set up yet</span>' in part
-        assert "No test set up</span>" in part
-        assert "Test</a>" not in part
+    # on the home page they are folded away under the project's name, and still reachable
+    home = page(local_client, "/")
+    assert "Loop, Nocturne: no test set up yet (2 open)" in home
+    folded = home.split("<details")[1]
+    assert "Tidy the carb entry sheet layout" in folded
+    assert "Reports page: keep the date range when switching tabs" in folded
+    # on the project's own page they are rows like any other, with nothing to start
+    for path, title in (
+        ("/p/loop/", "Tidy the carb entry sheet layout"),
+        ("/p/nocturne/", "Reports page: keep the date range when switching tabs"),
+    ):
+        html = page(local_client, path)
+        assert title in html and "No test set up</span>" in html
+        assert "Test</a>" not in html and "View only" not in html
     # their pages render, with no picker and nothing to start
     for path in ("/pr/LoopKit/Loop/9010/?project=loop", "/pr/nightscout/nocturne/9020/"):
         html = page(local_client, path)
@@ -87,13 +96,16 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     ]
     assert "You can start this: you have write access to LoopKit/LoopWorkspace" in html
     assert "View only. Starting Trio tests needs membership of the team" in html
-    # and the lists say the same on each project's copy of the row
+    # and the list has one row for it, whose button is the project the person can start in
     lists = page(local_client, "/")
-    trio = lists.split('id="group-trio"')[1].split('id="group-loop"')[0]
-    loop = lists.split('id="group-loop"')[1].split('id="group-nocturne"')[0]
-    assert "View only" in trio.split("#9005")[1].split("</div>\n</div>")[0]
-    assert "Test</a>" in loop.split("#9005")[1].split("</div>\n</div>")[0]
-    assert trio.count("also in Loop") == 2 and loop.count("also in Trio") == 2
+    row = lists.split("#9005")[1].split('<div class="prrow">')[0]
+    assert 'class="muted cell-project">Trio</span>' in row
+    assert 'class="muted cell-project">Loop</span>' in row
+    assert 'href="/pr/loopandlearn/OmnipodKit/9005/testing/?project=loop">Test</a>' in row
+    assert "View only" not in row
+    switch(local_client, "example-dev")
+    row = page(local_client, "/").split("#9005")[1].split('<div class="prrow">')[0]
+    assert 'href="/pr/loopandlearn/OmnipodKit/9005/testing/?project=trio">Test</a>' in row
 
 
 def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest_listed_ancestor(
@@ -101,7 +113,7 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
 ):
     use_registry(WITH_SECOND_STRATEGY)
     # the fork of the library Trio lists (itself a fork of the one Loop lists)
-    opened = post(local_client, "/mine/", link="https://github.com/example-dev/LoopKit/pull/5")
+    opened = go(local_client, "https://github.com/example-dev/LoopKit/pull/5")
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/LoopKit/5/"
     html = page(local_client, opened["Location"])
     assert '<span class="tag">Trio</span>' in html
@@ -112,7 +124,7 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     saved = PullRequest.objects.get(repo="example-dev/LoopKit", number=5)
     assert saved.title == "A change to the library"
     # the second fork: counts as the repository forked, in the role it has there
-    opened = post(local_client, "/mine/", link="https://github.com/example-dev/Trio/pull/12")
+    opened = go(local_client, "https://github.com/example-dev/Trio/pull/12")
     html = page(local_client, opened["Location"])
     assert '<span class="tag">Trio</span>' in html
     assert radios(html) == [("trio/simulator", True, False)]
@@ -125,9 +137,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     link = "https://github.com/example-dev/TandemKit/pull/1"
     gateway = spy.inner
     # not installed: a pasted link is unreadable, and the list does not name it
-    assert "osaid-review cannot read this repository." in body(
-        post(local_client, "/mine/", link=link)
-    )
+    assert "osaid-review cannot read this repository." in body(go(local_client, link))
     assert "example-dev/TandemKit" not in page(local_client, "/mine/")
     # installed (the fixture's way of saying so), and the person asks again
     gateway._repos["example-dev/tandemkit"].installed = True
@@ -143,7 +153,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     clock.advance(61)  # an unreadable answer is checked again soon
     html = page(local_client, "/mine/")  # the forks, refreshed
     assert "osaid-review cannot read this repository." not in html
-    opened = post(local_client, "/mine/", link=link)
+    opened = go(local_client, link)
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/TandemKit/1/"
     html = page(local_client, opened["Location"])
     # readable now, but a strategy only tests a private repository its machines can read: the

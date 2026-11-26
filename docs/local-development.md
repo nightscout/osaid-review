@@ -56,19 +56,26 @@ Demo runs are numbered in the order of `fixtures/seed_runs.toml` in a fresh data
 - [ ] The sign-in page itself: not reachable here. Both offline modes sign you in on every address, `/accounts/login/` included. It shows in real sign-in mode.
 
 **Pull requests** (`/`, `/p/trio/`)
-- [ ] Rows with Fork and First-time contributor tags (Trio #9002), Draft (#9003), a repository in two projects (TandemKit "also in Loop"), each state and verdict as the latest test: `example-dev`, `/`.
-- [ ] "No test set up yet" and "No test set up": Loop and Nocturne sections.
-- [ ] View only instead of Test: `another-example`, `/p/trio/`.
-- [ ] "15 other Trio repositories have no open pull requests": "Show them".
-- [ ] "No open pull requests match": `/?author=nobody`.
+- [ ] One row per pull request, newest update first, with Fork and First-time contributor tags (Trio #9002), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/`.
+- [ ] Checks and review, sizes and comment counts: invented offline, real in live read. They are read with each refresh, even when the list itself has not changed. Facts about an older head commit are not shown.
+- [ ] "Needs a test": the chip, and "Needs a test first" in Sort. In the demo only Trio #9002 has it (its one started test is of an older commit, and the other was never started). Start a test on it and it drops out. Drafts never need one.
+- [ ] "Mine" (the signed-in person's pull requests) and "Hide drafts"; the Repository menu. All of it is in the address (`/?mine=1&needs=1&sort=needs`).
+- [ ] "Loop, Nocturne: no test set up yet (2 open)" folded at the bottom of `/`, and "No test set up" on `/p/loop/` and `/p/nocturne/`.
+- [ ] View only instead of Test: `another-example`, `/p/trio/`. Test opens the pull request's Agentic testing tab.
+- [ ] "No open pull requests match": `/?repo=nobody/nothing`.
 - [ ] "Showing the list as of 14:02. GitHub could not be reached": needs two browser sessions, because turning the outage on makes your own next page ask GitHub about you. In window 1 (a private window, as anyone) open `/`. In window 2 press "Simulate GitHub outage". In window 1 press Refresh, within ten minutes.
 
+**Search** (the box in the top bar; press `/` to reach it). It looks at saved pull requests, so open `/` first.
+- [ ] Words: `override` finds a title, `sample-contributor` an author, in any case. Open ones come first; closed ones are tagged.
+- [ ] `#9001` or `9001`: one saved pull request opens it; a number in two repositories lists both.
+- [ ] A link opens the pull request (`https://github.com/nightscout/Trio/pull/9001`) or says why not:
+  - `https://github.com/example-dev/TandemKit/pull/1`: cannot read it, may be private, install link.
+  - `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.
+  - `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
+  - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
+
 **Your repositories** (`/mine/`, as `example-dev`)
-- [ ] Your forks. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: that fork is "View only" with "Owning this fork does not count", and a Trio fork has Test.
-- [ ] Paste `https://github.com/example-dev/TandemKit/pull/1`: cannot read it, may be private, install link.
-- [ ] Paste `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.
-- [ ] Paste `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
-- [ ] Paste `https://github.com/nightscout/Trio/pull/9001` (opens), `not a link`, `https://github.com/nightscout/Trio/pull/424242` (not found).
+- [ ] Your forks as chips, and their pull requests as rows. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: that fork is "View only" with "Owning this fork does not count", and a Trio fork has Test.
 
 **One pull request** (`/pr/<owner>/<repo>/<number>/`)
 - [ ] Form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. Choose "Emulated Tandem pump": Pump setup and Pump history appear.
@@ -110,7 +117,7 @@ Demo runs are numbered in the order of `fixtures/seed_runs.toml` in a fresh data
 | Run | What it is |
 |---|---|
 | 1, 2, 3 | Trio #9001: works, inconclusive, no verdict |
-| 4, 6 | Trio #9002: could not start, results expired |
+| 4, 6 | Trio #9002: could not start; results expired, of an older commit |
 | 7 | Trio #9003: cancelled |
 | 11, 12, 13 | TandemKit #9004: running, not working with newer commits, report too large |
 | 14, 15 | OmnipodKit #9005: failed, retired Smoke test |

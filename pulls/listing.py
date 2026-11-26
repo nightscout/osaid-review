@@ -1,13 +1,16 @@
-"""The rows and blocks of the pull request pages, built as plain objects for the templates.
+"""The rows of the pull request pages, built as plain objects for the templates: one row per
+pull request however many projects list its repository, with a cell for each of those projects.
 Nothing here names a project or a strategy: everything comes from the registry."""
 
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
 from django.db.models.functions import Lower
 
 from accounts.access import Decision
 from registry.model import Project, Registry
+from runs.models import START_FAILED, TestRun
 
 from . import text
 from .access import Action, action_for
@@ -15,43 +18,62 @@ from .discovery import RepoEntry, project_repos
 from .membership import Listings, Member
 from .models import PullRequest
 
+SORTS = {
+    "updated": "Recently updated",
+    "needs": "Needs a test first",
+    "oldest": "Least recently updated",
+}
+DEFAULT_SORT = "updated"
+
+# What a review decision is called, and the suffix of the `rv-` class that colours it
+REVIEWS = {
+    "approved": ("Approved", "approved"),
+    "changes_requested": ("Changes requested", "changes"),
+    "review_required": ("Review required", "requested"),
+}
+
 
 @dataclass(frozen=True)
 class Filters:
+    """What the list is narrowed to and how it is ordered. All of it lives in the query string."""
+
     repo: str = ""
-    author: str = ""
+    mine: bool = False
+    needs: bool = False
     hide_drafts: bool = False
+    sort: str = DEFAULT_SORT
 
     @classmethod
     def from_query(cls, query) -> "Filters":
+        sort = query.get("sort", "")
         return cls(
             repo=query.get("repo", "").strip(),
-            author=query.get("author", "").strip(),
+            mine=query.get("mine") == "1",
+            needs=query.get("needs") == "1",
             hide_drafts=query.get("hide_drafts") == "1",
+            sort=sort if sort in SORTS else DEFAULT_SORT,
         )
 
     @property
     def active(self) -> bool:
-        return bool(self.repo or self.author or self.hide_drafts)
+        """Whether anything narrows the list (the order does not)."""
+        return bool(self.repo or self.mine or self.needs or self.hide_drafts)
 
-    def keeps(self, pr: PullRequest) -> bool:
+    def keeps(self, pr: PullRequest, login: str) -> bool:
+        """The filters that look at the pull request alone; "needs a test" is decided on the row."""
         if self.hide_drafts and pr.draft:
             return False
-        return not (self.author and pr.author_login.lower() != self.author.lower())
+        return not (self.mine and pr.author_login.lower() != login.lower())
 
 
 @dataclass(frozen=True)
 class Cell:
-    """What one project says about a pull request: its latest test (a later milestone) and what
-    the person can do."""
+    """What one project says about a pull request: what the person can do there."""
 
     project: Project
     action: Action
     url: str  # the pull request page as seen from this project
-
-    @property
-    def test_url(self) -> str:
-        return f"{self.url}#test"
+    test_url: str  # its Agentic testing tab, for this project
 
 
 @dataclass(frozen=True)
@@ -59,6 +81,7 @@ class Row:
     pr: PullRequest
     cells: tuple[Cell, ...]
     updated: str
+    needs: bool = False  # set by `with_needs`
 
     @property
     def url(self) -> str:
@@ -66,35 +89,57 @@ class Row:
 
     @property
     def name_projects(self) -> bool:
-        """Several projects share the row, so each cell says which it is about."""
-        return len(self.cells) > 1
-
-
-@dataclass
-class Block:
-    repo: str
-    rows: list[Row]
-    also_in: list[str] = field(default_factory=list)
-    tags: list[str] = field(default_factory=list)
-    reasons: list[str] = field(default_factory=list)
+        """Several projects have a test for the row, so each says which it is about."""
+        return sum(1 for c in self.cells if c.project.strategies) > 1
 
     @property
-    def open_count(self) -> int:
-        return len(self.rows)
+    def has_strategy(self) -> bool:
+        return any(c.project.strategies for c in self.cells)
 
+    @property
+    def action_cell(self) -> Cell | None:
+        """The cell the Test button belongs to: the first project the person can start a test
+        in, else the first that says why they cannot."""
+        for kind in ("test", "view_only"):
+            for cell in self.cells:
+                if cell.action.kind == kind:
+                    return cell
+        return None
 
-@dataclass
-class Group:
-    key: str
-    name: str
-    labels: list[str]
-    blocks: list[Block]
-    empty_repos: list[str]
-    empty_text: str
+    @property
+    def checks_class(self) -> str:
+        """The `ci-` class of the checks word; "" when there is nothing current to say."""
+        pr = self.pr
+        if not pr.facts_current or not pr.checks_state:
+            return ""
+        return "running" if pr.checks_state == "pending" else pr.checks_state
+
+    @property
+    def checks_text(self) -> str:
+        pr = self.pr
+        if not self.checks_class:
+            return ""
+        if pr.checks_state == "failure":
+            return f"{pr.checks_failed} failed" if pr.checks_failed else "Checks failed"
+        if pr.checks_state == "pending":
+            if pr.checks_running and (pr.checks_passed or pr.checks_failed):
+                return f"{pr.checks_running} running"
+            return "Checks running"
+        return "Checks passed"
+
+    @property
+    def review(self) -> tuple[str, str]:
+        """(words, `rv-` class suffix) of the review decision: "No review" when there is none."""
+        decision = self.pr.review_decision if self.pr.facts_current else ""
+        return REVIEWS.get(decision, ("No review", "none"))
 
 
 def page_url(pr: PullRequest, project_key: str) -> str:
     return f"{pr.path}?{urlencode({'project': project_key})}"
+
+
+def testing_url(pr: PullRequest, project_key: str) -> str:
+    return f"{pr.path}testing/?{urlencode({'project': project_key})}"
 
 
 def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
@@ -111,10 +156,6 @@ def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
     return found
 
 
-def strategy_labels(project: Project) -> list[str]:
-    return [s.label for s in project.strategies]
-
-
 def make_row(
     pr: PullRequest,
     members: list[Member],
@@ -126,15 +167,24 @@ def make_row(
     for member in members:
         project = registry.project(member.project)
         action = action_for(project, member, pr.repo, decisions, login)
-        cells.append(Cell(project, action, page_url(pr, project.key)))
+        cells.append(Cell(project, action, page_url(pr, project.key), testing_url(pr, project.key)))
     return Row(pr, tuple(cells), text.ago(pr.updated_at))
 
 
-def _empty_text(project: Project, count: int, others: bool) -> str:
-    other = "other " if others else ""
-    if count == 1:
-        return f"1 {other}{project.name} repository has no open pull requests."
-    return f"{count} {other}{project.name} repositories have no open pull requests."
+def with_needs(rows: Iterable[Row]) -> list[Row]:
+    """The rows, each marked when it needs a test: a project it belongs to has a strategy, it is
+    open and not a draft, and no test was started at its head commit. A test that could not
+    start, or was cancelled, does not count as started. One query answers for every row."""
+    rows = list(rows)
+    candidates = [r for r in rows if r.pr.is_open and not r.pr.draft and r.has_strategy]
+    started = set(
+        TestRun.objects.filter(pull_id__in={r.pr.pk for r in candidates})
+        .exclude(state=START_FAILED)
+        .exclude(conclusion="cancelled")
+        .values_list("pull_id", "head_sha_at_request")
+    )
+    needing = {r.pr.pk for r in candidates if (r.pr.pk, r.pr.head_sha) not in started}
+    return [replace(r, needs=r.pr.pk in needing) for r in rows]
 
 
 def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
@@ -153,61 +203,40 @@ def shown_repos(projects: list[Project], listings: Listings, filters: Filters) -
     return list(names.values())
 
 
-def build_groups(
+def ordered(rows: list[Row], sort: str) -> list[Row]:
+    """The rows in the order asked for: by update time, and with "needs a test" first when asked
+    (the update order then decides within each half)."""
+    rows = sorted(rows, key=lambda r: (r.pr.updated_at, r.pr.number), reverse=sort != "oldest")
+    if sort == "needs":
+        rows.sort(key=lambda r: not r.needs)
+    return rows
+
+
+def build_rows(
     projects: list[Project],
     listings: Listings,
     filters: Filters,
     decisions: dict[str, Decision],
     login: str,
     pulls: dict[str, list[PullRequest]],
-) -> list[Group]:
+) -> list[Row]:
+    """One row per open pull request of the projects' repositories, with a cell for each project
+    that lists it, narrowed and ordered as `filters` say."""
     registry = listings.registry
-    groups = []
+    found: dict[int, PullRequest] = {}
+    members_of: dict[int, list[Member]] = {}
     for project in projects:
-        blocks: list[Block] = []
-        empty: list[str] = []
         for entry in repos_of(project, listings):
             if filters.repo and entry.repo.lower() != filters.repo.lower():
                 continue
             members = [m for m in listings.listing(entry.repo) if m.project == project.key]
-            open_pulls_here = pulls.get(entry.repo.lower(), [])
-            if not open_pulls_here:
-                empty.append(entry.repo)
-                continue
-            rows = [
-                make_row(pr, members, registry, decisions, login)
-                for pr in open_pulls_here
-                if filters.keeps(pr)
-            ]
-            if rows:
-                also = [
-                    registry.project(m.project).name
-                    for m in listings.listing(entry.repo)
-                    if m.project != project.key
-                ]
-                blocks.append(Block(entry.repo, rows, also_in=also))
-        if filters.active and not blocks:
-            continue
-        if not blocks and not empty:
-            continue
-        groups.append(
-            Group(
-                key=project.key,
-                name=project.name,
-                labels=strategy_labels(project),
-                blocks=blocks,
-                empty_repos=empty,
-                empty_text=_empty_text(project, len(empty), others=bool(blocks)) if empty else "",
-            )
-        )
-    return groups
-
-
-def authors(pulls: dict[str, list[PullRequest]], login: str) -> list[str]:
-    """For the author filter: the signed-in person first, then everyone else by name."""
-    names: dict[str, str] = {login.lower(): login}
-    for group in pulls.values():
-        for pr in group:
-            names.setdefault(pr.author_login.lower(), pr.author_login)
-    rest = sorted((n for key, n in names.items() if key != login.lower()), key=str.lower)
-    return [login, *rest]
+            for pr in pulls.get(entry.repo.lower(), []):
+                if filters.keeps(pr, login):
+                    found[pr.pk] = pr
+                    members_of.setdefault(pr.pk, []).extend(members)
+    rows = with_needs(
+        make_row(pr, members_of[pk], registry, decisions, login) for pk, pr in found.items()
+    )
+    if filters.needs:
+        rows = [r for r in rows if r.needs]
+    return ordered(rows, filters.sort)

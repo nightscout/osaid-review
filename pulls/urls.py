@@ -12,6 +12,7 @@ urlpatterns = [
         name="pull",
     ),
     path("mine/", views.mine, name="mine"),
+    path("search/", views.search, name="search"),
     # Images and videos from pull request text, behind the sign-in gate like every page
     path("media/", media_proxy, name="media"),
 ]

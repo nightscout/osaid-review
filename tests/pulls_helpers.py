@@ -4,7 +4,9 @@ import tomllib
 from pathlib import Path
 
 from accounts.local_users import load_local_users
+from github import GitHubUnavailable
 from github.fixtures import FixtureGateway, Identity
+from github.gateway import RowFacts, RowFactsPage
 from registry.testing import CONNECTIONS
 from tests.conftest import SHIPPED_FIXTURES
 
@@ -56,11 +58,36 @@ def local_identities() -> dict[str, Identity]:
     }
 
 
-def gateway_from(data: dict) -> FixtureGateway:
-    return FixtureGateway.from_data(data, local_identities())
+class FactsGateway(FixtureGateway):
+    """The invented GitHub data with `row_facts` added, so the lists have checks, review states,
+    sizes and comment counts to show. Every open pull request gets passing checks, an approval,
+    two comments and +10 -4 at its own head commit, unless `facts` says otherwise (key:
+    (repository, number)). `facts_down` makes reading them fail while the lists still work."""
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.facts: dict[tuple[str, int], RowFacts] = {}
+        self.facts_down = False
+
+    def row_facts(self, full_name: str) -> RowFactsPage:
+        if self.facts_down:
+            raise GitHubUnavailable("facts are down")
+        repo = self._visible(full_name).info.full_name
+        found = {}
+        for pull in self.pulls:
+            if pull.repo == repo and pull.state == "open":
+                found[pull.number] = self.facts.get(
+                    (repo, pull.number),
+                    RowFacts(pull.number, pull.head_sha, "success", 0, 0, 3, "approved", 2, 10, 4),
+                )
+        return RowFactsPage(found)
 
 
-def shipped_gateway() -> FixtureGateway:
+def gateway_from(data: dict) -> FactsGateway:
+    return FactsGateway.from_data(data, local_identities())
+
+
+def shipped_gateway() -> FactsGateway:
     return gateway_from(shipped_data())
 
 

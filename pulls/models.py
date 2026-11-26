@@ -83,6 +83,20 @@ class PullRequest(models.Model):
     merged = models.BooleanField(default=False)
     seen_at = models.DateTimeField()
 
+    # What the lists show beyond the pull request itself (github.RowFacts), read on its own
+    # schedule. They describe the commit named in `facts_sha`; once the pull request has moved on
+    # to another head they are not current and are not shown.
+    checks_state = models.CharField(max_length=16, blank=True, default="")  # ROLLUP_STATES or ""
+    checks_failed = models.PositiveIntegerField(default=0)
+    checks_running = models.PositiveIntegerField(default=0)
+    checks_passed = models.PositiveIntegerField(default=0)
+    review_decision = models.CharField(max_length=24, blank=True, default="")
+    comment_count = models.PositiveIntegerField(default=0)
+    additions = models.PositiveIntegerField(default=0)
+    deletions = models.PositiveIntegerField(default=0)
+    facts_sha = models.CharField(max_length=64, blank=True, default="")
+    facts_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["repo", "number"], name="pullrequest_unique")
@@ -94,6 +108,11 @@ class PullRequest(models.Model):
     @property
     def is_open(self) -> bool:
         return self.state == "open"
+
+    @property
+    def facts_current(self) -> bool:
+        """Whether the saved facts are about the commit the pull request is at now."""
+        return self.facts_at is not None and self.facts_sha == self.head_sha
 
     @property
     def first_time(self) -> bool:
