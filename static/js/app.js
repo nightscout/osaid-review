@@ -241,3 +241,126 @@ function selectText(element) {
   start();
   window.setInterval(tick, 1000);
 })();
+
+// A pull request's page pins the nav band and its own heading while scrolling. The rail and
+// in-page links sit below both, so their heights are kept in --head-h and --pin-h; the heading
+// gets a shadow once it is pinned.
+const pin = document.querySelector("[data-pin]");
+if (pin) {
+  const head = document.querySelector(".app-head");
+  const root = document.documentElement;
+  let headHeight = 0;
+  const stuck = () => pin.classList.toggle("stuck", pin.getBoundingClientRect().top <= headHeight + 0.5);
+  const measure = () => {
+    headHeight = head && getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0;
+    root.style.setProperty("--head-h", `${headHeight}px`);
+    root.style.setProperty("--pin-h", `${pin.offsetHeight}px`);
+    stuck();
+  };
+  new ResizeObserver(measure).observe(pin);
+  if (head) new ResizeObserver(measure).observe(head);
+  window.addEventListener("scroll", stuck, { passive: true });
+  measure();
+}
+
+// The conversation reads oldest first or newest first; the choice is remembered in this browser.
+// Entries are moved, not restyled, so the reading order and the visual order stay the same.
+document.querySelectorAll("[data-order-for]").forEach((control) => {
+  const list = document.getElementById(control.dataset.orderFor);
+  if (!list) return;
+  const more = list.querySelector(".tl-more");
+  const entries = Array.from(list.children).filter((item) => item !== more);
+  const key = "conversation-order";
+  const apply = (order) => {
+    const newest = order === "newest";
+    const ordered = newest ? [...entries].reverse() : [...entries];
+    if (more) (newest ? ordered.push(more) : ordered.unshift(more));
+    list.replaceChildren(...ordered);
+    control.querySelectorAll("button[data-order]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.order === order));
+    });
+  };
+  control.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-order]");
+    if (!button) return;
+    apply(button.dataset.order);
+    try { localStorage.setItem(key, button.dataset.order); } catch (e) { /* not kept */ }
+  });
+  let saved = "oldest";
+  try { saved = localStorage.getItem(key) || "oldest"; } catch (e) { /* default */ }
+  apply(saved);
+  control.hidden = false;
+});
+
+// The Files changed tab marks the file being read in its file list.
+document.querySelectorAll("[data-spy]").forEach((layout) => {
+  const links = Array.from(layout.querySelectorAll("a[data-spy-link]"));
+  const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean);
+  const mark = () => {
+    const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--head-h") || 0)
+      + parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pin-h") || 0) + 24;
+    let current = sections[0];
+    sections.forEach((section) => { if (!section.hidden && section.getBoundingClientRect().top <= offset) current = section; });
+    links.forEach((a) => a.setAttribute("aria-current", String(current !== undefined && a.hash === `#${current.id}`)));
+  };
+  window.addEventListener("scroll", mark, { passive: true });
+  mark();
+});
+
+// The file tree's filter: by name, and optionally only files with CI errors or with comments.
+// The diffs of files it hides are hidden too.
+document.querySelectorAll("[data-file-filter]").forEach((side) => {
+  const input = side.querySelector("input[type=search]");
+  const only = Array.from(side.querySelectorAll("input[data-only]"));
+  const none = side.querySelector(".ft-none");
+  const apply = () => {
+    const query = input.value.trim().toLowerCase();
+    const needs = only.filter((box) => box.checked).map((box) => box.dataset.only);
+    let shown = 0;
+    side.querySelectorAll("li.ft-file").forEach((item) => {
+      const match = (!query || item.dataset.path.toLowerCase().includes(query))
+        && needs.every((need) => Number(item.dataset[need]) > 0);
+      item.hidden = !match;
+      shown += match ? 1 : 0;
+      const section = document.getElementById(item.querySelector("a").hash.slice(1));
+      if (section) section.hidden = !match;
+    });
+    Array.from(side.querySelectorAll("li.ft-dir")).reverse().forEach((dir) => {
+      dir.hidden = dir.querySelector("li.ft-file:not([hidden])") === null;
+      if (query || needs.length) dir.querySelector("details").open = true;
+    });
+    if (none) none.hidden = shown > 0;
+    window.dispatchEvent(new Event("scroll"));
+  };
+  input.addEventListener("input", apply);
+  only.forEach((box) => box.addEventListener("change", apply));
+});
+
+// The Files changed commit picker: a click shows one commit, a shift-click selects the range from
+// the current selection to that commit. A range covering every commit is "All commits".
+document.querySelectorAll("[data-commit-pick]").forEach((menu) => {
+  const shas = Array.from(menu.querySelectorAll("a[data-sha]")).map((a) => a.dataset.sha);
+  const current = menu.dataset.current || "all";
+  const anchor = current === "all" ? shas[0] : current.split("..")[0];
+  menu.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-sha]");
+    if (!link || !event.shiftKey) return;
+    event.preventDefault();
+    const [lo, hi] = [shas.indexOf(anchor), shas.indexOf(link.dataset.sha)].sort((a, b) => a - b);
+    const params = new URLSearchParams(window.location.search);
+    if (lo === 0 && hi === shas.length - 1) params.delete("commits");
+    else params.set("commits", lo === hi ? shas[lo] : `${shas[lo]}..${shas[hi]}`);
+    window.location.search = params.toString();
+  });
+});
+
+// "/" focuses the nav band's search, unless the person is already typing somewhere.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  const search = document.getElementById("app-q");
+  if (!search) return;
+  event.preventDefault();
+  search.focus();
+});

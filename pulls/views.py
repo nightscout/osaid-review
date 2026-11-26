@@ -74,6 +74,8 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     everything = listing.shown_repos(projects, listings, Filters())
     pulls = listing.open_pulls(repos)
     groups = listing.build_groups(projects, listings, filters, decisions, login, pulls)
+    if settings.LOCAL_MODE and request.GET.get("v") == "2":
+        return _mock_v2_list(request, groups, login, key, sorted(everything, key=str.lower))
     return render(
         request,
         "pulls/list.html",
@@ -88,6 +90,106 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
             "updated": _updated(repos),
             "no_match": filters.active and not any(g.blocks for g in groups),
             "clear_url": request.path,
+        },
+    )
+
+
+# ---------------------------------------------------------------- MOCK-UP (local only, ?v=2)
+
+# Invented facts the list does not read yet: checks, review state, comments, size.
+_MOCK_FACTS = {
+    9001: ("success", "Checks passed", "approved", 4, 120, 14),
+    9002: ("running", "Checks running", "", 1, 64, 31),
+    9003: ("failure", "2 failed", "", 0, 18, 6),
+    9004: ("failure", "1 failed", "approved", 6, 52, 1),
+    9005: ("success", "Checks passed", "requested", 0, 9, 9),
+    9010: ("success", "Checks passed", "approved", 2, 40, 22),
+    9020: ("waiting", "Awaiting approval", "", 1, 12, 3),
+    12: ("success", "Checks passed", "", 0, 33, 12),
+    3: ("failure", "1 failed", "", 2, 21, 4),
+    7: ("running", "Checks running", "requested", 0, 15, 2),
+}
+
+
+# Pretend these got a push after their last test, so "Needs a test" has something to show.
+_MOCK_PUSHED_SINCE = {9002}
+
+
+@dataclass
+class _MockRow:
+    row: object
+    cells: list
+    needs: bool
+    facts: tuple
+
+
+def _mock_v2_list(request, groups, login, key, repo_options):
+    """One row per pull request, worklist filters and sort, and the nav bar's search."""
+    from runs.models import START_FAILED, TestRun
+
+    query = request.GET.get("q", "").strip()
+    link = PULL_LINK.fullmatch(query)
+    if link:
+        return HttpResponseRedirect(f"/pr/{link[1]}/{link[2]}/{link[3]}/?v=2")
+    merged: dict[int, _MockRow] = {}
+    for group in groups:
+        for block in group.blocks:
+            for row in block.rows:
+                item = merged.get(row.pr.pk)
+                if item is None:
+                    facts = _MOCK_FACTS.get(row.pr.number)
+                    merged[row.pr.pk] = _MockRow(row, list(row.cells), False, facts)
+                else:
+                    seen = {c.project.key for c in item.cells}
+                    item.cells += [c for c in row.cells if c.project.key not in seen]
+    items = list(merged.values())
+    for item in items:
+        pr = item.row.pr
+        tested = (
+            TestRun.objects.filter(pull_id=pr.pk, head_sha_at_request=pr.head_sha)
+            .exclude(state=START_FAILED)
+            .exclude(conclusion="cancelled")
+            .exists()
+        )
+        tested = tested and pr.number not in _MOCK_PUSHED_SINCE
+        item.needs = any(c.project.strategies for c in item.cells) and not pr.draft and not tested
+    number = re.fullmatch(r"#?(\d+)", query)
+    if number:
+        items = [i for i in items if i.row.pr.number == int(number[1])]
+        if len(items) == 1:
+            return HttpResponseRedirect(f"{items[0].row.pr.path}?v=2")
+    elif query:
+        needle = query.lower()
+        items = [
+            i
+            for i in items
+            if needle in i.row.pr.title.lower() or needle in i.row.pr.author_login.lower()
+        ]
+    if request.GET.get("needs") == "1":
+        items = [i for i in items if i.needs]
+    if request.GET.get("mine") == "1":
+        items = [i for i in items if i.row.pr.author_login.lower() == login.lower()]
+    order = request.GET.get("sort", "updated")
+    items.sort(key=lambda i: i.row.pr.updated_at, reverse=order != "oldest")
+    if order == "needs":
+        items.sort(key=lambda i: not i.needs)
+    shown = [i for i in items if any(c.project.strategies for c in i.cells)]
+    unset = [i for i in items if not any(c.project.strategies for c in i.cells)]
+    unset_projects = sorted({c.project.name for i in unset for c in i.cells})
+    return render(
+        request,
+        "pulls/list_v2_mockup.html",
+        {
+            "title": "Pull requests",
+            "project_bar_current": key or "all",
+            "items": shown,
+            "unset": unset,
+            "unset_projects": ", ".join(unset_projects),
+            "match_count": len(shown) + len(unset),
+            "repo_options": repo_options,
+            "query": query,
+            "f": request.GET,
+            "updated": _updated(repo_options),
         },
     )
 
@@ -128,9 +230,20 @@ def render_pull(
             selected,
         )
         forms = option_forms(request.user, registry, chosen, resolution, bound)
+    # MOCK-UP (local only, ?v=2): the proposed PR page with invented timeline and checks
+    template = "pulls/pull.html"
+    if settings.LOCAL_MODE and request.GET.get("v") == "2":
+        tab = request.GET.get("tab", "")
+        if tab == "commits" and request.GET.get("sha"):
+            tab = "commit"
+        template = (
+            f"pulls/pull_v2_{tab}_mockup.html"
+            if tab in ("testing", "commits", "commit", "checks", "files")
+            else "pulls/pull_v2_mockup.html"
+        )
     return render(
         request,
-        "pulls/pull.html",
+        template,
         {
             "title": pr.title,
             "pr": pr,
@@ -337,4 +450,15 @@ def mine(request: HttpRequest) -> HttpResponse:
         context.update(_fork_blocks(request, get_gateway(), force))
     except GitHubUnavailable:
         context["forks_unavailable"] = f"{UNREACHABLE} Your repositories are not listed."
+    if settings.LOCAL_MODE and request.GET.get("v") == "2":
+        context["items"] = [
+            _MockRow(row, list(row.cells), False, _MOCK_FACTS.get(row.pr.number))
+            for fork in context.get("fork_blocks", [])
+            if fork.block
+            for row in fork.block.rows
+        ]
+        context["reasons"] = list(
+            dict.fromkeys(r for fork in context.get("fork_blocks", []) for r in fork.reasons)
+        )
+        return render(request, "pulls/mine_v2_mockup.html", context)
     return render(request, "pulls/mine.html", context)

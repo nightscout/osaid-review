@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block title %}Agentic testing: {{ pr.title }}{% endblock %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_v2_head.html" with tab="testing" run_count=runs|length %}
+
+  <div class="pr-layout">
+    <div class="pr-read stack">
+      <section class="stack-s" aria-labelledby="runs-title">
+        <h2 class="m-h2" id="runs-title">Tests of this pull request</h2>
+{% if runs %}
+        <div class="tablewrap">
+          <table class="table runs-compact">
+            <thead><tr><th scope="col">Result</th><th scope="col">Test</th><th scope="col">Started</th></tr></thead>
+            <tbody>
+{% for run in runs %}
+              <tr>
+                <td><a href="{{ run.path }}">{% include "partials/run_result.html" with run=run %}</a></td>
+                <td><a href="{{ run.path }}">{{ run.label }}</a> on <span class="mono">{{ run.short_sha }}</span>{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
+                <td>{{ run.created_at|ago }}<span class="cell-sub">{{ run.requested_login }}</span></td>
+              </tr>
+{% endfor %}
+            </tbody>
+          </table>
+        </div>
+{% else %}
+        <p class="muted">Not tested yet.</p>
+{% endif %}
+      </section>
+
+      <section class="stack" id="run" aria-labelledby="test-title">
+        <h2 class="m-h2" id="test-title">Run a test</h2>
+{% if rerun_note %}
+        <p class="banner" role="status">{{ rerun_note }}</p>
+{% endif %}
+{% if not pr.is_open %}
+        <p class="banner">This pull request is closed.</p>
+{% elif picker.has_options %}
+{% if error %}
+        <p class="banner warn" role="alert">{{ error }}</p>
+{% endif %}
+        <form method="get" action="{{ pr.path }}" class="stack" data-picker>
+          <input type="hidden" name="v" value="2">
+          <input type="hidden" name="tab" value="testing">
+{% if context_project %}
+          <input type="hidden" name="project" value="{{ context_project }}">
+{% endif %}
+{% include "pulls/_picker.html" %}
+          <noscript><button type="submit" class="btn quiet">Show this strategy's options</button></noscript>
+        </form>
+        <div id="strategy-form">
+{% for option in forms %}
+{% include "runs/_form.html" %}
+{% endfor %}
+        </div>
+{% else %}
+        <p class="banner">No test is set up for this repository yet. <a href="{% url 'strategies' %}">See Test strategies</a>.</p>
+{% endif %}
+      </section>
+    </div>
+{% include "pulls/_v2_rail.html" with tab="testing" %}
+  </div>
+{% endblock %}

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% load static run_tags %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_v2_head.html" with tab="pr" run_count=runs|length %}
+
+  <div class="pr-layout">
+    <div class="pr-read stack">
+      <section aria-labelledby="description-title">
+        <h2 class="sr-only" id="description-title">Description</h2>
+        <article class="post">
+          <p class="post-head"><strong>example-dev</strong> opened this 6 days ago</p>
+          <div class="md">
+            <p>Adds a <strong>Last contact</strong> row to the pump settings screen, showing when the app last heard from the pump as a relative time (“5 minutes ago”) that updates while the screen is open.</p>
+            <h3>Testing</h3>
+            <ol>
+              <li>Pair with the pump emulator.</li>
+              <li>Open <strong>Settings › Pump</strong>.</li>
+              <li>Check that the row changes after the next status poll.</li>
+            </ol>
+            <p>Closes <a class="ext" href="#">#8990</a>.</p>
+          </div>
+        </article>
+      </section>
+
+      <section class="stack-s" aria-labelledby="conversation-title">
+        <div class="section-head">
+          <h2 class="m-h2" id="conversation-title">Conversation</h2>
+          <div class="seg" role="group" aria-label="Order of the conversation" data-order-for="timeline" hidden>
+            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+          </div>
+        </div>
+        <ol class="tl" id="timeline">
+          <li class="tl-more"><button type="button" class="linkbtn">Show 4 earlier</button></li>
+
+          <li class="tl-push">
+            <span class="tl-mark" aria-hidden="true">↑</span>
+            <p class="tl-line"><strong>example-dev</strong> pushed 2 commits <span class="muted">5 days ago</span></p>
+            <ul class="commits">
+              <li><span class="mono">a17c3d0</span> Add the last-contact row</li>
+              <li><span class="mono">e02d6b1</span> Format the time as relative</li>
+            </ul>
+            <details class="ci-commit">
+              <summary>Checks <span class="ci ci-failure">2 failed</span> <span class="ci ci-success">3 passed</span></summary>
+              <ul class="checks checks-box">
+                <li class="check-row"><span class="ci ci-failure"><span class="sr-only">Failed</span></span><div><a class="check-name" href="#">test / unit tests (iOS 18)</a><span class="check-meta">Failed at “Run tests”, 4m 02s</span></div></li>
+                <li class="check-row"><span class="ci ci-failure"><span class="sr-only">Failed</span></span><div><a class="check-name" href="#">lint / SwiftLint</a><span class="check-meta">Failed at “Run SwiftLint”, 1m 10s</span></div></li>
+                <li class="check-row"><span class="ci ci-success"><span class="sr-only">Passed</span></span><div><a class="check-name" href="#">build / TandemKit (iOS 18)</a><span class="check-meta">7m 41s</span></div></li>
+                <li class="check-row"><span class="ci ci-success"><span class="sr-only">Passed</span></span><div><a class="check-name" href="#">build / TandemKit (iOS 17)</a><span class="check-meta">7m 12s</span></div></li>
+                <li class="check-row"><span class="ci ci-success"><span class="sr-only">Passed</span></span><div><a class="check-name" href="#">CodeQL / analyze (swift)</a><span class="check-meta">9m 55s</span></div></li>
+              </ul>
+            </details>
+          </li>
+
+{% with run=runs.2 %}{% if run %}
+          <li class="tl-run">
+            <span class="tl-mark" aria-hidden="true">◆</span>
+            <p class="tl-line"><strong>{{ run.requested_login }}</strong> ran the <a href="{{ run.path }}">{{ run.label }}</a> on <span class="mono">{{ run.short_sha }}</span> {% include "partials/run_result.html" with run=run %} <span class="muted">{{ run.created_at|ago }}</span></p>
+          </li>
+{% endif %}{% endwith %}
+
+          <li class="tl-review tl-changes">
+            <span class="tl-mark" aria-hidden="true">±</span>
+            <p class="tl-line"><strong>another-example</strong> requested changes <span class="muted">4 days ago</span></p>
+            <article class="post">
+              <div class="md">
+                <p>The row says <strong>Never</strong> right after pairing, until the first status poll comes back. Could it say <em>Waiting for pump</em> instead?</p>
+                <pre><code>case .none: return "Never"</code></pre>
+                <p>Also, does the relative time keep updating if the screen stays open for more than an hour?</p>
+              </div>
+            </article>
+            <p class="tl-sub"><a href="{{ pr.path }}?v=2&amp;tab=files#thread-1">2 comments on the code</a></p>
+          </li>
+
+          <li class="tl-comment">
+            <span class="tl-mark tl-dot" aria-hidden="true"></span>
+            <article class="post">
+              <p class="post-head"><strong>example-dev</strong> commented 3 days ago</p>
+              <div class="md">
+                <p>Fixed in <a class="ext" href="#"><code>4d2e8f6</code></a>: before the first poll the row now says <em>Waiting for pump</em>. <a class="user-mention ext" href="#">@another-example</a></p>
+                <ul class="contains-task-list">
+                  <li class="task"><input type="checkbox" checked disabled> Waiting for pump before the first status</li>
+                  <li class="task"><input type="checkbox" checked disabled> Updates every minute while the screen is open</li>
+                  <li class="task"><input type="checkbox" disabled> Check on a real Mobi (I only have the emulator)</li>
+                </ul>
+                <p>Pairing with the emulator:</p>
+                <figure class="md-media">
+                  <video controls preload="none" width="640" height="360" poster="{% static 'mockup/recording-poster.svg' %}"></video>
+                </figure>
+                <p>And the settings screen afterwards:</p>
+                <figure class="md-media">
+                  <img src="{% static 'mockup/screenshot.svg' %}" alt="The pump settings screen with the Last contact row" width="390" height="520" loading="lazy">
+                </figure>
+              </div>
+            </article>
+          </li>
+
+          <li class="tl-push">
+            <span class="tl-mark" aria-hidden="true">↑</span>
+            <p class="tl-line"><strong>example-dev</strong> pushed 1 commit <span class="muted">3 days ago</span> <span class="tag">head</span></p>
+            <ul class="commits">
+              <li><span class="mono">4d2e8f6</span> Say “Waiting for pump” before the first status</li>
+            </ul>
+            <p class="ci-commit">Checks <span class="ci ci-failure">1 failed</span> <span class="ci ci-running">1 running</span> <span class="ci ci-success">4 passed</span></p>
+          </li>
+
+          <li class="tl-bot">
+            <span class="tl-mark tl-dot" aria-hidden="true"></span>
+            <details>
+              <summary><strong>github-actions[bot]</strong> Build artifacts for 4d2e8f6 are ready <span class="muted">3 days ago</span></summary>
+              <article class="post">
+                <div class="md"><p>The simulator build of <code>4d2e8f6</code> is attached to the workflow run for 7 days.</p></div>
+              </article>
+            </details>
+          </li>
+
+{% with run=runs.1 %}{% if run %}
+          <li class="tl-run">
+            <span class="tl-mark" aria-hidden="true">◆</span>
+            <p class="tl-line"><strong>{{ run.requested_login }}</strong> ran the <a href="{{ run.path }}">{{ run.label }}</a> on <span class="mono">{{ run.short_sha }}</span> {% include "partials/run_result.html" with run=run %} <span class="muted">{{ run.created_at|ago }}</span></p>
+          </li>
+{% endif %}{% endwith %}
+
+          <li class="tl-comment">
+            <span class="tl-mark tl-dot" aria-hidden="true"></span>
+            <article class="post">
+              <p class="post-head"><strong>example-dev</strong> commented 8 hours ago</p>
+              <div class="md"><p>The simulator run came back without a verdict. Starting another one with the watch turned off.</p></div>
+            </article>
+          </li>
+
+{% with run=runs.0 %}{% if run %}
+          <li class="tl-run">
+            <span class="tl-mark" aria-hidden="true">◆</span>
+            <p class="tl-line"><strong>{{ run.requested_login }}</strong> started the <a href="{{ run.path }}">{{ run.label }}</a> on <span class="mono">{{ run.short_sha }}</span> {% include "partials/run_result.html" with run=run %} <span class="muted">{{ run.created_at|ago }}</span></p>
+          </li>
+{% endif %}{% endwith %}
+
+          <li class="tl-review tl-approved">
+            <span class="tl-mark" aria-hidden="true">✓</span>
+            <p class="tl-line"><strong>another-example</strong> approved <span class="muted">1 hour ago</span></p>
+            <article class="post">
+              <div class="md"><p>Looks right on my phone too.</p></div>
+            </article>
+          </li>
+        </ol>
+      </section>
+    </div>
+{% include "pulls/_v2_rail.html" with tab="pr" %}
+  </div>
+{% endblock %}

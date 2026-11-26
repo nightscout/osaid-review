@@ -25,6 +25,12 @@
     </nav>
 {% endblock %}
 {% if user.is_authenticated %}
+    <form class="app-search" method="get" action="{% url 'pulls' %}" role="search">
+      <input type="hidden" name="v" value="2">{# MOCK-UP: the search goes to the v2 list #}
+      <label class="sr-only" for="app-q">Search pull requests</label>
+      <input type="search" id="app-q" name="q" value="{{ request.GET.q }}" placeholder="Search, #number or link" autocomplete="off">
+      <kbd class="app-search-key" aria-hidden="true">/</kbd>
+    </form>
     <div class="app-user">
       <span>{{ user.get_username }}</span>
       <form method="post" action="{% url 'logout' %}">
@@ -34,7 +40,7 @@
     </div>
 {% endif %}
   </header>
-  <main class="page">
+  <main class="page{% block page_class %}{% endblock %}">
 {% block content %}{% endblock %}
   </main>
   <footer class="app-foot">

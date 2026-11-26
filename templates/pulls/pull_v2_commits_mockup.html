@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block title %}Commits: {{ pr.title }}{% endblock %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_v2_head.html" with tab="commits" run_count=runs|length %}
+
+  <div class="stack">
+    <section class="stack-s" aria-labelledby="day-2">
+      <h2 class="day-h" id="day-2">Commits on 22 November 2026</h2>
+      <ol class="commit-list">
+        <li class="commit">
+          <div class="commit-main">
+            <p class="commit-msg"><a class="commit-link" href="{{ pr.path }}?v=2&amp;tab=commits&amp;sha=4d2e8f6">Say “Waiting for pump” before the first status</a> <span class="tag">head</span></p>
+            <p class="commit-meta"><strong>example-dev</strong> committed 3 days ago</p>
+          </div>
+          <div class="commit-side">
+            <a class="commit-ci" href="{{ pr.path }}?v=2&amp;tab=checks"><span class="ci ci-failure">1</span> <span class="ci ci-running">1</span> <span class="ci ci-success">4</span></a>
+{% with run=runs.0 %}{% if run %}<a href="{{ run.path }}">{% include "partials/run_result.html" with run=run %}</a>{% endif %}{% endwith %}
+            <a class="commit-sha mono" href="#">4d2e8f6 ↗</a>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="stack-s" aria-labelledby="day-1">
+      <h2 class="day-h" id="day-1">Commits on 20 November 2026</h2>
+      <ol class="commit-list">
+        <li class="commit">
+          <div class="commit-main">
+            <p class="commit-msg"><a class="commit-link" href="{{ pr.path }}?v=2&amp;tab=commits&amp;sha=e02d6b1">Format the time as relative</a></p>
+            <p class="commit-meta"><strong>example-dev</strong> committed 5 days ago</p>
+          </div>
+          <div class="commit-side">
+            <a class="commit-ci" href="{{ pr.path }}?v=2&amp;tab=checks&amp;sha=e02d6b1"><span class="ci ci-failure">2</span> <span class="ci ci-success">3</span></a>
+{% with run=runs.2 %}{% if run %}<a href="{{ run.path }}">{% include "partials/run_result.html" with run=run %}</a>{% endif %}{% endwith %}
+            <a class="commit-sha mono" href="#">e02d6b1 ↗</a>
+          </div>
+        </li>
+        <li class="commit">
+          <div class="commit-main">
+            <p class="commit-msg"><a class="commit-link" href="{{ pr.path }}?v=2&amp;tab=commits&amp;sha=a17c3d0">Add the last-contact row</a></p>
+            <p class="commit-meta"><strong>example-dev</strong> committed 5 days ago</p>
+          </div>
+          <div class="commit-side">
+            <a class="commit-sha mono" href="#">a17c3d0 ↗</a>
+          </div>
+        </li>
+      </ol>
+    </section>
+  </div>
+{% endblock %}
