@@ -683,3 +683,70 @@ def test_no_template_still_carries_the_mock_banner_or_the_v2_switch():
         text = (root / f"{name}.html").read_text()
         assert "MOCK-UP" not in text and "v=2" not in text
     assert not list(root.glob("*mockup*"))
+
+
+# ---------------------------------------------------------------- where a range's threads go
+
+
+def _range_view(thread_commit, side="RIGHT"):
+    """Commit A wrote "target" as line 2 of f.swift; commit B then put three lines above it.
+    The range A..B shows the file as B has it, where "target" is line 5."""
+    from datetime import UTC, datetime
+
+    from github.gateway import FileChange, FileList, ReviewThread, ThreadComment
+    from pulls import files_view
+
+    a, b = "a" * 40, "b" * 40
+    patch = "@@ -0,0 +1,6 @@\n+x1\n+x2\n+x3\n+l1\n+target\n+l3"
+    files = FileList((FileChange("f.swift", "", "added", 6, 0, patch),))
+    comment = ThreadComment(
+        "another-example",
+        "<p>about target</p>",
+        datetime(2026, 11, 20, tzinfo=UTC),
+        "https://github.com/x/y/pull/1#r1",
+        None,
+    )
+    thread = ReviewThread(
+        "f.swift", 5, 2, side, False, False, {"a": a, "b": b}[thread_commit], (comment,)
+    )
+
+    class Data:
+        def threads(self):
+            return [thread]
+
+        def checks(self, sha):
+            return None
+
+    class Pull:
+        repo = "nightscout/Trio"
+
+    view = files_view.build_diff(
+        Pull(),
+        Data(),
+        [],
+        files,
+        notes_at=b,
+        threads_on=frozenset({a, b}),
+        view_at=b,
+        github_diff_url="",
+    )
+    return view.sections[0]
+
+
+def test_a_thread_written_on_an_earlier_commit_of_a_range_is_listed_not_misplaced(db):
+    section = _range_view("a")
+    assert '<tr class="inline"' not in str(section.table)
+    assert "about target" in str(section.loose)
+
+
+def test_a_thread_written_on_the_last_commit_of_a_range_goes_under_its_line(db):
+    section = _range_view("b")
+    table = str(section.table)
+    before = table.split('<tr class="inline"')[0].rsplit("<tr", 1)[1]
+    assert ">x2<" in before  # line 2 of the file as the last commit has it
+
+
+def test_a_left_side_thread_in_a_range_is_listed(db):
+    section = _range_view("b", side="LEFT")
+    assert '<tr class="inline"' not in str(section.table)
+    assert "about target" in str(section.loose)

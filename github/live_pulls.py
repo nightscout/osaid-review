@@ -125,16 +125,16 @@ _PASSED = {"success", "neutral", "skipped"}  # "stale" counts for nothing
 _ACTOR = "actor { __typename login }"
 
 _TIMELINE_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $after: String) {
+query($owner: String!, $name: String!, $number: Int!, $before: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       timelineItems(
-        first: 100, after: $after,
+        last: 100, before: $before,
         itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT,
                     HEAD_REF_FORCE_PUSHED_EVENT, MERGED_EVENT, CLOSED_EVENT, REOPENED_EVENT,
                     READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT]
       ) {
-        pageInfo { hasNextPage endCursor }
+        pageInfo { hasPreviousPage startCursor }
         nodes {
           __typename
           ... on IssueComment { author { __typename login } bodyHTML createdAt url }
@@ -194,6 +194,7 @@ query($owner: String!, $name: String!, $after: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number additions deletions reviewDecision totalCommentsCount
+        latestOpinionatedReviews(first: 50) { nodes { state } }
         commits(last: 1) {
           nodes {
             commit {
@@ -434,6 +435,22 @@ def _review_id(review: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _decision_from_reviews(reviews: Any) -> str:
+    """The review decision from each reviewer's latest approval or request for changes.
+
+    GitHub gives `reviewDecision` only where the base branch requires reviews; elsewhere (most
+    forks, many repositories) it is null even when someone has approved."""
+    nodes = (reviews if isinstance(reviews, dict) else {}).get("nodes")
+    states = {
+        _text(n.get("state")).upper()
+        for n in (nodes if isinstance(nodes, list) else [])
+        if isinstance(n, dict)
+    }
+    if "CHANGES_REQUESTED" in states:
+        return "changes_requested"
+    return "approved" if "APPROVED" in states else ""
+
+
 def _row_facts(node: dict[str, Any]) -> RowFacts:
     commits = (node.get("commits") or {}).get("nodes") or []
     commit = (commits[0] or {}).get("commit") if commits else None
@@ -455,6 +472,8 @@ def _row_facts(node: dict[str, Any]) -> RowFacts:
         elif state in _PASSED:
             passed += number
     decision = _text(node.get("reviewDecision")).lower()
+    if not decision:
+        decision = _decision_from_reviews(node.get("latestOpinionatedReviews"))
     return RowFacts(
         number=int(node["number"]),
         head_sha=_text(commit.get("oid")),
@@ -611,25 +630,34 @@ class PullReadsMixin(GitHubClient):
         *,
         walk: tuple[str, ...],
         max_pages: int,
+        backward: bool = False,
     ) -> tuple[list[dict[str, Any]], bool]:
         """The nodes of a GraphQL connection (found by following `walk` from `data.repository`)
-        across pages, and whether it ended. A repository, pull request or connection that is
-        null is NotFound."""
+        across pages, in the connection's order, and whether it ended. A repository, pull
+        request or connection that is null is NotFound.
+
+        `backward` reads from the end (`last:`/`before:`), so a cap drops the oldest nodes
+        rather than the newest: what a conversation needs."""
         nodes: list[dict[str, Any]] = []
-        after = None
+        cursor = None
+        more, step = (
+            ("hasPreviousPage", "startCursor") if backward else ("hasNextPage", "endCursor")
+        )
         for page in range(max_pages):
-            data = self._graphql(token, query, {**variables, "after": after}, what)
+            asked = {**variables, ("before" if backward else "after"): cursor}
+            data = self._graphql(token, query, asked, what)
             with _shape(what):
                 node: Any = data.get("repository")
                 for key in walk:
                     if not isinstance(node, dict) or node.get(key) is None:
                         raise NotFound(what)
                     node = node[key]
-                nodes.extend(n for n in _list(node["nodes"]) if isinstance(n, dict))
+                found = [n for n in _list(node["nodes"]) if isinstance(n, dict)]
+                nodes = found + nodes if backward else nodes + found
                 info = _dict(node["pageInfo"])
-                if not info.get("hasNextPage"):
+                if not info.get(more):
                     return nodes, True
-                after = info["endCursor"]
+                cursor = info[step]
                 if page == max_pages - 1:
                     return nodes, False
         return nodes, False  # pragma: no cover  (max_pages is never 0)
@@ -672,6 +700,7 @@ class PullReadsMixin(GitHubClient):
             f"{full_name}#{number}",
             walk=("pullRequest", "timelineItems"),
             max_pages=TIMELINE_PAGES,
+            backward=True,
         )
         with _shape("a conversation"):
             events = tuple(e for e in (_event(node) for node in nodes) if e is not None)
@@ -756,15 +785,16 @@ class PullReadsMixin(GitHubClient):
     def compare_files(self, full_name: str, base_sha: str, head_sha: str) -> FileList:
         owner, repo = _split(full_name)
         base, head = _sha(base_sha), _sha(head_sha)
-        pages, complete = self._pages(
+        # A comparison's pages split its commits; its files all come on the first page (up to
+        # GitHub's cut of 300). So one page, holding as few commits as GitHub allows.
+        page, _ = self._fetch(
             f"/repos/{owner}/{repo}/compare/{base}...{head}",
             self._read_token(full_name),
             f"{full_name}@{base[:7]}...{head[:7]}",
-            params={"per_page": 100},
-            max_pages=COMMIT_DIFF_PAGES,
+            params={"per_page": 1},
         )
         with _shape("a comparison"):
-            return self._file_list(pages, complete)
+            return self._file_list([page], True)
 
     # ---- checks, annotations, steps and logs
 

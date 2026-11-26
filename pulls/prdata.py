@@ -30,6 +30,7 @@ from github.gateway import (
     FileList,
     Gateway,
     PullDetail,
+    PullInfo,
     ReviewThread,
     Step,
     Timeline,
@@ -72,7 +73,11 @@ class PullData:
             ).hexdigest()
         )
         value = cache.get(key, _MISSING) if self._keep else _MISSING
-        if value is _MISSING:
+        if value is _MISSING and self.unavailable:
+            # GitHub already failed once in this request: a hanging GitHub would otherwise cost
+            # a full timeout for every read the page makes
+            value = None
+        elif value is _MISSING:
             try:
                 value = call(*args)
             except GitHubUnavailable:
@@ -89,7 +94,25 @@ class PullData:
     # ---- the pull request
 
     def detail(self) -> PullDetail | None:
-        return self._read("detail", DETAIL, self._gateway.get_pull_detail, self.repo, self.number)
+        """The pull request as GitHub says it is now. When that differs from the saved copy in
+        what the page keys on (the head commit, open or closed, merged), the saved copy is
+        brought up to date in place, so every read after this uses the new head: a view reads
+        this first."""
+        detail = self._read("detail", DETAIL, self._gateway.get_pull_detail, self.repo, self.number)
+        if detail is not None and self.pr.pk is not None and self._is_behind(detail.info):
+            from . import sync  # sync imports the gateway; keep this module light to import
+
+            sync.store_pull(detail.info)
+            self.pr.refresh_from_db()
+        return detail
+
+    def _is_behind(self, info: PullInfo) -> bool:
+        saved = self.pr
+        return (info.head_sha, info.state, info.merged) != (
+            saved.head_sha,
+            saved.state,
+            saved.merged,
+        )
 
     def timeline(self) -> Timeline | None:
         return self._read("timeline", CHANGING, self._gateway.pull_timeline, self.repo, self.number)

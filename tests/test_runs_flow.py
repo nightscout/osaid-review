@@ -11,7 +11,7 @@ from pulls.models import PullRequest
 from runs import execution
 from runs.models import AuditEvent, TestRun
 from tests.conftest import make_gateway
-from tests.pulls_helpers import FORKS_ON, body, post, switch
+from tests.pulls_helpers import FORKS_ON, body, github_says, post, switch
 from tests.runs_helpers import DEPLOYED, age
 
 PR = "/pr/jwoglom/TandemKit/9004/"
@@ -489,7 +489,7 @@ def test_a_value_left_at_its_default_is_the_same_option_as_one_not_given(local_c
 
 
 def test_the_latest_test_and_the_table_say_what_ran_and_if_the_pull_request_moved_on(
-    local_client, use_registry
+    local_client, use_registry, monkeypatch
 ):
     use_registry(
         FORKS_ON
@@ -511,7 +511,7 @@ result = "osaid_review_result"
     assert f'href="{run.path}"' in listing and ">Queued<" in listing
     assert '<span class="muted">Simulator test</span>' in listing  # two strategies: say which
     assert "newer commits" not in listing
-    PullRequest.objects.filter(pk=run.pull_id).update(head_sha="f" * 40)
+    github_says(monkeypatch, "jwoglom/TandemKit", 9004, head_sha="f" * 40)  # a push
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert html.count("newer commits") >= 1
     assert '<th scope="col">Result</th>' in html
@@ -582,9 +582,10 @@ def test_the_run_is_open_to_anyone_signed_in_to_read(local_client):
     assert local_client.get(run.path).status_code == 200
 
 
-def test_a_pull_request_that_closed_since_the_page_was_drawn_is_refused(local_client):
+def test_a_pull_request_that_closed_since_the_page_was_drawn_is_refused(local_client, monkeypatch):
     ask(local_client)  # saves the pull request
     PullRequest.objects.update(state="closed")
+    github_says(monkeypatch, "jwoglom/TandemKit", 9004, state="closed")
     from datetime import timedelta as td  # keep the saved copy trusted as it is
 
     PullRequest.objects.update(seen_at=timezone.now() + td(hours=1))

@@ -166,8 +166,21 @@ class _Placed:
     errors: int = 0
 
 
-def _thread_spot(thread: ReviewThread, *, written_on: bool) -> tuple[str, int] | None:
-    line = thread.original_line if written_on else thread.line
+def _thread_spot(
+    thread: ReviewThread, *, written_on: bool, shown_at: str = ""
+) -> tuple[str, int] | None:
+    """The line a conversation goes under, or None to list it at the top of its file.
+
+    For the whole pull request, `line` is its place in the current diff. For one commit or a
+    range, `original_line` counts lines of the file at the commit it was written on, which is
+    the right side of the diff shown only when that commit is the last one shown (`shown_at`);
+    a left-side line counts in a base that is not this diff's. Anything else is listed."""
+    if not written_on:
+        line = thread.line
+    elif thread.commit_sha == shown_at and thread.side != "LEFT":
+        line = thread.original_line
+    else:
+        return None
     if line is None:
         return None
     return ("L" if thread.side == "LEFT" else "R", line)
@@ -179,9 +192,11 @@ def place_notes(
     threads: Sequence[ReviewThread],
     *,
     written_on: bool,
+    shown_at: str = "",
 ) -> dict[str, _Placed]:
     """The boxes of each file, by the line each belongs under. The file's diff then puts each
-    where its line is, and lists the ones whose line it does not have."""
+    where its line is, and lists the ones whose line it does not have. `shown_at` is the last
+    commit of a one-commit or range view (see `_thread_spot`)."""
     placed = {path: _Placed() for path in paths}
     for note in notes:
         if note.path in placed:
@@ -196,7 +211,7 @@ def place_notes(
         item = Item(box, box, f"thread-{number}")
         where.comments += len(thread.comments)
         where.items.append(item)
-        spot = _thread_spot(thread, written_on=written_on)
+        spot = _thread_spot(thread, written_on=written_on, shown_at=shown_at)
         if spot is not None:
             where.at.setdefault(spot, []).append(item)
     return placed
@@ -341,6 +356,7 @@ def build_diff(
         ci_notes(data, notes_at),
         wanted,
         written_on=threads_on is not None,
+        shown_at=view_at,
     )
     budget = LineBudget()
     sections = []

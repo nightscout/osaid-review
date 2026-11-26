@@ -78,6 +78,7 @@ def base_context(
     tab bar. Reads the pull request and its head's checks."""
     registry = get_registry()
     context = _context_project(request, resolution, context_project)
+    detail = data.detail()  # first: it may move the saved head that later reads key on
     head_checks = data.head_checks()
     return {
         "title": pr.title,
@@ -85,7 +86,7 @@ def base_context(
         "resolution": resolution,
         "projects": [registry.project(k).name for k in resolution.project_keys],
         "data": data,
-        "detail": data.detail(),
+        "detail": detail,
         "head_checks": summarise(head_checks) if head_checks else None,
         "tab": tab,
         "tabs": [Tab(key, label, tab_url(pr, key, context)) for key, label, _ in TABS],
@@ -96,10 +97,14 @@ def base_context(
 
 
 def _find(owner: str, repo: str, number: str) -> tuple[Resolution, PullRequest, PullData]:
-    """Raises Http404 or GitHubUnavailable (see lookup.find)."""
+    """Raises Http404 or GitHubUnavailable (see lookup.find). Reads the pull request as GitHub
+    says it is now before anything else, so a push since the saved copy moves the head every
+    later read keys on."""
     gateway = get_gateway()
     resolution, pr = lookup.find(owner, repo, int(number), gateway)
-    return resolution, pr, PullData(pr, gateway)
+    data = PullData(pr, gateway)
+    data.detail()
+    return resolution, pr, data
 
 
 # ---------------------------------------------------------------- Overview

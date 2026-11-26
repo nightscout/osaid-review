@@ -206,6 +206,14 @@ def graphql_pull(field: str, nodes, has_next=False, cursor="c1"):
     }
 
 
+def timeline_page(nodes, has_previous=False, cursor="c1"):
+    """A page of the conversation, which is read from its end backwards."""
+    page = graphql_pull("timelineItems", nodes)
+    connection = page["data"]["repository"]["pullRequest"]["timelineItems"]
+    connection["pageInfo"] = {"hasPreviousPage": has_previous, "startCursor": cursor}
+    return page
+
+
 def sent_graphql(call) -> dict:
     return json.loads(call.request.body)
 
@@ -361,31 +369,36 @@ def test_a_link_to_another_host_is_not_kept(gw, mocked):
 
 
 def test_the_query_takes_its_names_as_variables(gw, mocked):
-    mocked.post(GRAPHQL, json=graphql_pull("timelineItems", []))
+    mocked.post(GRAPHQL, json=timeline_page([]))
     gw.pull_timeline(REPO, 7)
     body = sent_graphql(mocked.calls[0])
-    assert body["variables"] == {"owner": "nightscout", "name": "Trio", "number": 7, "after": None}
+    assert body["variables"] == {"owner": "nightscout", "name": "Trio", "number": 7, "before": None}
     assert "nightscout" not in body["query"]
     assert "Trio" not in body["query"]
     assert "HEAD_REF_FORCE_PUSHED_EVENT" in body["query"]
     assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
 
 
-def test_timeline_follows_pages_with_the_cursor(gw, mocked):
-    mocked.post(GRAPHQL, json=graphql_pull("timelineItems", timeline_nodes()[:1], True, "cur-1"))
-    mocked.post(GRAPHQL, json=graphql_pull("timelineItems", timeline_nodes()[-3:-2]))
+def test_timeline_reads_backwards_from_the_newest_and_keeps_the_order(gw, mocked):
+    newest, oldest = timeline_nodes()[-3:-2], timeline_nodes()[:1]  # merged, then a comment
+    mocked.post(GRAPHQL, json=timeline_page(newest, True, "cur-1"))
+    mocked.post(GRAPHQL, json=timeline_page(oldest))
     timeline = gw.pull_timeline(REPO, 7)
     assert [e.kind for e in timeline.events] == ["comment", "merged"]
     assert timeline.complete is True
-    assert sent_graphql(mocked.calls[1])["variables"]["after"] == "cur-1"
+    assert sent_graphql(mocked.calls[1])["variables"]["before"] == "cur-1"
+    assert "last: 100" in sent_graphql(mocked.calls[0])["query"]
 
 
-def test_timeline_stops_at_five_pages_and_says_incomplete(gw, mocked):
-    mocked.post(GRAPHQL, json=graphql_pull("timelineItems", timeline_nodes()[:1], True))
+def test_timeline_stops_at_five_pages_dropping_the_oldest(gw, mocked):
+    """A conversation longer than the cap loses its start, never its latest entries."""
+    for n in range(6):  # each page reaches further back: the 25th, then the 24th, ...
+        node = {**timeline_nodes()[0], "createdAt": f"2026-11-{25 - n}T10:00:00Z"}
+        mocked.post(GRAPHQL, json=timeline_page([node], True, f"cur-{n}"))
     timeline = gw.pull_timeline(REPO, 7)
     assert len(mocked.calls) == 5
     assert timeline.complete is False
-    assert len(timeline.events) == 5
+    assert [e.at.day for e in timeline.events] == [21, 22, 23, 24, 25]
 
 
 def test_graphql_not_found_is_not_found(gw, mocked):
@@ -594,6 +607,36 @@ def test_row_facts_count_checks_the_way_the_rows_show_them(gw, mocked):
     assert variables == {"owner": "nightscout", "name": "Trio", "after": None}
 
 
+@pytest.mark.parametrize(
+    ("latest", "review"),
+    [
+        (["APPROVED"], "approved"),
+        (["APPROVED", "CHANGES_REQUESTED"], "changes_requested"),
+        (["COMMENTED"], ""),
+        ([], ""),
+    ],
+)
+def test_with_no_review_rule_the_decision_comes_from_the_latest_reviews(gw, mocked, latest, review):
+    """GitHub leaves reviewDecision null where the base branch requires no review."""
+    node = row_node(
+        7,
+        reviewDecision=None,
+        latestOpinionatedReviews={"nodes": [{"state": state} for state in latest]},
+    )
+    mocked.post(GRAPHQL, json=rows_reply([node]))
+    assert gw.row_facts(REPO).facts[7].review == review
+
+
+def test_a_review_rule_decision_wins_over_the_latest_reviews(gw, mocked):
+    node = row_node(
+        7,
+        reviewDecision="REVIEW_REQUIRED",
+        latestOpinionatedReviews={"nodes": [{"state": "APPROVED"}]},
+    )
+    mocked.post(GRAPHQL, json=rows_reply([node]))
+    assert gw.row_facts(REPO).facts[7].review == "review_required"
+
+
 def test_row_facts_stop_at_the_page_cap(gw, mocked):
     mocked.post(GRAPHQL, json=rows_reply([row_node(1)], True))
     page = gw.row_facts(REPO)
@@ -711,7 +754,18 @@ def test_compare_files_under_the_cut_are_complete(gw, mocked):
     mocked.get(f"{BASE}/compare/{SHA}...{SHA2}", json={"files": [file_json()]})
     result = gw.compare_files(REPO, SHA, SHA2)
     assert (len(result.files), result.complete) == (1, True)
-    assert mocked.calls[0].request.params["per_page"] == "100"
+    assert mocked.calls[0].request.params["per_page"] == "1"
+
+
+def test_compare_files_read_one_page_whatever_the_commits(gw, mocked):
+    """Later pages of a comparison hold more commits and no files."""
+    path = f"{BASE}/compare/{SHA}...{SHA2}"
+    following = (
+        f'<https://api.github.com/repos/nightscout/Trio/compare/{SHA}...{SHA2}?page=2>; rel="next"'
+    )
+    mocked.get(path, json={"files": [file_json()]}, headers={"Link": following})
+    result = gw.compare_files(REPO, SHA, SHA2)
+    assert (len(result.files), len(mocked.calls)) == (1, 1)
 
 
 # ---------------------------------------------------------------- checks

@@ -139,3 +139,18 @@ def body(response) -> str:
 
 
 __all__ = ["CONNECTIONS"]
+
+
+def github_says(monkeypatch, repo: str, number: int, **changes) -> None:
+    """Make the local-mode fixture gateway describe one pull request differently (a push, a
+    close) for the rest of the test. The pages read GitHub's answer and bring the saved copy up
+    to date, so a change made only to the saved copy would be undone."""
+    from dataclasses import replace
+
+    from github import get_gateway
+
+    gateway = get_gateway()
+    pulls = [
+        replace(p, **changes) if (p.repo, p.number) == (repo, number) else p for p in gateway.pulls
+    ]
+    monkeypatch.setattr(gateway, "pulls", pulls)

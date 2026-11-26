@@ -191,3 +191,34 @@ def test_the_hand_written_commits_are_found_by_their_short_name(spy, keeping):
     data = PullData(pull_of(spy), spy)
     found = data.find_commit("4d2e8f6")
     assert found is not None and found.message.startswith("Say “Waiting for pump”")
+
+
+def test_after_one_failure_the_request_asks_github_nothing_more(spy, keeping):
+    """A GitHub that hangs would otherwise cost a full timeout for every read on the page."""
+    data = PullData(pull_of(spy), spy)
+    simulate_outage(True)
+    assert data.detail() is None and data.unavailable
+    spy.reset()
+    assert data.timeline() is None and data.commits() is None and data.head_checks() is None
+    assert spy.calls == []
+    simulate_outage(False)
+
+
+def test_a_newer_head_on_github_moves_the_saved_copy_before_anything_keys_on_it(spy, db):
+    from dataclasses import replace
+
+    from pulls import sync
+
+    info = spy.inner.get_pull(REPO, NUMBER)
+    saved = sync.store_pull(replace(info, head_sha="0" * 40, state="closed"))
+    data = PullData(saved, spy)
+    data.detail()
+    assert (saved.head_sha, saved.state) == (info.head_sha, info.state)
+    assert PullRequest.objects.get(pk=saved.pk).head_sha == info.head_sha
+    assert data.commits()[-1].sha == info.head_sha
+
+
+def test_an_unsaved_pull_request_is_never_written(spy):
+    pr = PullRequest(repo=REPO, number=NUMBER, head_sha="0" * 40)
+    PullData(pr, spy).detail()  # no database access: this test has none
+    assert pr.head_sha == "0" * 40
