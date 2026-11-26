@@ -93,6 +93,47 @@ class CompositeGateway:
     def team_membership(self, org, team_slug, login):
         return self._identity.team_membership(org, team_slug, login)
 
+    # ---- the pull request reads: all data
+
+    def get_pull_detail(self, full_name, number):
+        return self._data.get_pull_detail(full_name, number)
+
+    def pull_timeline(self, full_name, number):
+        return self._data.pull_timeline(full_name, number)
+
+    def pull_commits(self, full_name, number):
+        return self._data.pull_commits(full_name, number)
+
+    def pull_files(self, full_name, number):
+        return self._data.pull_files(full_name, number)
+
+    def commit_diff(self, full_name, sha):
+        return self._data.commit_diff(full_name, sha)
+
+    def compare_files(self, full_name, base_sha, head_sha):
+        return self._data.compare_files(full_name, base_sha, head_sha)
+
+    def review_threads(self, full_name, number):
+        return self._data.review_threads(full_name, number)
+
+    def commit_checks(self, full_name, sha):
+        return self._data.commit_checks(full_name, sha)
+
+    def check_annotations(self, full_name, check_id):
+        return self._data.check_annotations(full_name, check_id)
+
+    def job_steps(self, full_name, job_id):
+        return self._data.job_steps(full_name, job_id)
+
+    def job_log_tail(self, full_name, job_id, max_lines=80):
+        return self._data.job_log_tail(full_name, job_id, max_lines)
+
+    def row_facts(self, full_name):
+        return self._data.row_facts(full_name)
+
+    def fetch_media(self, url, byte_range=None):
+        return self._data.fetch_media(url, byte_range)
+
     def repo_permission(self, full_name, login, user_token):
         return self._identity.repo_permission(full_name, login, user_token)
 

@@ -6,9 +6,12 @@ Repository names are compared without regard to case, and a gateway returns each
 canonical case.
 """
 
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+from urllib.parse import urlsplit
 
 # GitHub's own words are normalised to these: "pull" is read, "push" is write.
 PERMISSION_LEVELS = ("none", "read", "triage", "write", "maintain", "admin")
@@ -95,7 +98,7 @@ class PullPage:
     complete: bool = True
 
 
-class Gateway(Protocol):
+class CoreReads(Protocol):
     def get_repo(self, full_name: str) -> RepoInfo:
         """Raises NotFound or GitHubUnavailable."""
         ...
@@ -120,3 +123,369 @@ class Gateway(Protocol):
     def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
         """One of PERMISSION_LEVELS."""
         ...
+
+
+# ---------------------------------------------------------------- what the pull request page reads
+#
+# Everything below is read when a page opens (never saved, except RowFacts on PullRequest).
+# Bodies of comments, reviews and descriptions come as GitHub's own HTML rendering, unsanitised:
+# whoever shows one must pass it through the sanitiser first. Every list is oldest first unless
+# it says otherwise. Times are timezone-aware. A `complete` flag is False when a cap or a page
+# that would not load cut a list short.
+
+
+@dataclass(frozen=True)
+class PullDetail:
+    """One pull request as its page needs it: PullInfo plus what only the single-pull read has."""
+
+    info: PullInfo
+    body_html: str  # GitHub's rendering of the description, unsanitised; "" when there is none
+    created_at: datetime
+    additions: int
+    deletions: int
+    changed_files: int
+    commits: int
+    comments: int  # conversation comments plus comments on the code
+    merged_at: datetime | None = None
+    closed_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str  # all 40 characters
+    message: str  # the whole message; the first line is the title
+    author_login: str  # the GitHub account of the commit's author, "" when none matches
+    author_name: str  # the git author name
+    authored_at: datetime
+    committed_at: datetime
+    parents: tuple[str, ...]
+
+
+# kinds of TimelineEvent
+COMMENT = "comment"
+REVIEW = "review"
+COMMITTED = "commit"
+FORCE_PUSH = "force_push"
+MERGED = "merged"
+CLOSED = "closed"
+REOPENED = "reopened"
+READY = "ready_for_review"
+TO_DRAFT = "converted_to_draft"
+TIMELINE_KINDS = (COMMENT, REVIEW, COMMITTED, FORCE_PUSH, MERGED, CLOSED, REOPENED, READY, TO_DRAFT)
+
+# GitHub's review states, lower case
+REVIEW_STATES = ("approved", "changes_requested", "commented", "dismissed")
+
+
+@dataclass(frozen=True)
+class TimelineEvent:
+    """One entry of a pull request's conversation. Which fields mean something depends on
+    `kind`; the others keep their defaults."""
+
+    kind: str  # one of TIMELINE_KINDS
+    at: datetime
+    actor: str = ""  # login; "" for a commit whose author matches no account
+    actor_is_bot: bool = False
+    body_html: str = ""  # comment, review: unsanitised
+    html_url: str = ""  # comment, review: the entry on github.com
+    review_state: str = ""  # review: one of REVIEW_STATES
+    review_comments: int = 0  # review: how many comments on the code it carried
+    sha: str = ""  # commit: its SHA; force_push: the head after the push
+    before_sha: str = ""  # force_push: the head before
+    message: str = ""  # commit: the whole message
+    author_name: str = ""  # commit: the git author name (shown when `actor` is "")
+    checks: str = ""  # commit: the rollup of its checks, one of ROLLUP_STATES, "" if none
+
+
+@dataclass(frozen=True)
+class Timeline:
+    events: tuple[TimelineEvent, ...]  # oldest first
+    complete: bool = True
+
+
+# FileChange.status
+FILE_STATUSES = ("added", "modified", "removed", "renamed", "copied", "changed", "unchanged")
+
+
+@dataclass(frozen=True)
+class FileChange:
+    path: str
+    previous_path: str  # a renamed or copied file's old path, else ""
+    status: str  # one of FILE_STATUSES
+    additions: int
+    deletions: int
+    patch: str | None  # the unified diff's hunks; None when GitHub sends none (binary, too large)
+
+
+@dataclass(frozen=True)
+class FileList:
+    files: tuple[FileChange, ...]  # in GitHub's order
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class CommitDiff:
+    commit: Commit
+    files: FileList
+
+
+@dataclass(frozen=True)
+class ThreadComment:
+    author: str
+    body_html: str  # unsanitised
+    created_at: datetime
+    html_url: str
+    review_id: int | None  # the review it was submitted with (TimelineEvent has no id: count only)
+
+
+@dataclass(frozen=True)
+class ReviewThread:
+    """A conversation on a line of code."""
+
+    path: str
+    line: int | None  # its line in the pull request's current diff; None when outdated
+    original_line: int | None  # its line in the diff of `commit_sha`, where it was written
+    side: str  # "RIGHT" (the new file) or "LEFT" (the old)
+    resolved: bool
+    outdated: bool
+    commit_sha: str  # the commit the first comment was written on
+    comments: tuple[ThreadComment, ...]  # oldest first; never empty
+
+    @property
+    def html_url(self) -> str:
+        return self.comments[0].html_url if self.comments else ""
+
+
+# CheckRun.status and .conclusion, as GitHub words them (lower case)
+CHECK_STATUSES = ("queued", "in_progress", "completed", "waiting", "requested", "pending")
+CHECK_CONCLUSIONS = (
+    "success",
+    "failure",
+    "neutral",
+    "cancelled",
+    "skipped",
+    "timed_out",
+    "action_required",
+    "stale",
+    "startup_failure",
+)
+# StatusContext.state
+STATUS_STATES = ("success", "failure", "error", "pending")
+# RowFacts.checks and TimelineEvent.checks: GitHub's rollup of every check and status of a commit
+ROLLUP_STATES = ("success", "failure", "pending")
+
+
+@dataclass(frozen=True)
+class CheckRun:
+    id: int  # for a GitHub Actions job this is also its job id
+    name: str  # the job's or check's name
+    workflow: str  # the Actions workflow's name, else the app's name; "" when unknown
+    status: str  # one of CHECK_STATUSES
+    conclusion: str  # one of CHECK_CONCLUSIONS once completed, else ""
+    started_at: datetime | None
+    completed_at: datetime | None
+    html_url: str  # the check's page on github.com
+    is_actions: bool  # a GitHub Actions job: its steps and log can be read
+    annotation_count: int
+    title: str = ""  # the check's own one-line summary (output.title), plain text
+
+
+@dataclass(frozen=True)
+class StatusContext:
+    """A commit status (the older API some services still use)."""
+
+    context: str
+    state: str  # one of STATUS_STATES
+    description: str
+    target_url: str  # any host: shown as a link the person may follow, never fetched
+    updated_at: datetime | None
+
+
+@dataclass(frozen=True)
+class CommitChecks:
+    sha: str
+    runs: tuple[CheckRun, ...]  # the latest attempt of each check only
+    statuses: tuple[StatusContext, ...]  # the latest of each context only
+    awaiting_approval: int = 0  # workflow runs at this commit waiting for a maintainer to approve
+    approval_url: str = ""  # where they are approved on github.com, when there are any
+
+
+@dataclass(frozen=True)
+class Annotation:
+    path: str
+    start_line: int
+    end_line: int
+    level: str  # failure | warning | notice
+    message: str
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class Step:
+    number: int
+    name: str
+    status: str  # one of CHECK_STATUSES
+    conclusion: str  # one of CHECK_CONCLUSIONS once completed, else ""
+    started_at: datetime | None
+    completed_at: datetime | None
+
+
+# RowFacts.review: GitHub's review decision, lower case
+REVIEW_DECISIONS = ("approved", "changes_requested", "review_required")
+
+
+@dataclass(frozen=True)
+class RowFacts:
+    """What a row of the pull request lists shows beyond PullInfo, for one open pull request."""
+
+    number: int
+    head_sha: str
+    checks: str  # one of ROLLUP_STATES, "" when the head commit has no checks
+    failed: int  # checks and statuses at the head that failed (failure, timed_out, error, ...)
+    running: int  # queued, in progress, waiting or pending
+    passed: int  # succeeded, or ended neutral or skipped
+    review: str  # one of REVIEW_DECISIONS, or ""
+    comments: int
+    additions: int
+    deletions: int
+
+
+@dataclass(frozen=True)
+class RowFactsPage:
+    facts: dict[int, RowFacts]  # by pull request number
+    complete: bool = True
+
+
+# Images and videos in descriptions and comments, fetched for the media proxy
+MEDIA_TYPES = {
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+}
+
+
+@dataclass
+class Media:
+    """One image or video, or the part of one a Range header asked for. `chunks` must be read
+    or `close()`d. `content_type` is always one of MEDIA_TYPES (anything else raised NotFound)."""
+
+    status: int  # 200, or 206 for a range
+    content_type: str
+    chunks: Iterator[bytes]
+    length: int | None  # the bytes `chunks` will yield, when known
+    content_range: str = ""  # for a 206: "bytes start-end/total"
+    close: Callable[[], None] = lambda: None
+
+
+class PullReads(Protocol):
+    """The reads behind the pull request tabs and lists. Every method raises NotFound (no such
+    pull request, commit or check, or one osaid-review cannot read) or GitHubUnavailable."""
+
+    def get_pull_detail(self, full_name: str, number: int) -> PullDetail: ...
+
+    def pull_timeline(self, full_name: str, number: int) -> Timeline: ...
+
+    def pull_commits(self, full_name: str, number: int) -> list[Commit]:
+        """Oldest first, at most 250 (GitHub's own limit)."""
+        ...
+
+    def pull_files(self, full_name: str, number: int) -> FileList:
+        """Every file the pull request changes, against its base."""
+        ...
+
+    def commit_diff(self, full_name: str, sha: str) -> CommitDiff:
+        """One commit and the files it changes (against its first parent)."""
+        ...
+
+    def compare_files(self, full_name: str, base_sha: str, head_sha: str) -> FileList:
+        """The files changed from `base_sha` to `head_sha` (for a range of a pull request's
+        commits: the first one's parent to the last one)."""
+        ...
+
+    def review_threads(self, full_name: str, number: int) -> list[ReviewThread]: ...
+
+    def commit_checks(self, full_name: str, sha: str) -> CommitChecks: ...
+
+    def check_annotations(self, full_name: str, check_id: int) -> list[Annotation]:
+        """At most 50."""
+        ...
+
+    def job_steps(self, full_name: str, job_id: int) -> list[Step]: ...
+
+    def job_log_tail(self, full_name: str, job_id: int, max_lines: int = 80) -> str | None:
+        """The last lines of an Actions job's log, timestamps removed. None when there is no log
+        (the job has not started, or the log has expired)."""
+        ...
+
+    def row_facts(self, full_name: str) -> RowFactsPage:
+        """Facts for the repository's open pull requests, most recently updated first, at most
+        as many as list_open_pulls pages through."""
+        ...
+
+    def fetch_media(self, url: str, byte_range: str | None = None) -> Media:
+        """An image or video at a URL `media_url_allowed` accepts, with no credential sent; a
+        redirect is followed only to a URL `media_redirect_allowed` accepts. `byte_range` is the
+        browser's Range header, passed on. Raises NotFound for any other URL, a type outside
+        MEDIA_TYPES, a file larger than the proxy's limit or a missing file."""
+        ...
+
+
+class Gateway(CoreReads, PullReads, Protocol):
+    """Everything the app asks of GitHub."""
+
+
+# ---------------------------------------------------------------- where media may come from
+
+# Hosts GitHub serves the images and videos of descriptions and comments from. Nothing else is
+# ever fetched for the media proxy, and no credential is sent to any of them.
+MEDIA_HOSTS = frozenset(
+    {
+        "camo.githubusercontent.com",
+        "private-user-images.githubusercontent.com",
+        "user-images.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "raw.githubusercontent.com",
+        "avatars.githubusercontent.com",
+    }
+)
+# On github.com itself only attachments, which redirect to one of the hosts above or to S3
+_ATTACHMENT_PATH = re.compile(r"/user-attachments/assets/[\w-]+|/[\w.-]+/[\w.-]+/assets/[\w/-]+")
+_ASSET_BUCKET = re.compile(r"github-production-user-asset-[0-9a-f]+\.s3\.amazonaws\.com")
+
+
+def _https_parts(url: str):
+    """The split URL when it is plain https on the default port with no credentials, else None."""
+    if not isinstance(url, str) or len(url) > 4096:
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or parts.username or parts.password or port not in (None, 443):
+        return None
+    return parts
+
+
+def media_url_allowed(url: str) -> bool:
+    """Whether the media proxy may fetch `url` (as found in GitHub's HTML)."""
+    parts = _https_parts(url)
+    if parts is None:
+        return False
+    host = (parts.hostname or "").lower()
+    if host in MEDIA_HOSTS:
+        return True
+    return host == "github.com" and bool(_ATTACHMENT_PATH.fullmatch(parts.path))
+
+
+def media_redirect_allowed(url: str) -> bool:
+    """Whether a redirect met while fetching media may be followed to `url`."""
+    parts = _https_parts(url)
+    if parts is None:
+        return False
+    host = (parts.hostname or "").lower()
+    return host in MEDIA_HOSTS or bool(_ASSET_BUCKET.fullmatch(host))
