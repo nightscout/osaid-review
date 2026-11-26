@@ -55,6 +55,8 @@ Each is one branch in the code, so either answer needs a setting at most:
 ## Not done yet
 
 - Phase 3, deployment: Postgres, object storage, container, infrastructure. Nothing is written.
+  When it is, the reverse proxy must keep the query string of `/media/` out of its access log:
+  it carries GitHub's short-lived signed address of an image or video.
 - The follow-ups for the test harness (plan section 11): emit `osaid-review-result`, pin the
   commit, build pull requests that live in a fork, attribution, no secrets in the build step.
 - Trio has `forks = false` until the harness is confirmed to build a pull request in a fork.
