@@ -60,6 +60,17 @@ valid_name = _name
 split_repo = _split
 
 
+# A repository's lists, addressed by name (ours) and by id (GitHub's links to later pages)
+_BY_NAME = re.compile(r"/repos/[^/]+/[^/]+(/.*)?")
+_BY_ID = re.compile(r"/repositories/[0-9]+(/.*)?")
+
+
+def _list_part(path: str, pattern: re.Pattern[str]) -> str | None:
+    """What follows the repository in `path`, or None when `path` does not match `pattern`."""
+    match = pattern.fullmatch(path)
+    return (match.group(1) or "") if match else None
+
+
 class DownloadTooLarge(Exception):
     """A download passed its byte cap and was abandoned."""
 
@@ -166,7 +177,12 @@ class GitHubClient:
 
     @staticmethod
     def _next_link(response: requests.Response, path: str) -> tuple[str, dict[str, str]] | None:
-        """The path and query of the `rel="next"` page, if it is on the API and the same path."""
+        """The path and query of the `rel="next"` page, if it is on the API and the same list.
+
+        GitHub links later pages by the repository's numeric id (`/repositories/<id>/pulls`)
+        rather than its name (`/repos/<owner>/<repo>/pulls`). Either is the same list when the
+        rest of the path matches; only the query is taken from the link, and the next request
+        goes to our own path, checked as it was."""
         link = (response.links.get("next") or {}).get("url")
         if not link:
             return None
@@ -174,8 +190,10 @@ class GitHubClient:
         if target.scheme != "https" or target.hostname != API_HOST or target.port:
             raise GitHubUnavailable("GitHub linked to a page somewhere other than its API")
         if target.path != path:
-            raise GitHubUnavailable("GitHub linked to an unexpected page")
-        return target.path, dict(parse_qsl(target.query))
+            theirs, ours = _list_part(target.path, _BY_ID), _list_part(path, _BY_NAME)
+            if theirs is None or theirs != ours:
+                raise GitHubUnavailable("GitHub linked to an unexpected page")
+        return path, dict(parse_qsl(target.query))
 
     def _get_pages(
         self,

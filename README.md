@@ -25,6 +25,7 @@ GitHub, and what has only met mocks and fixtures:
 | Part | Checked against |
 |---|---|
 | Live-read gateway: a repository, `.gitmodules`, open pull requests (with ETag, a 304 on the second read), one pull request, forks through GraphQL | Real GitHub, with a personal token |
+| Pull request page reads: detail and `body_html`, timeline, review threads, commits, files and compare (several pages each), checks, annotations, job steps and log tail, list-row facts (GraphQL), media fetched with and without a range | Real GitHub, with a personal token, read only: two public pull requests |
 | `github_workflow` driver: `sync` and `artifacts`, read only | One completed real run |
 | Dispatch response field names | The current REST documentation only |
 | `github_workflow` dispatch and cancel | Mocked HTTP only |

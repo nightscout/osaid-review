@@ -366,6 +366,38 @@ def test_a_next_link_to_another_host_is_refused(gw, mocked):
     assert len(mocked.calls) == 1
 
 
+def test_a_next_link_by_repository_id_is_followed_on_our_own_path(gw, mocked):
+    """GitHub links later pages as /repositories/<id>/...: the same list, so its page number is
+    taken and the request goes to the path we built."""
+    path = "/repos/a/b/pulls"
+    mocked.get(
+        f"{API}{path}",
+        match=[responses.matchers.query_param_matcher({"sort": "updated"}, strict_match=False)],
+        json=[pull_json(1)],
+        headers={"Link": link("/repositories/123456/pulls", 2)},
+    )
+    mocked.get(
+        f"{API}{path}",
+        match=[responses.matchers.query_param_matcher({"page": "2"}, strict_match=False)],
+        json=[pull_json(2)],
+    )
+    page = gw.list_open_pulls("a/b", None)
+    assert [p.number for p in page.pulls] == [1, 2]
+    assert page.complete is True
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["/repositories/123456/issues", "/repositories/123456", "/repositories/x/pulls", "/user/repos"],
+)
+def test_a_next_link_by_id_to_another_list_is_refused(gw, mocked, target):
+    path = "/repos/a/b/pulls"
+    mocked.get(f"{API}{path}", json=[pull_json(1)], headers={"Link": link(target, 2)})
+    with pytest.raises(GitHubUnavailable):
+        gw.list_open_pulls("a/b", None)
+    assert len(mocked.calls) == 1
+
+
 def test_not_modified_on_the_first_page_stops_there(gw, mocked):
     mocked.get(f"{API}/repos/a/b/pulls", status=304)
     page = gw.list_open_pulls("a/b", 'W/"x"')
