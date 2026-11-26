@@ -83,7 +83,7 @@ def with_facts(spy, number, repo=TRIO, **values):
 def test_one_row_per_pull_request_newest_update_first(local_client, spy):
     html = page(local_client)
     # TandemKit's pull request is listed by Trio and Loop: still one row. OmnipodKit's too.
-    assert numbers(html) == [9001, 9004, 9002, 9003, 9005]
+    assert numbers(html) == [9004, 9001, 9002, 9003, 9005]
     assert html.count("Settings screen: show time of last pump contact") == 1
     assert 'aria-current="page">All projects</a>' in html
     for heading in ("Pull request", "Checks and review", "Agentic test"):
@@ -290,8 +290,8 @@ def test_the_needs_chip_and_the_sort_put_what_needs_a_test_first(local_client, s
     assert numbers(only) == [9004, 9002, 9005]
     assert 'name="needs" value="1" checked' in only
     assert numbers(page(local_client, "/?sort=needs")) == [9004, 9002, 9005, 9001, 9003]
-    assert numbers(page(local_client, "/?sort=updated")) == [9001, 9004, 9002, 9003, 9005]
-    assert numbers(page(local_client, "/?sort=oldest")) == [9005, 9003, 9002, 9004, 9001]
+    assert numbers(page(local_client, "/?sort=updated")) == [9004, 9001, 9002, 9003, 9005]
+    assert numbers(page(local_client, "/?sort=oldest")) == [9005, 9003, 9002, 9001, 9004]
 
 
 # ---------------------------------------------------------------- filters and sort
@@ -303,7 +303,7 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     assert '<option value="jwoglom/TandemKit" selected>' in by_repo
 
     mine = page(local_client, "/?mine=1")
-    assert numbers(mine) == [9001, 9004, 9005]  # example-dev's
+    assert numbers(mine) == [9004, 9001, 9005]  # example-dev's
     assert 'name="mine" value="1" checked' in mine
     switch(local_client, "sample-contributor")
     assert numbers(page(local_client, "/?mine=1")) == [9002]
@@ -313,7 +313,7 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     assert 'name="hide_drafts" value="1" checked' in no_drafts
     switch(local_client, "example-dev")
     both = page(local_client, "/p/trio/?mine=1&hide_drafts=1")
-    assert numbers(both) == [9001, 9004, 9005]
+    assert numbers(both) == [9004, 9001, 9005]
     unchecked = page(local_client)
     assert " checked" not in unchecked.split('class="chips"')[1].split("</div>")[0]
     # the repository list holds every repository of the projects shown, whatever the filter
