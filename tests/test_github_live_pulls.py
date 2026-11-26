@@ -952,6 +952,24 @@ def test_job_log_tail_strips_timestamps_and_colour_and_keeps_the_last_lines(gw, 
     assert tail == "line 197\nerror: something broke\nline 199"
 
 
+def test_job_log_tail_ends_at_the_last_error_not_the_clean_up(gw, mocked):
+    lines = [
+        "##[group]Run swiftlint",
+        "Linting 3 files",
+        "##[error]Process completed with exit code 2.",
+    ]
+    lines += ["Post job cleanup.", "[command]/usr/bin/git version", "Cleaning up orphan processes"]
+    serve_log(mocked, stamped(lines))
+    tail = gw.job_log_tail(REPO, 9, max_lines=2)
+    assert tail == "Linting 3 files\n##[error]Process completed with exit code 2."
+
+
+def test_job_log_tail_without_an_error_ends_before_the_clean_up(gw, mocked):
+    lines = ["Run tests", "All 12 passed", "", "Post job cleanup.", "Cleaning up orphan processes"]
+    serve_log(mocked, stamped(lines))
+    assert gw.job_log_tail(REPO, 9, max_lines=5) == "Run tests\nAll 12 passed"
+
+
 def test_job_log_tail_default_is_eighty_lines(gw, mocked):
     serve_log(mocked, stamped([f"l{n}" for n in range(100)]))
     tail = gw.job_log_tail(REPO, 9)

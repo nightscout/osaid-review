@@ -105,6 +105,7 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 _RANGE = re.compile(r"bytes=\d*-\d*")
 _CONTENT_RANGE = re.compile(r"bytes \d+-\d+/(\d+|\*)")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_CLEANUP = "Post job cleanup."  # where GitHub's clean-up after a job's steps starts
 _STAMP = re.compile(r"^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?")
 
 _ROLLUP = {
@@ -469,14 +470,27 @@ def _row_facts(node: dict[str, Any]) -> RowFacts:
 
 
 def _clean_log(raw: bytes, cut: bool, max_lines: int) -> str:
-    """The last `max_lines` lines of a log, without colour codes or the timestamp GitHub puts at
-    the start of each line. `cut` says the start of `raw` is mid-line and not the log's."""
+    """The last `max_lines` lines of a log that matter, without colour codes or the timestamp
+    GitHub puts at the start of each line. `cut` says the start of `raw` is mid-line and not the
+    log's.
+
+    A job's log ends with its clean-up (the checkout's "Post job cleanup.", orphan processes), so
+    its very end rarely says why the job failed. It is ended after its last error line instead,
+    or else just before the clean-up starts."""
     lines = raw.decode("utf-8", errors="replace").replace("\r", "").split("\n")
     if cut and len(lines) > 1:
         lines = lines[1:]
-    if lines and lines[-1] == "":
+    lines = [_STAMP.sub("", _ANSI.sub("", line)) for line in lines]
+    errors = [n for n, line in enumerate(lines) if line.startswith("##[error]")]
+    if errors:
+        lines = lines[: errors[-1] + 1]
+    else:
+        cleanup = next((n for n, line in enumerate(lines) if line == _CLEANUP), None)
+        if cleanup:
+            lines = lines[:cleanup]
+    while lines and lines[-1] == "":
         lines.pop()
-    return "\n".join(_STAMP.sub("", _ANSI.sub("", line)) for line in lines[-max_lines:])
+    return "\n".join(lines[-max_lines:])
 
 
 def _no_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
