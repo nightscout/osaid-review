@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the app on your machine with no configuration: a virtualenv from the locked
-# requirements, a SQLite database under data/, invented demo data, automatic sign-in as an
-# invented local user. Open http://localhost:8000/ (PORT changes the port).
+# requirements, a SQLite database under data/ (a folder of its own per mode), invented demo
+# data, automatic sign-in as an invented local user. Open http://localhost:8000/ (PORT changes
+# the port).
 #
 # Requires: uv (https://docs.astral.sh/uv/). No .env and no DATABASE_URL, so manage.py picks
 # osaid_review.settings_local. See the README for GITHUB_TOKEN and LOCAL_REAL_RUNS.

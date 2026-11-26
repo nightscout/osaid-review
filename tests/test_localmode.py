@@ -10,8 +10,10 @@ from osaid_review.localmode import (
     LIVE_READ,
     LIVE_RUNS,
     OFFLINE,
+    REAL_SIGN_IN,
     SQLITE_ENGINE,
     assert_local_safe,
+    data_dir_for,
     mode_from_env,
 )
 
@@ -56,11 +58,20 @@ def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
     clean = {
         k: v
         for k, v in os.environ.items()
-        if k not in ("DATABASE_URL", "DEBUG", "ALLOWED_HOSTS", "GITHUB_TOKEN", "LOCAL_REAL_RUNS")
+        if k
+        not in (
+            "DATABASE_URL",
+            "DEBUG",
+            "ALLOWED_HOSTS",
+            "GITHUB_TOKEN",
+            "LOCAL_REAL_RUNS",
+            "DATA_DIR",
+            "STORAGE_ROOT",
+        )
     }
     script = (
         "import osaid_review.settings_local as s; "
-        "print(s.LOCAL_MODE, s.DEBUG, s.DATABASES['default']['NAME'])"
+        "print(s.LOCAL_MODE, s.DEBUG, s.DATABASES['default']['NAME'], s.STORAGE_ROOT)"
     )
     return subprocess.run(
         [sys.executable, "-c", script],
@@ -75,15 +86,39 @@ def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
 def test_settings_local_loads_offline_with_no_configuration():
     result = _load_settings_local()
     assert result.returncode == 0, result.stderr
-    mode, debug, db_name = result.stdout.split()
+    mode, debug, db_name, _ = result.stdout.split()
     assert (mode, debug) == ("offline", "True")
     assert db_name.endswith("data/local.sqlite3")
 
 
-def test_settings_local_reads_the_mode_from_the_environment():
-    assert _load_settings_local(GITHUB_TOKEN="t").stdout.startswith("live-read")
-    both = _load_settings_local(GITHUB_TOKEN="t", LOCAL_REAL_RUNS="1")
+def test_settings_local_reads_the_mode_from_the_environment(tmp_path):
+    folder = str(tmp_path)
+    assert _load_settings_local(GITHUB_TOKEN="t", DATA_DIR=folder).stdout.startswith("live-read")
+    both = _load_settings_local(GITHUB_TOKEN="t", LOCAL_REAL_RUNS="1", DATA_DIR=folder)
     assert both.stdout.startswith("live-runs")
+
+
+def test_each_mode_has_its_own_folder_and_offline_keeps_data():
+    data = Path("data")
+    assert data_dir_for(OFFLINE, data) == data
+    folders = {data_dir_for(mode, data) for mode in (OFFLINE, LIVE_READ, LIVE_RUNS, REAL_SIGN_IN)}
+    assert len(folders) == 4
+    assert data_dir_for(LIVE_READ, data) == data / "live-read"
+
+
+def test_live_read_keeps_its_database_and_reports_apart_from_the_demo():
+    result = _load_settings_local(GITHUB_TOKEN="t")
+    assert result.returncode == 0, result.stderr
+    _, _, db_name, storage = result.stdout.split()
+    assert db_name.endswith("data/live-read/local.sqlite3")
+    assert storage.endswith("data/live-read")
+
+
+def test_a_data_dir_that_is_set_wins_over_the_mode_folder(tmp_path):
+    result = _load_settings_local(GITHUB_TOKEN="t", DATA_DIR=str(tmp_path))
+    assert result.returncode == 0, result.stderr
+    _, _, db_name, storage = result.stdout.split()
+    assert (Path(db_name), Path(storage)) == (tmp_path / "local.sqlite3", tmp_path)
 
 
 @pytest.mark.parametrize(

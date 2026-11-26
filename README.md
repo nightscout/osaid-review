@@ -16,6 +16,13 @@ and verdict) and signs you in as an invented user. The footer switches between i
 simulates a GitHub outage; a strip at the top of every page names the mode. Modes, commands and a
 tour of every screen and state: [docs/local-development.md](docs/local-development.md).
 
+To read real repositories and pull requests instead, with your own GitHub CLI sign-in
+(tests still run on the local stand-in, never on real machines):
+
+```sh
+GITHUB_TOKEN="$(gh auth token)" scripts/run_local.sh    # keeps its data in data/live-read/
+```
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and

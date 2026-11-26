@@ -35,6 +35,16 @@ LABELS = {
 }
 REAL_SIGN_IN_RUNS_LABEL = "Local: real GitHub sign-in — starts real runs on real machines"
 
+# Each mode keeps its database and reports in its own folder under data/, so invented pull
+# requests and demo runs never mix with real ones, and changing mode needs no setting. Offline
+# keeps data/ itself. DATA_DIR, when set, wins.
+DATA_SUBDIRS = {
+    OFFLINE: "",
+    LIVE_READ: "live-read",
+    LIVE_RUNS: "live-runs",
+    REAL_SIGN_IN: "real-sign-in",
+}
+
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 SQLITE_ENGINE = "django.db.backends.sqlite3"
 
@@ -79,6 +89,11 @@ def mode_from_env(github_token: str, real_runs: bool, real_sign_in: bool = False
     if not github_token:
         return OFFLINE
     return LIVE_RUNS if real_runs else LIVE_READ
+
+
+def data_dir_for(mode: str, data: Path) -> Path:
+    """The folder a local mode keeps its database and reports in, inside `data`."""
+    return data / DATA_SUBDIRS[mode]
 
 
 def label_for(mode: str, real_runs: bool = False) -> str:

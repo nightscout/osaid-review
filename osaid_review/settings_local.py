@@ -12,11 +12,17 @@ Local mode, from the environment:
              GITHUB_APP_CLIENT_SECRET, CONN_<DEFAULT>_APP_ID, CONN_<DEFAULT>_PRIVATE_KEY): people
              sign in with GitHub on http://localhost:8000, with no automatic sign-in and no
              switcher. Runs use the stand-in unless LOCAL_REAL_RUNS=1.
+
+Each mode keeps its database and reports in its own folder: data/ offline, data/live-read/,
+data/live-runs/ and data/real-sign-in/ (localmode.DATA_SUBDIRS). DATA_DIR, when set, wins.
 """
 
 import base64
 import hashlib
 import os
+from pathlib import Path
+
+import environ
 
 _LOCAL_ENV = {
     "SECRET_KEY": "local-only-not-a-secret",
@@ -32,15 +38,28 @@ from .localmode import (  # noqa: E402
     REAL_SIGN_IN,
     app_a_missing,
     assert_local_safe,
+    data_dir_for,
     default_connection_name,
     mode_from_env,
 )
+
+# The mode is read before the base settings load, because they place the database in DATA_DIR.
+# They read .env as well; reading it first here only changes the order.
+_BASE_DIR = Path(__file__).resolve().parent.parent
+environ.Env.read_env(_BASE_DIR / ".env")
+_env = environ.Env()
+_github_token = _env.str("GITHUB_TOKEN", default="")
+_real_runs = _env.bool("LOCAL_REAL_RUNS", default=False)
+_real_signin = _env.bool("LOCAL_REAL_SIGNIN", default=False)
+_mode = mode_from_env(_github_token, _real_runs, _real_signin)
+os.environ.setdefault("DATA_DIR", str(data_dir_for(_mode, _BASE_DIR / "data")))
+
 from .settings import *  # noqa: E402
 
 # Never written to a file or a log; read from the environment only
-GITHUB_TOKEN = env.str("GITHUB_TOKEN", default="")
-LOCAL_REAL_RUNS = env.bool("LOCAL_REAL_RUNS", default=False)
-LOCAL_REAL_SIGNIN = env.bool("LOCAL_REAL_SIGNIN", default=False)
+GITHUB_TOKEN = _github_token
+LOCAL_REAL_RUNS = _real_runs
+LOCAL_REAL_SIGNIN = _real_signin
 if LOCAL_REAL_SIGNIN:
     # Asked for, so a missing credential is an error and not a quiet fall back to invented people
     _missing = app_a_missing(os.environ, default_connection_name(PROJECTS_CONFIG))
@@ -48,7 +67,7 @@ if LOCAL_REAL_SIGNIN:
         raise ImproperlyConfigured(
             f"LOCAL_REAL_SIGNIN needs App A's credentials; not set: {', '.join(_missing)}."
         )
-LOCAL_MODE = mode_from_env(GITHUB_TOKEN, LOCAL_REAL_RUNS, LOCAL_REAL_SIGNIN)
+LOCAL_MODE = _mode
 
 assert_local_safe(DEBUG, DATABASES, ALLOWED_HOSTS)
 DATA_DIR.mkdir(parents=True, exist_ok=True)

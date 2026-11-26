@@ -16,9 +16,13 @@ every page names the mode, so a screenshot is never mistaken for the deployed to
 | Live read | `GITHUB_TOKEN="$(gh auth token)"` | Real repositories, pull requests and forks, read with your token | The stand-in |
 | Live runs | also `LOCAL_REAL_RUNS=1` | Real | **The strategy's real backend, on real machines, using your token.** The confirm page says so. Only for someone who owns the harness; it works only where your token has write access to the strategy's repository |
 
-Real GitHub sign-in is phase 2 and is not described here. Use another `DATA_DIR` when you change
-mode (`DATA_DIR=data/live GITHUB_TOKEN=... scripts/run_local.sh`): the demo runs belong to the
-invented pull requests, so in live read the Runs page starts empty.
+Real GitHub sign-in is phase 2 and is not described here.
+
+Each mode keeps its own database and reports: offline in `data/`, live read in `data/live-read/`,
+live runs in `data/live-runs/`. So invented pull requests and demo runs never mix with real ones,
+and switching mode is only a matter of the variables above. In live read the Runs page starts
+empty, because the demo runs belong to the invented pull requests. `DATA_DIR` chooses another
+folder.
 
 ## Commands
 

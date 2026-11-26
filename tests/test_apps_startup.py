@@ -4,6 +4,7 @@ turns off (automatic sign-in, the switcher), and that the local safety guard sti
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -225,7 +226,7 @@ def load_settings_local(**env: str) -> subprocess.CompletedProcess:
         k: v
         for k, v in os.environ.items()
         if not k.startswith(("CONN_", "GITHUB_", "LOCAL_", "SESSION_TOKEN"))
-        and k not in ("DATABASE_URL", "DEBUG", "ALLOWED_HOSTS")
+        and k not in ("DATABASE_URL", "DEBUG", "ALLOWED_HOSTS", "DATA_DIR", "STORAGE_ROOT")
     }
     script = (
         "import osaid_review.settings_local as s; "
@@ -233,14 +234,21 @@ def load_settings_local(**env: str) -> subprocess.CompletedProcess:
         "print(s.LOCAL_MODE, 'accounts.local.LocalAutoLoginMiddleware' in s.MIDDLEWARE, "
         "s.LOCAL_REAL_RUNS, s.GITHUB_STARTUP_CHECKS)"
     )
-    return subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=ROOT,
-        env={**clean, "DJANGO_SETTINGS_MODULE": "osaid_review.settings_local", **env},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    # A folder of its own: each mode would otherwise create its folder under data/
+    with tempfile.TemporaryDirectory() as data_dir:
+        return subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=ROOT,
+            env={
+                **clean,
+                "DJANGO_SETTINGS_MODULE": "osaid_review.settings_local",
+                "DATA_DIR": data_dir,
+                **env,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
 
 def test_the_credentials_alone_change_nothing_local_sign_in_stays_automatic():
