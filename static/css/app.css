@@ -313,6 +313,7 @@ details.passed > .checks { margin-top: 10px; }
 .md .contains-task-list { padding-left: 0.2em; }
 .md .task { list-style: none; } .md .task input { margin: 0 7px 0 0; vertical-align: -1px; }
 .md a.ext::after { content: "\2197"; font-size: 0.78em; margin-left: 1px; }
+.md a.ext:has(> img, > video)::after { content: none; }
 .md-media { margin: 0.7em 0 0; }
 .md-media img, .md-media video { display: block; max-width: 100%; width: auto; height: auto; max-height: 460px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); }
 .md-media figcaption { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
