@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 _override: Gateway | None = None
-_local: dict[tuple[Path, Path], Gateway] = {}
+_local: dict[tuple[Path, Path, Path], Gateway] = {}
 
 
 def set_gateway(gateway: Gateway | None) -> Gateway | None:
@@ -53,13 +53,17 @@ def _fixture_gateway() -> Gateway:
 
     from .fixtures import FixtureGateway, Identity
 
-    key = (Path(settings.GITHUB_FIXTURES_FILE), Path(settings.LOCAL_USERS_FILE))
+    key = (
+        Path(settings.GITHUB_FIXTURES_FILE),
+        Path(settings.LOCAL_USERS_FILE),
+        Path(settings.GITHUB_PULL_FIXTURES_FILE),
+    )
     if key not in _local:
         identities = {
             user.login: Identity(teams=set(user.teams), permissions=dict(user.permissions))
             for user in load_local_users()
         }
-        _local[key] = FixtureGateway.from_path(key[0], identities)
+        _local[key] = FixtureGateway.from_path(key[0], identities, pulls_path=key[2])
     return _local[key]
 
 

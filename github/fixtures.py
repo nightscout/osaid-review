@@ -18,6 +18,7 @@ from typing import Any
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
 
+from .fixture_pulls import FixturePullReads
 from .gateway import (
     PERMISSION_LEVELS,
     CannotCheck,
@@ -80,32 +81,57 @@ def _time(row: dict[str, Any], now: datetime) -> datetime:
     return now - timedelta(hours=float(row.get("updated_hours_ago", 1)))
 
 
-class FixtureGateway:
+class FixtureGateway(FixturePullReads):
     def __init__(
         self,
         repos: list[FixtureRepo],
         pulls: list[PullInfo],
         installed_orgs: set[str],
         identities: dict[str, Identity],
+        pull_data: dict[str, Any] | None = None,
+        media_dir: Path | None = None,
+        now: datetime | None = None,
     ) -> None:
         self._repos = {r.info.full_name.lower(): r for r in repos}
         self.pulls = pulls
         self.installed_orgs = {org.lower() for org in installed_orgs}
         self.identities = dict(identities)
+        self._setup_pull_reads(pull_data, media_dir, now or datetime.now(UTC))
 
     # ---- building it from a file
 
     @classmethod
     def from_path(
-        cls, path: Path, identities: dict[str, Identity], now: datetime | None = None
+        cls,
+        path: Path,
+        identities: dict[str, Identity],
+        now: datetime | None = None,
+        pulls_path: Path | None = None,
     ) -> "FixtureGateway":
+        """`pulls_path` is the file of hand-written pull request histories; without it every
+        history is invented from the pull request's name. Its media are in `media/` beside it."""
         with Path(path).open("rb") as handle:
             data = tomllib.load(handle)
-        return cls.from_data(data, identities, now)
+        pull_data = None
+        if pulls_path is not None:
+            with Path(pulls_path).open("rb") as handle:
+                pull_data = tomllib.load(handle)
+        return cls.from_data(
+            data,
+            identities,
+            now,
+            pull_data=pull_data,
+            media_dir=Path(pulls_path).parent / "media" if pulls_path is not None else None,
+        )
 
     @classmethod
     def from_data(
-        cls, data: dict[str, Any], identities: dict[str, Identity], now: datetime | None = None
+        cls,
+        data: dict[str, Any],
+        identities: dict[str, Identity],
+        now: datetime | None = None,
+        pull_data: dict[str, Any] | None = None,
+        media_dir: Path | None = None,
     ) -> "FixtureGateway":
         now = now or datetime.now(UTC)
         orgs = {org.lower() for org in data.get("installed_orgs", [])}
@@ -127,7 +153,7 @@ class FixtureGateway:
             )
             installed = bool(row.get("installed", owner.lower() in orgs))
             repos.append(FixtureRepo(info, installed, dict(row.get("gitmodules", {}))))
-        gateway = cls(repos, [], orgs, identities)
+        gateway = cls(repos, [], orgs, identities, pull_data, media_dir, now)
         gateway.pulls = [gateway._pull(row, now) for row in data.get("pulls", [])]
         return gateway
 

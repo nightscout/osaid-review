@@ -277,13 +277,22 @@ number = 9004
 head_sha = "4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7"
 title = "Settings screen: show time of last pump contact"
 body = """
-Adds a row to the pump settings screen that shows when the app last heard from the pump, as a relative time ("5 minutes ago") that updates while the screen is open.
+Adds a **Last contact** row to the pump settings screen, showing when the app last heard from the pump as a relative time (“5 minutes ago”) that updates while the screen is open.
+
+### Testing
+
+1. Pair with the pump emulator.
+2. Open **Settings › Pump**.
+3. Check that the row changes after the next status poll.
+
+Closes #8990.
 """
 author = "example-dev"
 association = "MEMBER"
 head_ref = "last-contact-row"
 base_ref = "main"
-updated_hours_ago = 5
+# Its history (fixtures/github_pulls.toml) ends with an approval an hour ago
+updated_hours_ago = 1
 
 [[pulls]]
 repo = "loopandlearn/OmnipodKit"

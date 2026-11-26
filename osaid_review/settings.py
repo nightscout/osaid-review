@@ -126,6 +126,8 @@ LOGGING = {
 # The files of invented users and invented GitHub data, read only in local mode
 LOCAL_USERS_FILE = BASE_DIR / "config" / "local_users.toml"
 GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
+# Hand-written histories of pull requests, with the images and videos they show in fixtures/media/
+GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
 
 # Sign-in and the access check. A person's access to each project is read from GitHub at
 # sign-in and again once it is this many seconds old.

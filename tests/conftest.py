@@ -10,6 +10,7 @@ from github.fixtures import FixtureGateway, Identity
 from osaid_review.localmode import OFFLINE
 
 SHIPPED_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "github.toml"
+SHIPPED_PULL_FIXTURES = SHIPPED_FIXTURES.with_name("github_pulls.toml")
 
 
 def _reload_urls() -> None:
@@ -52,7 +53,7 @@ def local_client(local_mode) -> Client:
 
 def make_gateway(**identities: Identity) -> FixtureGateway:
     """The shipped invented GitHub data, with the given people (`name=Identity(...)`)."""
-    return FixtureGateway.from_path(SHIPPED_FIXTURES, identities)
+    return FixtureGateway.from_path(SHIPPED_FIXTURES, identities, pulls_path=SHIPPED_PULL_FIXTURES)
 
 
 @pytest.fixture

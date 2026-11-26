@@ -1,0 +1,837 @@
+# Invented pull request histories for local mode (no network), beside fixtures/github.toml.
+#
+# Only two things are written out here. The first is the history of jwoglom/TandemKit#9004:
+# three commits, the diff of every range of them, a conversation with every kind of body GitHub
+# renders, threads on the code, and the checks of each commit. The second is the one pull
+# request whose workflows are held back for approval. Every other pull request in github.toml
+# gets a history invented from its name (github/fixture_synth.py).
+#
+# Everything is invented: the people, the code, the messages. Bodies are GitHub's own HTML
+# rendering as the API sends it, tokens in image URLs included (these are not real), and are
+# passed through the sanitiser before they are shown. Times are "hours_ago", resolved when the
+# gateway is made. A pull request is named "repo#number"; a commit by any unique prefix.
+#
+# Patches: a line that is empty means a blank line of context (git writes one space, which
+# editors strip), " " is a space that must survive, and there is no final newline.
+
+[[pulls]]
+pull = "jwoglom/TandemKit#9004"
+base_sha = "b3c9e41f07d25a68c1e0f9b4a73d52e8061c4f9a"
+created_hours_ago = 144
+body_html = '''
+<p dir="auto">Adds a <strong>Last contact</strong> row to the pump settings screen, showing when the app last heard from the pump as a relative time (“5 minutes ago”) that updates while the screen is open.</p>
+<h3 dir="auto">Testing</h3>
+<ol dir="auto">
+<li>Pair with the pump emulator.</li>
+<li>Open <strong>Settings › Pump</strong>.</li>
+<li>Check that the row changes after the next status poll.</li>
+</ol>
+<p dir="auto">Closes <a class="issue-link js-issue-link" data-error-text="Failed to load title" data-id="1000008990" data-permission-text="Title is private" data-url="https://github.com/jwoglom/TandemKit/issues/8990" data-hovercard-type="issue" data-hovercard-url="/jwoglom/TandemKit/issues/8990/hovercard" href="https://github.com/jwoglom/TandemKit/issues/8990">#8990</a>.</p>
+'''
+
+# ---------------------------------------------------------------- commits
+
+[[commits]]
+pull = "jwoglom/TandemKit#9004"
+sha = "a17c3d0e5f6b8294c1d3a7e0b9f2c4d68e1a5b37"
+message = """
+Add the last-contact row
+
+The pump manager records when each status response arrives, and the settings screen shows it under Status.
+
+The time is a clock time for now."""
+author = "example-dev"
+authored_hours_ago = 125
+committed_hours_ago = 122
+
+[[commits]]
+pull = "jwoglom/TandemKit#9004"
+sha = "e02d6b1c9a47f3d85b0a6c21e4f79d83a5b0c612"
+message = """
+Format the time as relative
+
+Shows “5 minutes ago” instead of a clock time, and updates every minute while the screen is open."""
+author = "example-dev"
+authored_hours_ago = 123
+committed_hours_ago = 121
+
+[[commits]]
+pull = "jwoglom/TandemKit#9004"
+sha = "4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7"
+message = """
+Say “Waiting for pump” before the first status
+
+Before the first status the row said “Never”, which read as if the pump had never been paired.
+
+Adds tests for both labels."""
+author = "example-dev"
+authored_hours_ago = 74.5
+committed_hours_ago = 74
+
+# ---------------------------------------------------------------- the conversation
+# (the commits above are added to it by the gateway)
+
+[[events]]
+pull = "jwoglom/TandemKit#9004"
+kind = "review"
+hours_ago = 100
+actor = "another-example"
+review_state = "changes_requested"
+review_comments = 2
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#pullrequestreview-2900000001"
+body_html = '''
+<p dir="auto">The row says <strong>Never</strong> right after pairing, until the first status poll comes back. Could it say <em>Waiting for pump</em> instead?</p>
+<div class="highlight highlight-source-swift notranslate position-relative overflow-auto" dir="auto"><pre><span class="pl-k">case</span> .<span class="pl-c1">none</span>: <span class="pl-k">return</span> <span class="pl-s">"Never"</span></pre></div>
+<p dir="auto">Also, does the relative time keep updating if the screen stays open for more than an hour?</p>
+'''
+
+[[events]]
+pull = "jwoglom/TandemKit#9004"
+kind = "comment"
+hours_ago = 73.8
+actor = "example-dev"
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#issuecomment-4710000001"
+body_html = '''
+<p dir="auto">Fixed in <a class="commit-link" data-hovercard-type="commit" data-hovercard-url="https://github.com/jwoglom/TandemKit/commit/4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7/hovercard" href="https://github.com/jwoglom/TandemKit/commit/4d2e8f6a0c1b3957e8d7c6b5a4f3e2d1c0b9a8f7"><tt>4d2e8f6</tt></a>: before the first poll the row now says <em>Waiting for pump</em>. <a class="user-mention notranslate" data-hovercard-type="user" data-hovercard-url="/users/another-example/hovercard" data-octo-click="hovercard-link-click" data-octo-dimensions="link_type:self" href="https://github.com/another-example">@another-example</a></p>
+<ul class="contains-task-list">
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" checked=""> Waiting for pump before the first status</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox" checked=""> Updates every minute while the screen is open</li>
+<li class="task-list-item"><input type="checkbox" id="" disabled="" class="task-list-item-checkbox"> Check on a real Mobi (I only have the emulator)</li>
+</ul>
+<p dir="auto">Pairing with the emulator:</p>
+<p dir="auto"><video src="https://private-user-images.githubusercontent.com/4100001/392150002-a3f94d17-6c08-4e5b-8d21-b70c5e9a1f34.mp4?jwt=invented-token-for-local-demo" data-canonical-src="https://github.com/user-attachments/assets/a3f94d17-6c08-4e5b-8d21-b70c5e9a1f34" controls="controls" muted="muted" class="d-block rounded-bottom-2 border-top width-fit" style="max-height:640px; min-height: 200px"></video></p>
+<p dir="auto">And the settings screen afterwards:</p>
+<p dir="auto"><a target="_blank" rel="noopener noreferrer" href="https://private-user-images.githubusercontent.com/4100001/392150001-5e8b1c7a-2d94-4f60-b3a1-9c7d0e4f6a82.png?jwt=invented-token-for-local-demo"><img src="https://private-user-images.githubusercontent.com/4100001/392150001-5e8b1c7a-2d94-4f60-b3a1-9c7d0e4f6a82.png?jwt=invented-token-for-local-demo" alt="The pump settings screen with the Last contact row" style="max-width: 100%;"></a></p>
+'''
+
+[[events]]
+pull = "jwoglom/TandemKit#9004"
+kind = "comment"
+hours_ago = 73.6
+actor = "github-actions[bot]"
+actor_is_bot = true
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#issuecomment-4710000002"
+body_html = '''
+<p dir="auto"><strong>Build artifacts for <code class="notranslate">4d2e8f6</code> are ready</strong></p>
+<p dir="auto">The simulator build of <code class="notranslate">4d2e8f6</code> is attached to the workflow run for 7 days.</p>
+'''
+
+[[events]]
+pull = "jwoglom/TandemKit#9004"
+kind = "comment"
+hours_ago = 8
+actor = "example-dev"
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#issuecomment-4710000003"
+body_html = '''
+<p dir="auto">The simulator run came back without a verdict. Starting another one with the watch turned off:</p>
+<pre class="notranslate"><code>pump: emulated
+watch: off
+</code></pre>
+'''
+
+[[events]]
+pull = "jwoglom/TandemKit#9004"
+kind = "review"
+hours_ago = 1
+actor = "another-example"
+review_state = "approved"
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#pullrequestreview-2900000002"
+body_html = '''
+<p dir="auto">Looks right on my phone too.</p>
+'''
+
+# ---------------------------------------------------------------- threads on the code
+
+[[threads]]
+pull = "jwoglom/TandemKit#9004"
+path = "TandemKit/Settings/PumpSettingsView.swift"
+line = 114
+original_line = 114
+side = "RIGHT"
+resolved = false
+outdated = false
+commit = "a17c3d0"
+
+[[threads.comments]]
+author = "another-example"
+hours_ago = 100
+review_id = 2900000001
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#discussion_r3100000001"
+body_html = '''
+<p dir="auto">Should this sit above Status? Last contact is what people look for first.</p>
+'''
+
+[[threads.comments]]
+author = "example-dev"
+hours_ago = 99
+review_id = 2900000003
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#discussion_r3100000002"
+body_html = '''
+<p dir="auto">Keeping it next to Status so the two read together.</p>
+'''
+
+[[threads]]
+pull = "jwoglom/TandemKit#9004"
+path = "TandemKit/Settings/LastContactRow.swift"
+line = 9
+original_line = 9
+side = "RIGHT"
+resolved = true
+outdated = false
+commit = "e02d6b1"
+
+[[threads.comments]]
+author = "another-example"
+hours_ago = 100
+review_id = 2900000001
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#discussion_r3100000003"
+body_html = '''
+<p dir="auto">Does the timer keep running after the screen closes?</p>
+'''
+
+[[threads.comments]]
+author = "example-dev"
+hours_ago = 99
+review_id = 2900000004
+html_url = "https://github.com/jwoglom/TandemKit/pull/9004#discussion_r3100000004"
+body_html = '''
+<p dir="auto">No: <code class="notranslate">autoconnect()</code> stops it when the view goes away. Checked in Instruments.</p>
+'''
+
+# ---------------------------------------------------------------- checks
+# a17c3d0 has none. e02d6b1: two failed, three passed. 4d2e8f6 (the head): one failed, one still
+# running, four passed, the DCO status among them.
+
+[[checks]]
+pull = "jwoglom/TandemKit#9004"
+commit = "e02d6b1"
+
+[[checks.runs]]
+id = 73000000201
+run = 82000000011
+workflow = "lint"
+name = "SwiftLint"
+conclusion = "failure"
+started_hours_ago = 120.9
+seconds = 70
+annotations = [
+  { path = "TandemKit/Settings/PumpSettingsView.swift", line = 118, message = "Lines should not have trailing whitespace (trailing_whitespace)", title = "Trailing Whitespace Violation" },
+]
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 1 },
+  { name = "Install SwiftLint", conclusion = "success", seconds = 18 },
+  { name = "Run SwiftLint", conclusion = "failure", seconds = 46 },
+  { name = "Upload the SARIF report", conclusion = "skipped" },
+]
+log = '''
+Linting Swift files in current working directory
+Linting 'TandemPumpManager+Status.swift' (41/43)
+Linting 'LastContactRow.swift' (42/43)
+Linting 'PumpSettingsView.swift' (43/43)
+TandemKit/Settings/PumpSettingsView.swift:118:1: error: Trailing Whitespace Violation: Lines should not have trailing whitespace (trailing_whitespace)
+Done linting! Found 1 violation, 1 serious in 43 files.
+Error: Process completed with exit code 2.
+'''
+
+[[checks.runs]]
+id = 73000000202
+run = 82000000012
+workflow = "build"
+name = "TandemKit (iOS 18)"
+conclusion = "success"
+started_hours_ago = 120.9
+seconds = 461
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 3 },
+  { name = "Check out the code", conclusion = "success", seconds = 4 },
+  { name = "Select Xcode 16", conclusion = "success", seconds = 1 },
+  { name = "Build", conclusion = "success", seconds = 449 },
+  { name = "Archive the build log", conclusion = "success", seconds = 4 },
+]
+log = '''
+Compiling sources (48/48)
+Build succeeded.
+'''
+
+[[checks.runs]]
+id = 73000000203
+run = 82000000013
+workflow = "build"
+name = "TandemKit (iOS 17)"
+conclusion = "success"
+started_hours_ago = 120.9
+seconds = 432
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Select Xcode 15", conclusion = "success", seconds = 1 },
+  { name = "Build", conclusion = "success", seconds = 422 },
+  { name = "Archive the build log", conclusion = "success", seconds = 4 },
+]
+log = '''
+Compiling sources (48/48)
+Build succeeded.
+'''
+
+[[checks.runs]]
+id = 73000000204
+run = 82000000014
+workflow = "test"
+name = "unit tests (iOS 18)"
+conclusion = "failure"
+started_hours_ago = 120.9
+seconds = 242
+annotations = [
+  { path = "TandemKitTests/PumpSettingsViewModelTests.swift", line = 31, message = "XCTAssertEqual failed: (\"Reservoir\") is not equal to (\"Last contact\")", title = "testRowOrder" },
+]
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Run tests", conclusion = "failure", seconds = 234 },
+  { name = "Upload test results", conclusion = "skipped" },
+]
+log = '''
+Test Suite 'All tests' started
+Test Case '-[TandemKitTests.PumpSettingsViewModelTests testRowOrder]' started.
+TandemKitTests/PumpSettingsViewModelTests.swift:31: error: -[TandemKitTests.PumpSettingsViewModelTests testRowOrder] : XCTAssertEqual failed: ("Reservoir") is not equal to ("Last contact")
+Test Suite 'All tests' failed.
+Executed 38 tests, with 1 failure.
+Error: Process completed with exit code 65.
+'''
+
+[[checks.runs]]
+id = 73000000205
+run = 82000000015
+workflow = "CodeQL"
+name = "analyze (swift)"
+conclusion = "success"
+started_hours_ago = 120.9
+seconds = 595
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 3 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Initialize CodeQL", conclusion = "success", seconds = 12 },
+  { name = "Perform analysis", conclusion = "success", seconds = 570 },
+  { name = "Upload results", conclusion = "success", seconds = 7 },
+]
+log = '''
+Analysis started.
+Analysis succeeded.
+'''
+
+[[checks]]
+pull = "jwoglom/TandemKit#9004"
+commit = "4d2e8f6"
+
+[[checks.runs]]
+id = 73000000101
+run = 82000000001
+workflow = "lint"
+name = "SwiftLint"
+conclusion = "failure"
+started_hours_ago = 73.9
+seconds = 72
+annotations = [
+  { path = "TandemKit/Settings/LastContactRow.swift", line = 22, message = "Line should be 120 characters or less; currently 137 (line_length)", title = "Line Length Violation" },
+  { path = "TandemKit/Settings/PumpSettingsView.swift", line = 118, message = "Lines should not have trailing whitespace (trailing_whitespace)", title = "Trailing Whitespace Violation" },
+]
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 1 },
+  { name = "Install SwiftLint", conclusion = "success", seconds = 18 },
+  { name = "Run SwiftLint", conclusion = "failure", seconds = 47 },
+  { name = "Upload the SARIF report", conclusion = "skipped" },
+]
+log = '''
+Linting Swift files in current working directory
+Linting 'TandemPumpManager+Status.swift' (41/44)
+Linting 'LastContactRow.swift' (42/44)
+Linting 'PumpSettingsView.swift' (43/44)
+Linting 'LastContactRowTests.swift' (44/44)
+TandemKit/Settings/LastContactRow.swift:22:1: error: Line Length Violation: Line should be 120 characters or less; currently it has 137 characters (line_length)
+TandemKit/Settings/PumpSettingsView.swift:118:1: error: Trailing Whitespace Violation: Lines should not have trailing whitespace (trailing_whitespace)
+Done linting! Found 2 violations, 2 serious in 44 files.
+Error: Process completed with exit code 2.
+'''
+
+[[checks.runs]]
+id = 73000000102
+run = 82000000002
+workflow = "build"
+name = "TandemKit (iOS 18)"
+status = "in_progress"
+started_hours_ago = 0.1
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 3 },
+  { name = "Check out the code", conclusion = "success", seconds = 4 },
+  { name = "Select Xcode 16", conclusion = "success", seconds = 1 },
+  { name = "Build", status = "in_progress" },
+  { name = "Archive the build log", status = "queued" },
+]
+log = '''
+Compiling sources (31/48)
+'''
+
+[[checks.runs]]
+id = 73000000103
+run = 82000000003
+workflow = "build"
+name = "TandemKit (iOS 17)"
+conclusion = "success"
+started_hours_ago = 73.9
+seconds = 425
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Select Xcode 15", conclusion = "success", seconds = 1 },
+  { name = "Build", conclusion = "success", seconds = 415 },
+  { name = "Archive the build log", conclusion = "success", seconds = 4 },
+]
+log = '''
+Compiling sources (48/48)
+Build succeeded.
+'''
+
+[[checks.runs]]
+id = 73000000104
+run = 82000000004
+workflow = "test"
+name = "unit tests (iOS 18)"
+conclusion = "success"
+started_hours_ago = 73.9
+seconds = 271
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 2 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Run tests", conclusion = "success", seconds = 258 },
+  { name = "Upload test results", conclusion = "success", seconds = 8 },
+]
+log = '''
+Test Suite 'All tests' started
+Test Suite 'All tests' passed.
+Executed 40 tests, with 0 failures.
+'''
+
+[[checks.runs]]
+id = 73000000105
+run = 82000000005
+workflow = "CodeQL"
+name = "analyze (swift)"
+conclusion = "success"
+started_hours_ago = 73.9
+seconds = 612
+steps = [
+  { name = "Set up job", conclusion = "success", seconds = 3 },
+  { name = "Check out the code", conclusion = "success", seconds = 3 },
+  { name = "Initialize CodeQL", conclusion = "success", seconds = 12 },
+  { name = "Perform analysis", conclusion = "success", seconds = 587 },
+  { name = "Upload results", conclusion = "success", seconds = 7 },
+]
+log = '''
+Analysis started.
+Analysis succeeded.
+'''
+
+[[checks.statuses]]
+context = "DCO"
+state = "success"
+description = "All commits are signed off"
+target_url = "https://dco-check.example.org/details/jwoglom/TandemKit/9004"
+updated_hours_ago = 73.9
+
+# ---------------------------------------------------------------- held for approval
+
+# A first-time contributor's pull request: GitHub runs no workflow until a maintainer says so.
+[[pending_approval]]
+pull = "nightscout/nocturne#9020"
+workflows = 2
+url = "https://github.com/nightscout/nocturne/actions?query=event%3Apull_request+is%3Aaction_required"
+
+# ---------------------------------------------------------------- images and videos
+# Files in fixtures/media/ (made by make_media.py), by the URLs the HTML above names them by.
+# Only the host and the path are matched.
+
+[[media]]
+file = "pump-settings.png"
+urls = [
+  "https://private-user-images.githubusercontent.com/4100001/392150001-5e8b1c7a-2d94-4f60-b3a1-9c7d0e4f6a82.png",
+]
+
+[[media]]
+file = "pump-settings.mp4"
+urls = [
+  "https://private-user-images.githubusercontent.com/4100001/392150002-a3f94d17-6c08-4e5b-8d21-b70c5e9a1f34.mp4",
+  "https://github.com/user-attachments/assets/a3f94d17-6c08-4e5b-8d21-b70c5e9a1f34",
+]
+
+# ---------------------------------------------------------------- the diffs
+# Files changed by each range of commits (first to last). A single commit's diff is the range of
+# just that commit; the whole pull request is a17c3d0 to 4d2e8f6.
+
+# ---- commits a17c3d0..a17c3d0
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "a17c3d0"
+last = "a17c3d0"
+
+[[ranges.files]]
+path = "TandemKit/PumpManager/TandemPumpManager+Status.swift"
+status = "modified"
+patch = """
+@@ -58,7 +58,13 @@ extension TandemPumpManager {
+     func didReceive(status: PumpStatusResponse) {
+         state.reservoir = status.insulinRemaining
+         state.batteryPercent = status.battery
++        state.lastContact = Date()
+         notifyDelegateOfStateChange()
+     }
++
++    /// When the pump last answered a status request, or nil before the first answer.
++    var lastContact: Date? {
++        state.lastContact
++    }
+ 
+     func pumpDidDisconnect() {"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,21 @@
++import SwiftUI
++import TandemCore
++
++/// A row on the pump settings screen: when the app last heard from the pump.
++struct LastContactRow: View {
++    let lastContact: Date?
++
++    var body: some View {
++        HStack {
++            Text("Last contact")
++            Spacer()
++            Text(label)
++                .foregroundColor(.secondary)
++        }
++    }
++
++    private var label: String {
++        guard let lastContact else { return "Never" }
++        return lastContact.formatted(date: .omitted, time: .shortened)
++    }
++}"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/PumpSettingsView.swift"
+status = "modified"
+patch = """
+@@ -112,6 +112,11 @@ struct PumpSettingsView: View {
+         Section {
+             StatusRow(status: viewModel.status)
+-            ReservoirRow(units: viewModel.reservoir)
++            LastContactRow(lastContact: viewModel.lastContact)
++            ReservoirRow(units: viewModel.reservoir)
++
++            if viewModel.showsBattery {
++                BatteryRow(percent: viewModel.battery)\u0020
++            }
+         }
+         Section(header: Text("Delivery")) {
+             BasalRatesRow(schedule: viewModel.basalSchedule)"""
+
+# ---- commits a17c3d0..e02d6b1
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "a17c3d0"
+last = "e02d6b1"
+
+[[ranges.files]]
+path = "TandemKit/PumpManager/TandemPumpManager+Status.swift"
+status = "modified"
+patch = """
+@@ -58,7 +58,13 @@ extension TandemPumpManager {
+     func didReceive(status: PumpStatusResponse) {
+         state.reservoir = status.insulinRemaining
+         state.batteryPercent = status.battery
++        state.lastContact = Date()
+         notifyDelegateOfStateChange()
+     }
++
++    /// When the pump last answered a status request, or nil before the first answer.
++    var lastContact: Date? {
++        state.lastContact
++    }
+ 
+     func pumpDidDisconnect() {"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,25 @@
++import SwiftUI
++import TandemCore
++
++/// A row on the pump settings screen: when the app last heard from the pump.
++struct LastContactRow: View {
++    let lastContact: Date?
++    @State private var now = Date()
++
++    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
++
++    var body: some View {
++        HStack {
++            Text("Last contact")
++            Spacer()
++            Text(label)
++                .foregroundColor(.secondary)
++        }
++        .onReceive(timer) { now = $0 }
++    }
++
++    private var label: String {
++        guard let lastContact else { return "Never" }
++        return RelativeDateTimeFormatter().localizedString(for: lastContact, relativeTo: now)
++    }
++}"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/PumpSettingsView.swift"
+status = "modified"
+patch = """
+@@ -112,6 +112,11 @@ struct PumpSettingsView: View {
+         Section {
+             StatusRow(status: viewModel.status)
+-            ReservoirRow(units: viewModel.reservoir)
++            LastContactRow(lastContact: viewModel.lastContact)
++            ReservoirRow(units: viewModel.reservoir)
++
++            if viewModel.showsBattery {
++                BatteryRow(percent: viewModel.battery)\u0020
++            }
+         }
+         Section(header: Text("Delivery")) {
+             BasalRatesRow(schedule: viewModel.basalSchedule)"""
+
+# ---- commits a17c3d0..4d2e8f6
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "a17c3d0"
+last = "4d2e8f6"
+
+[[ranges.files]]
+path = "TandemKit/PumpManager/TandemPumpManager+Status.swift"
+status = "modified"
+patch = """
+@@ -58,7 +58,13 @@ extension TandemPumpManager {
+     func didReceive(status: PumpStatusResponse) {
+         state.reservoir = status.insulinRemaining
+         state.batteryPercent = status.battery
++        state.lastContact = Date()
+         notifyDelegateOfStateChange()
+     }
++
++    /// When the pump last answered a status request, or nil before the first answer.
++    var lastContact: Date? {
++        state.lastContact
++    }
+ 
+     func pumpDidDisconnect() {"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,25 @@
++import SwiftUI
++import TandemCore
++
++/// A row on the pump settings screen: when the app last heard from the pump.
++struct LastContactRow: View {
++    let lastContact: Date?
++    @State private var now = Date()
++
++    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
++
++    var body: some View {
++        HStack {
++            Text("Last contact")
++            Spacer()
++            Text(label)
++                .foregroundColor(.secondary)
++        }
++        .onReceive(timer) { now = $0 }
++    }
++
++    private var label: String {
++        guard let lastContact else { return NSLocalizedString("Waiting for pump", comment: "Last contact row, before the first status") }
++        return RelativeDateTimeFormatter().localizedString(for: lastContact, relativeTo: now)
++    }
++}"""
+
+[[ranges.files]]
+path = "TandemKit/Settings/PumpSettingsView.swift"
+status = "modified"
+patch = """
+@@ -112,6 +112,11 @@ struct PumpSettingsView: View {
+         Section {
+             StatusRow(status: viewModel.status)
+-            ReservoirRow(units: viewModel.reservoir)
++            LastContactRow(lastContact: viewModel.lastContact)
++            ReservoirRow(units: viewModel.reservoir)
++
++            if viewModel.showsBattery {
++                BatteryRow(percent: viewModel.battery)\u0020
++            }
+         }
+         Section(header: Text("Delivery")) {
+             BasalRatesRow(schedule: viewModel.basalSchedule)"""
+
+[[ranges.files]]
+path = "TandemKitTests/LastContactRowTests.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,14 @@
++import XCTest
++@testable import TandemKit
++
++final class LastContactRowTests: XCTestCase {
++    func testBeforeTheFirstStatusSaysWaiting() {
++        let row = LastContactRow(lastContact: nil)
++        XCTAssertEqual(row.labelForTesting, "Waiting for pump")
++    }
++
++    func testAfterAStatusSaysHowLongAgo() {
++        let row = LastContactRow(lastContact: Date(timeIntervalSinceNow: -300))
++        XCTAssertEqual(row.labelForTesting, "5 minutes ago")
++    }
++}"""
+
+# ---- commits e02d6b1..e02d6b1
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "e02d6b1"
+last = "e02d6b1"
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "modified"
+patch = """
+@@ -4,6 +4,9 @@
+ /// A row on the pump settings screen: when the app last heard from the pump.
+ struct LastContactRow: View {
+     let lastContact: Date?
++    @State private var now = Date()
++
++    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+ 
+     var body: some View {
+         HStack {
+@@ -12,10 +15,11 @@
+             Text(label)
+                 .foregroundColor(.secondary)
+         }
++        .onReceive(timer) { now = $0 }
+     }
+ 
+     private var label: String {
+         guard let lastContact else { return "Never" }
+-        return lastContact.formatted(date: .omitted, time: .shortened)
++        return RelativeDateTimeFormatter().localizedString(for: lastContact, relativeTo: now)
+     }
+ }"""
+
+# ---- commits e02d6b1..4d2e8f6
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "e02d6b1"
+last = "4d2e8f6"
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "modified"
+patch = """
+@@ -4,6 +4,9 @@
+ /// A row on the pump settings screen: when the app last heard from the pump.
+ struct LastContactRow: View {
+     let lastContact: Date?
++    @State private var now = Date()
++
++    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+ 
+     var body: some View {
+         HStack {
+@@ -12,10 +15,11 @@
+             Text(label)
+                 .foregroundColor(.secondary)
+         }
++        .onReceive(timer) { now = $0 }
+     }
+ 
+     private var label: String {
+-        guard let lastContact else { return "Never" }
+-        return lastContact.formatted(date: .omitted, time: .shortened)
++        guard let lastContact else { return NSLocalizedString("Waiting for pump", comment: "Last contact row, before the first status") }
++        return RelativeDateTimeFormatter().localizedString(for: lastContact, relativeTo: now)
+     }
+ }"""
+
+[[ranges.files]]
+path = "TandemKitTests/LastContactRowTests.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,14 @@
++import XCTest
++@testable import TandemKit
++
++final class LastContactRowTests: XCTestCase {
++    func testBeforeTheFirstStatusSaysWaiting() {
++        let row = LastContactRow(lastContact: nil)
++        XCTAssertEqual(row.labelForTesting, "Waiting for pump")
++    }
++
++    func testAfterAStatusSaysHowLongAgo() {
++        let row = LastContactRow(lastContact: Date(timeIntervalSinceNow: -300))
++        XCTAssertEqual(row.labelForTesting, "5 minutes ago")
++    }
++}"""
+
+# ---- commits 4d2e8f6..4d2e8f6
+[[ranges]]
+pull = "jwoglom/TandemKit#9004"
+first = "4d2e8f6"
+last = "4d2e8f6"
+
+[[ranges.files]]
+path = "TandemKit/Settings/LastContactRow.swift"
+status = "modified"
+patch = """
+@@ -19,7 +19,7 @@
+     }
+ 
+     private var label: String {
+-        guard let lastContact else { return "Never" }
++        guard let lastContact else { return NSLocalizedString("Waiting for pump", comment: "Last contact row, before the first status") }
+         return RelativeDateTimeFormatter().localizedString(for: lastContact, relativeTo: now)
+     }
+ }"""
+
+[[ranges.files]]
+path = "TandemKitTests/LastContactRowTests.swift"
+status = "added"
+patch = """
+@@ -0,0 +1,14 @@
++import XCTest
++@testable import TandemKit
++
++final class LastContactRowTests: XCTestCase {
++    func testBeforeTheFirstStatusSaysWaiting() {
++        let row = LastContactRow(lastContact: nil)
++        XCTAssertEqual(row.labelForTesting, "Waiting for pump")
++    }
++
++    func testAfterAStatusSaysHowLongAgo() {
++        let row = LastContactRow(lastContact: Date(timeIntervalSinceNow: -300))
++        XCTAssertEqual(row.labelForTesting, "5 minutes ago")
++    }
++}"""
