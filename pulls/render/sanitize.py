@@ -133,7 +133,11 @@ CLASS_NAMES = frozenset(
 CLASS_PATTERN = re.compile(r"highlight-source-[\w+#.-]{1,40}|pl-[\w-]{1,20}", re.ASCII)
 
 _TAG = r'<{name}\b(?:[^>"]|"[^"]*")*>'
-_NOT_A_CHECKBOX = re.compile(r"<input\b(?![^>]*\btype\s*=\s*[\"']?checkbox\b)[^>]*>", re.I)
+# Bounded, so a long run of unclosed "<input" costs linear time; a longer tag is left to nh3,
+# which makes every input it keeps a disabled checkbox anyway
+_NOT_A_CHECKBOX = re.compile(
+    r"<input\b(?![^>]{0,1000}\btype\s*=\s*[\"']?checkbox\b)[^>]{0,1000}>", re.I
+)
 _IMAGE = re.compile(_TAG.format(name="img"))
 _LINK_AROUND_IMAGE = re.compile(rf"({_TAG.format(name='a')})(\s*<img\b)")
 _HREF = re.compile(r'(\shref=")([^"]*)(")')

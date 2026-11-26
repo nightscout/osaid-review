@@ -259,3 +259,20 @@ def test_a_broken_document_comes_out_well_formed():
     out = clean_html("<p>one<p>two<b>bold<i>both</b>tail</i><div>")
     assert out.count("<p>") == out.count("</p>") == 2
     assert out.count("<b>") == out.count("</b>")
+
+
+def test_a_long_run_of_unclosed_inputs_costs_little():
+    import time
+
+    started = time.monotonic()
+    clean_html("<input " * 20_000)
+    assert time.monotonic() - started < 1
+
+
+def test_nh3_escapes_what_the_post_processing_relies_on():
+    """The regular expressions run on nh3's output assume an attribute value never holds a
+    raw <, > or ": a change of nh3 that broke this would let them match inside a value."""
+    out = str(clean_html('<p><a href="https://example.org/?q=<img src=x>&quot;">x</a></p>'))
+    assert "<img" not in out
+    value = out.split('href="', 1)[1].split('"', 1)[0]
+    assert "<" not in value and ">" not in value

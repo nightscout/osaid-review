@@ -14,6 +14,7 @@ anything: nothing in this module raises on a malformed one.
 
 import html
 import re
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -27,7 +28,16 @@ CTX, ADD, DEL, NOTE = "ctx", "add", "del", "note"
 
 PAGE_LINES = 20_000  # highlighted lines on one page, over all its files
 FILE_LINES = 5_000  # highlighted lines of one file
-HUNK_CHARS = 200_000  # a hunk with more text than this is shown plain
+HUNK_CHARS = 20_000  # a hunk with more text than this is shown plain
+BLOCK_CHARS = 6_000  # a hunk with more text than this is coloured a line at a time
+LONG_LINE = 1_000  # a hunk with a line longer than this is shown plain, as GitHub does
+PAGE_CHARS = 400_000  # highlighted characters on one page
+PAGE_SECONDS = 2.0  # time spent highlighting on one page, after which the rest is plain
+
+# Some Pygments lexers take time that grows with the square of the text they are given (newlines
+# do not reset it), and anyone who opens a pull request chooses that text. The caps on long lines,
+# characters and time, and colouring a big hunk a line at a time, keep one crafted file from
+# holding a worker for minutes each time its diff is opened.
 
 _HUNK_HEADER = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 # What a full `git diff` writes before its first hunk; GitHub's `patch` has none of it
@@ -36,23 +46,33 @@ _FILE_HEADER = ("diff ", "index ", "--- ", "+++ ", "old mode", "new mode", "simi
 
 @dataclass
 class LineBudget:
-    """How many lines may still be highlighted. One budget per page; each file is `parse_patch`ed
-    with it, which also applies the per-file cap. Rows past a cap are plain escaped text."""
+    """How much may still be highlighted: lines, characters and seconds. One budget per page;
+    each file is `parse_patch`ed with it, which also applies the per-file cap. Rows past a cap
+    are plain escaped text."""
 
     page_lines: int = PAGE_LINES
     file_lines: int = FILE_LINES
+    page_chars: int = PAGE_CHARS
+    seconds: float = PAGE_SECONDS
     _file_used: int = 0
 
     def start_file(self) -> None:
         self._file_used = 0
 
-    def take(self, lines: int) -> bool:
-        """Spend `lines` if the page and the file both have that many left."""
+    def take(self, lines: int, chars: int = 0) -> bool:
+        """Spend `lines` and `chars` if the page and the file have that many left and the
+        page's time is not used up."""
+        if self.seconds <= 0 or chars > self.page_chars:
+            return False
         if lines > self.page_lines or self._file_used + lines > self.file_lines:
             return False
         self.page_lines -= lines
+        self.page_chars -= chars
         self._file_used += lines
         return True
+
+    def spend_time(self, seconds: float) -> None:
+        self.seconds -= seconds
 
 
 @dataclass(frozen=True)
@@ -168,19 +188,26 @@ def _read_hunks(patch: str) -> list[tuple[str, list[_Line]]]:
     return hunks
 
 
-def _colour(lexer: Lexer, side: list[_Line]) -> dict[int, str]:
-    """Highlighted HTML of one side of a hunk, by the identity of its lines."""
-    done = highlight_lines(lexer, [line.text for line in side])
+def _colour(lexer: Lexer, side: list[_Line], *, by_line: bool = False) -> dict[int, str]:
+    """Highlighted HTML of one side of a hunk, by the identity of its lines: the side as one
+    piece of code, or (`by_line`, for a big hunk) each line on its own."""
+    texts = [line.text for line in side]
+    if by_line:
+        done = [highlight_lines(lexer, [text])[0] for text in texts]
+    else:
+        done = highlight_lines(lexer, texts)
     return {id(line): code for line, code in zip(side, done, strict=True)}
 
 
-def _rows(lexer: Lexer, lines: list[_Line], *, highlight: bool) -> tuple[Row, ...]:
+def _rows(
+    lexer: Lexer, lines: list[_Line], *, highlight: bool, by_line: bool = False
+) -> tuple[Row, ...]:
     shown = {id(line): html.escape(line.text) for line in lines}
     if highlight:
         # The old side is the context and deleted lines, the new side the context and added
         # ones: each coloured as one piece of code. Context shows the new side's colouring.
-        old = _colour(lexer, [x for x in lines if x.kind in (CTX, DEL)])
-        new = _colour(lexer, [x for x in lines if x.kind in (CTX, ADD)])
+        old = _colour(lexer, [x for x in lines if x.kind in (CTX, DEL)], by_line=by_line)
+        new = _colour(lexer, [x for x in lines if x.kind in (CTX, ADD)], by_line=by_line)
         for line in lines:
             if line.kind == DEL:
                 shown[id(line)] = old[id(line)]
@@ -201,8 +228,16 @@ def parse_patch(patch: str, path: str, *, budget: LineBudget | None = None) -> l
     hunks = []
     for header, lines in _read_hunks(patch or ""):
         size = sum(len(x.text) for x in lines)
-        highlight = size <= HUNK_CHARS and budget.take(len(lines))
-        hunks.append(Hunk(header, _rows(lexer, lines, highlight=highlight)))
+        highlight = (
+            size <= HUNK_CHARS
+            and all(len(x.text) <= LONG_LINE for x in lines)
+            and budget.take(len(lines), size)
+        )
+        started = time.monotonic()
+        rows = _rows(lexer, lines, highlight=highlight, by_line=size > BLOCK_CHARS)
+        if highlight:
+            budget.spend_time(time.monotonic() - started)
+        hunks.append(Hunk(header, rows))
     return hunks
 
 

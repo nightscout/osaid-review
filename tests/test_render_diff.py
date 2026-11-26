@@ -191,3 +191,43 @@ def test_count_changes_comes_from_the_rows():
     assert count_changes(hunks) == (3, 2)
     assert count_changes([]) == (0, 0)
     assert count_changes(parse_patch("", "a.txt")) == (0, 0)
+
+
+# ---------------------------------------------------------------- what a crafted patch costs
+
+
+def _coloured(hunks) -> bool:
+    return any("<span" in str(row.html) for hunk in hunks for row in hunk.rows)
+
+
+def test_a_hunk_with_a_very_long_line_is_plain():
+    from pulls.render.diff import LONG_LINE
+
+    patch = "@@ -0,0 +1,2 @@\n+int a = 1;\n+" + "a " * LONG_LINE
+    assert not _coloured(parse_patch(patch, "Evil.java"))
+
+
+def test_once_the_page_has_spent_its_time_the_rest_is_plain():
+    from pulls.render.diff import LineBudget
+
+    budget = LineBudget(seconds=0)
+    assert not _coloured(parse_patch("@@ -0,0 +1 @@\n+int a = 1;", "A.java", budget=budget))
+
+
+def test_the_page_has_a_budget_of_characters_too():
+    from pulls.render.diff import LineBudget
+
+    budget = LineBudget(page_chars=15)
+    first = parse_patch("@@ -0,0 +1 @@\n+int a = 1;", "A.java", budget=budget)
+    second = parse_patch("@@ -0,0 +1 @@\n+int b = 2;", "B.java", budget=budget)
+    assert _coloured(first) and not _coloured(second)
+
+
+def test_a_big_hunk_is_coloured_a_line_at_a_time():
+    from pulls.render.diff import BLOCK_CHARS
+
+    lines = ["int value = 1;"] * (BLOCK_CHARS // 10)
+    patch = f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + line for line in lines)
+    hunks = parse_patch(patch, "Big.java")
+    assert _coloured(hunks)
+    assert all('<span class="kt">int</span>' in str(row.html) for row in hunks[0].rows)

@@ -50,6 +50,7 @@ MIDDLEWARE = [
     # settings_local puts automatic sign-in in front of this
     "accounts.middleware.GateMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "osaid_review.csp.ContentSecurityPolicyMiddleware",
 ]
 
 ROOT_URLCONF = "osaid_review.urls"
