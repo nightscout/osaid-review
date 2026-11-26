@@ -25,6 +25,8 @@ from .model import (
     FIELD_TYPES,
     INPUT_PATTERN,
     KEY_PATTERN,
+    MAX_TEST_PATH_LENGTH,
+    MAX_TEST_PATHS,
     PERMISSIONS,
     REPO_PATTERN,
     ROLES,
@@ -49,6 +51,7 @@ PROJECT_KEYS = {
     "discover",
     "extra_repos",
     "forks",
+    "test_paths",
     "strategies",
 }
 RULE_KEYS = {"team", "permission", "repo"}
@@ -270,6 +273,28 @@ def _access(p: _Problems, table: Mapping[str, Any], location: str, root: str):
     return tuple(rules)
 
 
+def _test_paths(p: _Problems, table: Mapping[str, Any], location: str) -> tuple[str, ...]:
+    if "test_paths" not in table:
+        return ()
+    where = f"{location}.test_paths"
+    raw = table["test_paths"]
+    if not isinstance(raw, list):
+        p.add(where, "must be a list of patterns")
+        return ()
+    if len(raw) > MAX_TEST_PATHS:
+        p.add(where, f"at most {MAX_TEST_PATHS} patterns")
+        return ()
+    found = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, str) or not item.strip():
+            p.add(f"{where}[{index}]", "must be a non-empty string")
+        elif len(item) > MAX_TEST_PATH_LENGTH:
+            p.add(f"{where}[{index}]", f"must be at most {MAX_TEST_PATH_LENGTH} characters")
+        else:
+            found.append(item)
+    return tuple(found)
+
+
 def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) -> Project | None:
     location = f"projects.{key}"
     if not KEY_PATTERN.fullmatch(key):
@@ -291,6 +316,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
     access = _access(p, table, location, root)
     extra_repos = _repo_list(p, table, location, "extra_repos")
     forks = _get_bool(p, table, location, "forks", True)
+    test_paths = _test_paths(p, table, location)
     strategies: list[Strategy] = []
     raw_strategies = table.get("strategies", {})
     strategies_at = f"{location}.strategies"
@@ -304,7 +330,16 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
     if len(p) > before:
         return None
     return Project(
-        key, name, access, root, base_branch, discover, extra_repos, forks, tuple(strategies)
+        key,
+        name,
+        access,
+        root,
+        base_branch,
+        discover,
+        extra_repos,
+        forks,
+        tuple(strategies),
+        test_paths,
     )
 
 

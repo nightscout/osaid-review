@@ -329,6 +329,33 @@ details.passed > .checks { margin-top: 10px; }
 .md-media { margin: 0.7em 0 0; }
 .md-media img, .md-media video { display: block; max-width: 100%; width: auto; height: auto; max-height: 460px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); }
 .md-media figcaption { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.md img, .md video { max-width: 100%; height: auto; border-radius: 4px; }
+.md details > summary { cursor: pointer; font-weight: 600; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md th { background: var(--sunken); text-align: left; }
+/* Task lists as GitHub writes them; the boxes are shown, never clickable */
+.md ul.contains-task-list { list-style: none; }
+.md .task-list-item { list-style: none; }
+.md .task-list-item > .task-list-item-checkbox, .md .task-list-item > input { margin: 0 7px 0 -1.3em; vertical-align: -1px; }
+.md .task-list-item .contains-task-list { padding-left: 1.4em; }
+/* Alerts (> [!NOTE] and the like) */
+.md .markdown-alert { padding: 6px 12px; border-left: 4px solid var(--accent); background: var(--sunken); border-radius: 0 5px 5px 0; }
+.md .markdown-alert > * + * { margin-top: 0.5em; }
+.md .markdown-alert-title { font-weight: 700; color: var(--accent); }
+.md .markdown-alert-tip { border-left-color: var(--ok); } .md .markdown-alert-tip .markdown-alert-title { color: var(--ok); }
+.md .markdown-alert-important { border-left-color: var(--run); } .md .markdown-alert-important .markdown-alert-title { color: var(--run); }
+.md .markdown-alert-warning { border-left-color: var(--warn); } .md .markdown-alert-warning .markdown-alert-title { color: var(--warn); }
+.md .markdown-alert-caution { border-left-color: var(--bad); } .md .markdown-alert-caution .markdown-alert-title { color: var(--bad); }
+/* Code blocks in text: GitHub's own syntax classes, on the colours the diffs use */
+.md .pl-k { color: var(--syn-kw); }
+.md .pl-c1 { color: var(--syn-num); }
+.md .pl-smi, .md .pl-v, .md .pl-sr, .md .pl-ii { color: var(--syn-type); }
+.md .pl-s, .md .pl-pds, .md .pl-sre, .md .pl-sra { color: var(--syn-str); }
+.md .pl-c { color: var(--syn-com); font-style: italic; }
+.md .pl-en { color: var(--syn-fn); }
+.md .pl-e, .md .pl-ent, .md .pl-ml { color: var(--syn-attr); }
+.md .pl-mb { font-weight: 700; } .md .pl-mi { font-style: italic; }
+.md .pl-md, .md .pl-mdhf { background: var(--bad-bg); } .md .pl-mi1, .md .pl-mdht { background: var(--ok-bg); }
 
 /* The conversation as a timeline: comments, reviews, pushes with their checks, agentic runs */
 .tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

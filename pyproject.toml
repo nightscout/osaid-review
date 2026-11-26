@@ -10,6 +10,8 @@ dependencies = [
     "requests>=2.32",
     "cryptography>=44",
     "django-allauth[socialaccount]>=65",
+    "nh3>=0.2.18",
+    "Pygments>=2.18",
 ]
 
 [project.optional-dependencies]

@@ -20,6 +20,31 @@ BRANCH_PATTERN = re.compile(r"(?!.*\.\.)[\w.][\w./-]{0,99}", re.ASCII)
 
 EMPTY: Mapping[str, Any] = MappingProxyType({})
 
+# Which files the Files changed page treats as tests, for a project that says nothing. Each is
+# matched against the whole path, case-sensitively, and `*` also crosses folders; so a rule for
+# a file name comes twice, once for the top folder and once for any folder below it.
+DEFAULT_TEST_PATHS: tuple[str, ...] = (
+    "tests/*",
+    "*/tests/*",
+    "test/*",
+    "*/test/*",
+    "__tests__/*",
+    "*/__tests__/*",
+    "*Tests/*",
+    "*Tests.swift",
+    "*Test.swift",
+    "test_*.py",
+    "*/test_*.py",
+    "*_test.py",
+    "*_test.go",
+    "*.spec.[jt]s",
+    "*.spec.[jt]sx",
+    "*.test.[jt]s",
+    "*.test.[jt]sx",
+)
+MAX_TEST_PATHS = 50
+MAX_TEST_PATH_LENGTH = 200
+
 
 def same_repo(a: str, b: str) -> bool:
     """Owner and repository names compare without regard to case."""
@@ -145,6 +170,12 @@ class Project:
     extra_repos: tuple[str, ...] = ()
     forks: bool = True
     strategies: tuple[Strategy, ...] = ()
+    # fnmatch patterns for test files; empty means DEFAULT_TEST_PATHS
+    test_paths: tuple[str, ...] = ()
+
+    @property
+    def test_patterns(self) -> tuple[str, ...]:
+        return self.test_paths or DEFAULT_TEST_PATHS
 
     def role_of(self, repo: str, discovered: Iterable[str] = ()) -> str | None:
         """ "root" for the project's root, "other" for any other repository it lists (extra
@@ -193,3 +224,17 @@ class Registry:
         """Projects that list `repo` by name. Forks and discovered submodules are resolved
         by the caller, which knows them."""
         return tuple(p for p in self.projects if p.role_of(repo) is not None)
+
+    def test_patterns_for_projects(self, keys: Iterable[str]) -> tuple[str, ...]:
+        """The test-file patterns of the given projects, together (each project's own, or the
+        built-in ones when it names none). With no project at all: the built-in ones."""
+        found: dict[str, None] = {}
+        for key in keys:
+            if key in self._projects_by_key:
+                found.update(dict.fromkeys(self._projects_by_key[key].test_patterns))
+        return tuple(found) or DEFAULT_TEST_PATHS
+
+    def test_patterns_for_repo(self, repo: str) -> tuple[str, ...]:
+        """The patterns for a repository that projects list by name. For a fork or a discovered
+        submodule, pass the project keys of its resolution to `test_patterns_for_projects`."""
+        return self.test_patterns_for_projects(p.key for p in self.projects_for_repo(repo))

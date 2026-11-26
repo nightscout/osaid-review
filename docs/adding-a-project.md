@@ -45,6 +45,23 @@ their own fork.
 - A private repository is listed only once osaid-review is installed on it, and tested only if a
   strategy's `can_read_private` names it. See `adding-a-strategy.md`.
 
+## Which files are tests
+
+The Files changed page can hide test files. It knows them by name: folders called `tests`, `test`
+or `__tests__` or ending in `Tests`, and files such as `test_*.py`, `*_test.py`, `*_test.go`,
+`*Test.swift`, `*Tests.swift`, `*.spec.ts` and `*.test.js`. If the project keeps its tests
+elsewhere, add `test_paths`, a list of at most 50 patterns:
+
+```toml
+test_paths = ["spec/*", "*/spec/*", "*_spec.rb", "test_*.py", "*/test_*.py"]
+```
+
+Each pattern is matched against the whole path from the repository's root, and `*` also matches
+`/`, so a rule for a file name comes twice (`test_*.py` and `*/test_*.py`) to cover the top folder
+and every folder below it. Listing patterns replaces the built-in ones for that project; a
+repository that belongs to several projects uses the patterns of all of them. Leave the key out
+unless the built-in ones miss something.
+
 ## Before you open the pull request
 
 ```sh

@@ -1,6 +1,7 @@
 from django.urls import path, re_path
 
 from . import views
+from .render.media import media_proxy
 
 urlpatterns = [
     path("", views.pull_list, name="pulls"),
@@ -11,4 +12,6 @@ urlpatterns = [
         name="pull",
     ),
     path("mine/", views.mine, name="mine"),
+    # Images and videos from pull request text, behind the sign-in gate like every page
+    path("media/", media_proxy, name="media"),
 ]

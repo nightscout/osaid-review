@@ -27,6 +27,13 @@ discover = "gitmodules"             # "gitmodules": also the github.com reposito
 extra_repos = ["example-org/library"]   # more repositories that belong to it (default [])
 forks = true                        # true (default): a fork of any of its repositories counts as
                                     # the project. false: pull requests in forks are not offered.
+# Optional: which files the Files changed page marks as tests, so a reader can hide them.
+# fnmatch patterns matched against the whole path, case-sensitively; `*` also matches "/". Write
+# a file-name rule twice, as "test_*.py" and "*/test_*.py", to cover the top folder and the rest.
+# At most 50. Leave it out to use the built-in list (folders named tests, test, __tests__ or
+# ending in Tests; test_*.py, *_test.py, *_test.go, *Test.swift, *Tests.swift, *.spec.js, *.test.ts
+# and the like). Set it only when the project's tests live elsewhere.
+test_paths = ["tests/*", "*/tests/*", "*Spec.rb"]
 
 # Who may start and cancel tests: a list of rules, and passing any one is enough. An empty
 # list, [], is valid and means nobody can. Rules are always checked against the project's own
