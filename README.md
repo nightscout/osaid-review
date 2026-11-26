@@ -45,6 +45,11 @@ Each is one branch in the code, so either answer needs a setting at most:
 - What the forks query returns with a user token (private forks only where the App is installed).
 - Whether `/collaborators/{login}/permission` needs more than Metadata read.
 - The real OAuth round trip (`LOCAL_REAL_SIGNIN=1` on `http://localhost:8000`, not `127.0.0.1`).
+- Whether an installation token reads the check runs, jobs and logs of public repositories
+  outside its installation (the pull request page's Checks tab). If not, set
+  `GITHUB_READ_TOKEN` (public read only), which is used for them as it is for the rest.
+- Whether the `private-user-images` addresses in a description's `body_html` load through the
+  media proxy within their expiry (about five minutes; the pull request is cached for four).
 
 ## Not done yet
 
@@ -74,6 +79,14 @@ Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` an
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
 `GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing
 one stops start-up and names the variable.
+
+### GitHub App permissions
+
+The read App (App A) reads everything the pull request page shows, so besides Metadata,
+Pull requests and Organization Members (all read) it needs Contents: read (commits and
+comparisons), Checks: read, Actions: read (workflow runs, jobs and logs) and Commit statuses:
+read. An installation that has not accepted the new permissions cannot show checks, logs or
+commit diffs: GitHub answers 404, which the page treats as "not available".
 
 ## Checks
 
