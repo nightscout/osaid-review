@@ -62,18 +62,31 @@ def test_the_facts_of_a_pull_request(local_client, spy):
     assert "<h1" in html and "Settings screen: show time of last pump contact" in html
     assert '<span class="muted mono">#9004</span>' in html
     assert '<span class="mono">jwoglom/TandemKit</span>' in html
-    assert '<span class="tag">Trio</span>' in html and '<span class="tag">Loop</span>' in html
+    assert "<span>Trio, Loop</span>" in html
     assert "by example-dev" in html
-    assert "last-contact-row → main" in html
+    assert '<span class="mono">last-contact-row</span>→<span class="mono">main</span>' in html
     sha = spy.inner.get_pull("jwoglom/TandemKit", 9004).head_sha
-    assert f'head <span class="mono">{sha[:7]}</span>' in html and sha not in html
-    assert (
-        '<a href="https://github.com/jwoglom/TandemKit/pull/9004" target="_blank" '
-        'rel="noopener noreferrer">Open on GitHub ↗</a>'
-    ) in html
+    assert f'head <span class="mono">{sha[:7]}</span>' in html
+    assert 'href="https://github.com/jwoglom/TandemKit/pull/9004"' in html
+    assert "Open on GitHub ↗" in html
     assert 'href="/p/trio/"' in html  # back to where it was opened from
-    assert 'id="test"' in html and '<div id="strategy-form">' in html
-    assert "Tests of this pull request" in html
+    # starting a test lives on its own tab
+    assert '<div id="strategy-form">' not in html and 'type="radio"' not in html
+
+
+def test_every_tab_is_in_the_heading_and_keeps_the_project_it_was_opened_from(local_client, spy):
+    html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
+    nav = html.split('<nav class="pr-tabs"')[1].split("</nav>")[0]
+    for suffix, label in (
+        ("", "Overview"),
+        ("commits/", "Commits"),
+        ("checks/", "Checks"),
+        ("files/", "Files changed"),
+        ("testing/", "Agentic testing"),
+    ):
+        assert f'href="/pr/jwoglom/TandemKit/9004/{suffix}?project=trio"' in nav
+        assert label in nav
+    assert 'aria-current="page"' in nav.split("Overview")[0]
 
 
 def test_a_fork_and_a_first_time_contributor_are_tagged(local_client, spy):
@@ -82,24 +95,6 @@ def test_a_fork_and_a_first_time_contributor_are_tagged(local_client, spy):
     assert '<span class="tag alert">First-time contributor</span>' in html
     assert '<span class="tag">Draft</span>' not in html
     assert '<span class="tag">Draft</span>' in page(local_client, "/pr/nightscout/Trio/9003/")
-
-
-def test_the_description_is_plain_escaped_preformatted_text(local_client, spy):
-    html = page(local_client, "/pr/nightscout/nocturne/9101/")
-    assert "<script>alert" not in html and "<img src=x" not in html and "<b>raw</b>" not in html
-    assert "<i>author</i>" not in html and "<b>branch</b>" not in html and "<u>x</u>" not in html
-    assert "&lt;script&gt;alert(&#x27;title&#x27;)&lt;/script&gt;" in html  # the title
-    block = html.split('<div class="pre">')[1].split("</div>")[0]
-    assert "&lt;script&gt;alert(&#x27;body&#x27;)&lt;/script&gt;" in block
-    assert "&lt;img src=x onerror=alert(1)&gt;" in block
-    assert (
-        "[a link](https://example.org/x) **not bold** `code` &amp;amp; &lt;b&gt;raw&lt;/b&gt;"
-        in block
-    )
-    assert "<a " not in block and "<strong" not in block and "<code" not in block
-    assert "This pull request has no description." in page(
-        local_client, "/pr/nightscout/nocturne/9102/"
-    )
 
 
 def test_a_pull_request_in_a_repository_of_no_project_is_not_found(local_client, spy):
@@ -141,8 +136,8 @@ def test_nothing_saved_and_github_down_is_a_503_not_a_crash(local_client, spy):
 
 def test_a_closed_pull_request_keeps_its_page_and_loses_the_picker(local_client, spy, use_registry):
     use_registry(WITH_SECOND_STRATEGY)
-    html = page(local_client, "/pr/nightscout/Trio/8990/?project=trio")
-    assert "This pull request is closed. Its earlier tests are below." in html
+    html = page(local_client, "/pr/nightscout/Trio/8990/testing/?project=trio")
+    assert "This pull request is closed." in html
     assert '<span class="tag">Merged</span>' in html
     assert 'type="radio"' not in html and "Run a test" in html
     assert "Tests of this pull request" in html
@@ -156,7 +151,7 @@ def test_one_option_per_strategy_across_projects_with_the_access_line(
     local_client, spy, use_registry
 ):
     use_registry(WITH_SECOND_STRATEGY)
-    html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
+    html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
     assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
     first = option_text(html, "trio/simulator")
     assert first.startswith("Trio · Simulator test Builds the pull request, installs it")
@@ -177,35 +172,35 @@ def test_the_context_project_is_listed_first_and_its_first_startable_option_sele
 ):
     use_registry(WITH_SECOND_STRATEGY)
     switch(local_client, "another-example")  # can start Loop, not Trio
-    html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/?project=loop")
+    html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=loop")
     assert options(html) == [("loop/check", True, False), ("trio/simulator", False, True)]
     assert "View only. Starting Trio tests needs membership of the team" in option_text(
         html, "trio/simulator"
     )
     # opened from the project that cannot start anything: the first option that can
-    html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/?project=trio")
+    html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=trio")
     assert options(html) == [("trio/simulator", False, True), ("loop/check", True, False)]
     # no context, or one that is not a project of the repository: registry order
     for query in ("", "?project=nocturne", "?project=nothing"):
-        html = page(local_client, f"/pr/loopandlearn/OmnipodKit/9005/{query}")
+        html = page(local_client, f"/pr/loopandlearn/OmnipodKit/9005/testing/{query}")
         assert [o[0] for o in options(html)] == ["trio/simulator", "loop/check"]
 
 
 def test_a_project_with_no_strategy_gets_a_dashed_line_that_cannot_be_chosen(local_client, spy):
-    html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
+    html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
     assert options(html) == [("trio/simulator", True, False)]
     dashed = html.split('<div class="opt off">')[1].split("</fieldset>")[0]
     assert "No test is set up for Loop yet." in dashed and "<input" not in dashed
 
 
 def test_no_strategy_at_all_replaces_the_picker_with_one_sentence(local_client, spy):
-    html = page(local_client, "/pr/LoopKit/Loop/9010/?project=loop")
+    html = page(local_client, "/pr/LoopKit/Loop/9010/testing/?project=loop")
     assert "No test is set up for this repository yet." in html
     assert '<a href="/strategies/">See Test strategies</a>' in html
     assert 'type="radio"' not in html and "strategy-form" not in html
     assert "No test is set up for Loop yet." not in html  # one sentence, not two
     assert "No test is set up for this repository yet." in page(
-        local_client, "/pr/nightscout/nocturne/9020/"
+        local_client, "/pr/nightscout/nocturne/9020/testing/"
     )
 
 
@@ -227,7 +222,7 @@ result = "osaid_review_result"
 only_roles = ["root"]
 """
     )
-    on_other = page(local_client, "/pr/jwoglom/TandemKit/9004/")
+    on_other = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/")
     assert [o[0] for o in options(on_other)] == ["trio/simulator", "loop/check"]
     # a pull request in the project's root offers it
     from github import PullInfo
@@ -238,13 +233,13 @@ only_roles = ["root"]
     spy.inner.pulls.append(
         PullInfo(**{**base.__dict__, "repo": "LoopKit/LoopWorkspace", "number": 5})
     )
-    on_root = page(local_client, "/pr/LoopKit/LoopWorkspace/5/?project=loop")
+    on_root = page(local_client, "/pr/LoopKit/LoopWorkspace/5/testing/?project=loop")
     assert [o[0] for o in options(on_root)] == ["loop/check", "loop/rootonly"]
 
 
 def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     use_registry(WITH_ALL_STRATEGIES)
-    html = page(local_client, "/pr/example-dev/nocturne/3/?project=nocturne")
+    html = page(local_client, "/pr/example-dev/nocturne/3/testing/?project=nocturne")
     assert options(html) == [("nocturne/check", False, True)]
     text = option_text(html, "nocturne/check")
     assert (
@@ -254,12 +249,12 @@ def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     assert '<span class="tag">fork of nightscout/nocturne</span>' in html
     # the same pull request seen by someone who is not its owner: no sentence about owning
     switch(local_client, "another-example")
-    text = option_text(page(local_client, "/pr/example-dev/nocturne/3/"), "nocturne/check")
+    text = option_text(page(local_client, "/pr/example-dev/nocturne/3/testing/"), "nocturne/check")
     assert "Owning this fork does not count." not in text
     assert "Starting Nocturne tests needs write access to nightscout/nocturne." in text
     # the owner of a fork of a project they may test in is let through, on the original's rule
     switch(local_client, "example-dev")
-    html = page(local_client, "/pr/example-dev/Trio/12/?project=trio")
+    html = page(local_client, "/pr/example-dev/Trio/12/testing/?project=trio")
     assert options(html) == [("trio/simulator", True, False)]
     assert "You can start this: you are in nightscout/trio-codeowners" in html
     assert "Owning this fork" not in html
@@ -270,7 +265,7 @@ def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason
 ):
     use_registry(WITH_SECOND_STRATEGY)
     # jwoglom/TandemKit is private: the first strategy lists it in can_read_private, the second not
-    html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
+    html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
     assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
     assert "cannot read this private repository" not in option_text(html, "trio/simulator")
     assert (
@@ -278,7 +273,7 @@ def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason
         "Ask the people who run that strategy to give its machines access."
     ) in option_text(html, "loop/check")
     # a private fork is another repository: the list names the original only
-    html = page(local_client, "/pr/sample-contributor/TandemKit/7/?project=trio")
+    html = page(local_client, "/pr/sample-contributor/TandemKit/7/testing/?project=trio")
     assert [o[1:] for o in options(html)] == [(False, True), (False, True)]
     assert (
         "The Simulator test cannot read this private repository, so it cannot test it yet."
@@ -293,7 +288,7 @@ def test_the_access_line_is_decided_on_the_projects_repository_not_the_pull_requ
 ):
     """Plan 8, 12: the owner of a fork who has no access to the original is refused."""
     use_registry(WITH_ALL_STRATEGIES)
-    html = page(local_client, "/pr/example-dev/nocturne/3/")
+    html = page(local_client, "/pr/example-dev/nocturne/3/testing/")
     assert options(html)[0][1:] == (
         False,
         True,

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block title %}{{ pr.title }} #{{ pr.number }}{% endblock %}
+{% block content %}
+{% include "pulls/_pr_head.html" %}
+
+  <div class="pr-layout">
+    <div class="pr-read stack">
+      <section aria-labelledby="description-title">
+        <h2 class="sr-only" id="description-title">Description</h2>
+        <article class="post">
+          <p class="post-head"><strong>{{ pr.author_login }}</strong> opened this{% if detail %} {{ detail.created_at|ago }}{% endif %}</p>
+{% if description %}
+          <div class="md">{{ description }}</div>
+{% elif description is None and pr.body %}
+          <div class="pre post-pre">{{ pr.body }}</div>
+{% else %}
+          <p class="muted post-empty">No description provided.</p>
+{% endif %}
+        </article>
+      </section>
+
+      <section class="stack-s" aria-labelledby="conversation-title">
+        <div class="section-head">
+          <h2 class="m-h2" id="conversation-title">Conversation</h2>
+{% if conversation.count > 1 %}
+          <div class="seg" role="group" aria-label="Order of the conversation" data-order-for="timeline" hidden>
+            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+          </div>
+{% endif %}
+        </div>
+{% if not conversation.read %}
+        <p class="muted">The conversation could not be read from GitHub just now.</p>
+{% elif not conversation.complete %}
+        <p class="muted">Older entries are on <a href="{{ pr.github_url }}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>.</p>
+{% endif %}
+{% if conversation.count %}
+        <ol class="tl" id="timeline">
+{% if conversation.folded %}
+          <li class="tl-more">
+            <details>
+              <summary>Show {{ conversation.folded|length }} earlier</summary>
+              <ol class="tl">
+{% for item in conversation.folded %}
+{% include "pulls/_tl_item.html" %}
+{% endfor %}
+              </ol>
+            </details>
+          </li>
+{% endif %}
+{% for item in conversation.shown %}
+{% include "pulls/_tl_item.html" %}
+{% endfor %}
+        </ol>
+{% elif conversation.read %}
+        <p class="muted">Nothing yet.</p>
+{% endif %}
+      </section>
+    </div>
+{% include "pulls/_pr_rail.html" %}
+  </div>
+{% endblock %}

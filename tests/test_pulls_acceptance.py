@@ -68,7 +68,10 @@ def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_
         assert title in html and "No test set up</span>" in html
         assert "Test</a>" not in html and "View only" not in html
     # their pages render, with no picker and nothing to start
-    for path in ("/pr/LoopKit/Loop/9010/?project=loop", "/pr/nightscout/nocturne/9020/"):
+    for path in (
+        "/pr/LoopKit/Loop/9010/testing/?project=loop",
+        "/pr/nightscout/nocturne/9020/testing/",
+    ):
         html = page(local_client, path)
         assert "No test is set up for this repository yet." in html
         assert 'type="radio"' not in html and "strategy-form" not in html
@@ -78,7 +81,7 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     local_client, use_registry, spy
 ):
     use_registry(WITH_SECOND_STRATEGY)
-    path = "/pr/loopandlearn/OmnipodKit/9005/"  # public, listed by both projects
+    path = "/pr/loopandlearn/OmnipodKit/9005/testing/"  # public, listed by both projects
     # a Trio person: Trio's strategy is theirs, Loop's is view only
     html = page(local_client, path + "?project=trio")
     assert radios(html) == [
@@ -115,9 +118,9 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     # the fork of the library Trio lists (itself a fork of the one Loop lists)
     opened = go(local_client, "https://github.com/example-dev/LoopKit/pull/5")
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/LoopKit/5/"
-    html = page(local_client, opened["Location"])
-    assert '<span class="tag">Trio</span>' in html
-    assert '<span class="tag">Loop</span>' not in html  # not the root of the fork network
+    html = page(local_client, opened["Location"] + "testing/")
+    assert "<span>Trio</span>" in html
+    assert "Loop</span>" not in html  # not the root of the fork network
     assert '<span class="tag">fork of loopandlearn/LoopKit</span>' in html
     assert radios(html) == [("trio/simulator", True, False)]
     assert "Trio · Simulator test" in html
@@ -125,8 +128,8 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     assert saved.title == "A change to the library"
     # the second fork: counts as the repository forked, in the role it has there
     opened = go(local_client, "https://github.com/example-dev/Trio/pull/12")
-    html = page(local_client, opened["Location"])
-    assert '<span class="tag">Trio</span>' in html
+    html = page(local_client, opened["Location"] + "testing/")
+    assert "<span>Trio</span>" in html
     assert radios(html) == [("trio/simulator", True, False)]
 
 
@@ -155,14 +158,14 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     assert "osaid-review cannot read this repository." not in html
     opened = go(local_client, link)
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/TandemKit/1/"
-    html = page(local_client, opened["Location"])
+    html = page(local_client, opened["Location"] + "testing/")
     # readable now, but a strategy only tests a private repository its machines can read: the
     # fork is not on any strategy's list
     assert radios(html) == [("trio/simulator", False, True), ("loop/check", False, True)]
     for label in ("Simulator test", "Build check"):
         assert f"The {label} cannot read this private repository, so it cannot test it yet." in html
     # the original, which the first strategy lists, is testable with it and not with the other
-    original = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
+    original = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
     assert radios(original) == [
         ("trio/simulator", True, False),
         ("loop/check", False, True),

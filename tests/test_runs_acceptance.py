@@ -82,7 +82,7 @@ def test_3_a_workflow_strategy_by_config_alone_draws_validates_and_confirms(
     use_registry(WORKFLOW_STRATEGY)
     client.force_login(django_user_model.objects.create(username="someone"))
     root = "/pr/nightscout/Trio/9001/"
-    html = body(client.get(root))
+    html = body(client.get(root + "testing/"))
     assert "Demo · Workflow test" in html and "A hosted runner" in html
     assert '<textarea name="f_notes"' in html and 'maxlength="100"' in html
     assert 'type="number" name="f_retries"' in html and 'min="0"' in html and 'max="3"' in html
@@ -123,7 +123,7 @@ result = "osaid_review_result"
 def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     use_registry(TWO_STRATEGIES)
     root = "/pr/nightscout/Trio/9001/"
-    html = body(local_client.get(root + "?project=trio"))
+    html = body(local_client.get(root + "testing/?project=trio"))
     assert radios(html) == [("trio/simulator", True, False), ("trio/quick", False, False)]
     assert 'id="form-s-trio-simulator"' in html and 'id="form-s-trio-quick"' in html
 
@@ -145,7 +145,7 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     assert quick.strategy_snapshot["driver"] == "fake"
     assert simulator.strategy_snapshot["driver"] == "github_workflow"
     # each strategy counts its own: one is used up, the other has room
-    html = body(local_client.get(root + "?project=trio"))
+    html = body(local_client.get(root + "testing/?project=trio"))
     quick_form = html.split('id="form-s-trio-quick"')[1].split("</form>")[0]
     simulator_form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
     assert "You have 0 of 1 Quick check left today" in quick_form
@@ -204,7 +204,7 @@ def test_6_the_whole_flow_passes_with_the_second_driver(
     use_registry(DEPLOYED)
     client.force_login(django_user_model.objects.create(username="someone"))
     data = {"project": "demo", "strategy": "s", "f_note": "look closely", "f_mode": "b"}
-    page = body(client.get(PR))
+    page = body(client.get(PR + "testing/"))
     assert "Demo · Check" in page and 'name="f_note"' in page
     confirm = client.post(PR + "test/", data)
     assert confirm.status_code == 200 and "Mode: Beta" in body(confirm)
@@ -221,8 +221,9 @@ def test_6_the_whole_flow_passes_with_the_second_driver(
     assert states[-1] == "completed" and run.conclusion == "success"
     page = body(client.get(run.path))
     assert ">Finished<" in page and "Validate inputs" in page and "look closely" in page
-    # the pull request page lists it
+    # the pull request's Overview and its Agentic testing tab list it
     assert run.path in body(client.get(PR))
+    assert run.path in body(client.get(PR + "testing/"))
 
 
 # Files that may name the stand-in driver, and why: `runs/execution.py` is the one place that

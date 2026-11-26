@@ -127,5 +127,5 @@ def test_the_demo_leaves_room_to_start_a_test(seeded, local_client):
     from runs import limits
 
     assert len(limits.active_runs("trio", "simulator")) < 2
-    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert "Review and start" in html and 'btn" disabled' not in html

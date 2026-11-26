@@ -11,10 +11,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from registry import describe, get_registry
-from runs import rerun
-from runs.pageforms import Bound, OptionForm, option_forms
 
-from . import clock, listing, lookup, picker, sync, text
+from . import clock, listing, sync, text
 from .listing import Filters, make_row
 from .membership import Listings, Resolution, resolve
 from .models import PullRequest
@@ -102,94 +100,6 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
             "updated": _updated(repos),
             "clear_url": request.path,
         },
-    )
-
-
-# ---------------------------------------------------------------- one pull request
-
-
-def _unavailable(request: HttpRequest) -> HttpResponse:
-    return render(request, "pulls/unavailable.html", {"title": "Pull request"}, status=503)
-
-
-def render_pull(
-    request: HttpRequest,
-    pr: PullRequest,
-    resolution: Resolution,
-    *,
-    context_project: str = "",
-    selected: str | None = None,
-    bound: Bound | None = None,
-    error: str = "",
-    rerun_note: str = "",
-    status: int = 200,
-) -> HttpResponse:
-    """The page of a pull request: its facts, the strategy picker with a form for each option,
-    and its earlier tests. `bound` redraws one option's form with what the person sent, and
-    `error` says why a start was refused."""
-    registry = get_registry()
-    context = context_project if context_project in resolution.project_keys else None
-    chosen = None
-    forms: list[OptionForm] = []
-    if pr.is_open:
-        chosen = picker.build(
-            registry,
-            resolution,
-            project_decisions(request),
-            _login(request),
-            context,
-            selected,
-        )
-        forms = option_forms(request.user, registry, chosen, resolution, bound)
-    # MOCK-UP (local only, ?v=2): the proposed PR page with invented timeline and checks
-    template = "pulls/pull.html"
-    if settings.LOCAL_MODE and request.GET.get("v") == "2":
-        tab = request.GET.get("tab", "")
-        if tab == "commits" and request.GET.get("sha"):
-            tab = "commit"
-        template = (
-            f"pulls/pull_v2_{tab}_mockup.html"
-            if tab in ("testing", "commits", "commit", "checks", "files")
-            else "pulls/pull_v2_mockup.html"
-        )
-    return render(
-        request,
-        template,
-        {
-            "title": pr.title,
-            "pr": pr,
-            "resolution": resolution,
-            "projects": [registry.project(k).name for k in resolution.project_keys],
-            "picker": chosen,
-            "forms": forms,
-            "error": error,
-            "rerun_note": rerun_note,
-            "context_project": context or "",
-            "back_url": f"/p/{context}/" if context else "/",
-        },
-        status=status,
-    )
-
-
-@require_safe
-def pull_page(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """A pull request in any repository that belongs to a project, forks included."""
-    try:
-        resolution, pr = lookup.find(owner, repo, int(number), get_gateway())
-    except GitHubUnavailable:
-        return _unavailable(request)
-    selected = request.GET.get("strategy", "")
-    bound, note = None, ""
-    if request.GET.get("rerun", "").isdecimal():
-        selected, bound, note = rerun.fill(pr, int(request.GET["rerun"]), selected)
-    return render_pull(
-        request,
-        pr,
-        resolution,
-        context_project=request.GET.get("project", ""),
-        selected=selected,
-        bound=bound,
-        rerun_note=note,
     )
 
 

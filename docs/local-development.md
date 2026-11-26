@@ -77,16 +77,20 @@ Demo runs are numbered in the order of `fixtures/seed_runs.toml` in a fresh data
 **Your repositories** (`/mine/`, as `example-dev`)
 - [ ] Your forks as chips, and their pull requests as rows. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: that fork is "View only" with "Owning this fork does not count", and a Trio fork has Test.
 
-**One pull request** (`/pr/<owner>/<repo>/<number>/`)
-- [ ] Form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. Choose "Emulated Tandem pump": Pump setup and Pump history appear.
+**One pull request** (`/pr/<owner>/<repo>/<number>/`) is a page of tabs under a pinned heading: Overview, Commits, Checks, Files changed, and Agentic testing (where a test is started). The heading's tab counts, the checks glyph and the diffstat come from GitHub; every tab keeps `?project=` from where it was opened.
+- [ ] Overview, the whole conversation: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. The description as GitHub renders it, two pushes with their checks (the earlier one as "Failed" linking to the Checks tab, the head one tagged "head" with an expandable list), a review that requested changes with "2 comments on the code", a comment with a checklist, a video and a screenshot, a folded bot comment, an approval. The Oldest first / Newest first switch is remembered in the browser.
+- [ ] The rail beside it: a failed check with "Failed at “Run SwiftLint”" and "2 errors" to open, one still running, the passing ones folded, and "Not tested yet." until a test is started (start one on the Agentic testing tab and it joins the conversation and the rail).
+- [ ] Workflows held for approval: `/pr/nightscout/nocturne/9020/`. A banner at the top of the rail, and "No checks on this commit."
+- [ ] Any other pull request has a conversation and checks invented from its name, so every tab has something to show. "Simulate GitHub outage" (page footer, from a second window as above): the saved description appears as plain text, the heading says GitHub could not be reached, and a pull request never opened before gives the "could not be reached" page.
+- [ ] Agentic testing: the form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. Choose "Emulated Tandem pump": Pump setup and Pump history appear.
 - [ ] Loop's dashed "No test is set up for Loop yet" beside Trio's option: the same page.
 - [ ] Earlier tests, with "newer commits": the same page.
-- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/`.
-- [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/`.
-- [ ] Closed: `/pr/nightscout/Trio/8990/`.
-- [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/?project=nocturne`.
-- [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/`.
-- [ ] A private repository the strategy's machines cannot read (demo configuration): `another-example`, `/pr/jwoglom/TandemKit/9004/?project=loop`.
+- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`.
+- [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/testing/`.
+- [ ] Closed: `/pr/nightscout/Trio/8990/testing/`.
+- [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.
+- [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/testing/`.
+- [ ] A private repository the strategy's machines cannot read (demo configuration): `another-example`, `/pr/jwoglom/TandemKit/9004/testing/?project=loop`.
 - [ ] All slots busy: `manage.py demo_limits busy`, then any Trio pull request as `example-dev`. The button is off and the two runs are linked.
 - [ ] Personal limit used up: `manage.py demo_limits used-up` (without `busy`), as `example-dev`. It says when the next one is available.
   `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.

@@ -1,0 +1,71 @@
+{# The side rail of the Overview and Agentic testing tabs: the head's checks, and on the Overview the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, and `rail` (pulls.rail). #}
+{% load run_tags %}
+    <aside class="pr-rail stack" aria-label="Checks{% if tab == 'overview' %} and agentic tests{% endif %}">
+{% if head_checks.awaiting_approval %}
+      <p class="banner warn caution rail-banner" role="note"><strong>{{ head_checks.awaiting_approval }} workflow{{ head_checks.awaiting_approval|pluralize }} awaiting approval.</strong>{% if head_checks.approval_url %} <a href="{{ head_checks.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
+{% endif %}
+      <section class="rail-box" aria-labelledby="checks-title">
+        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">Checks</a> <span class="mono muted">{{ pr.short_sha }}</span></h2>
+{% if head_checks.items %}
+        <ul class="checks">
+{% for row in rail.attention %}
+          <li class="check-row">
+            <span class="ci ci-{{ row.item.glyph }}"><span class="sr-only">{{ row.item.word }}</span></span>
+            <div>
+              <a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.item.full_name }}</a>
+              <span class="check-meta">{{ row.meta }}</span>
+{% if row.errors %}
+              <details class="annots">
+                <summary>{{ row.errors|length }} error{{ row.errors|length|pluralize }}</summary>
+                <ul>
+{% for error in row.errors %}
+                  <li><span class="mono">{{ error.path }}:{{ error.start_line }}</span>{{ error.message }}</li>
+{% endfor %}
+                </ul>
+              </details>
+{% endif %}
+            </div>
+          </li>
+{% endfor %}
+{% if rail.passed %}
+          <li>
+            <details class="passed">
+              <summary><span class="ci ci-success">{{ rail.passed|length }} passed</span></summary>
+              <ul class="checks">
+{% for item in rail.passed %}
+                <li class="check-row"><span class="ci ci-{{ item.glyph }}"><span class="sr-only">{{ item.word }}</span></span><div><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ item.key|urlencode }}">{{ item.full_name }}</a>{% if item.took %}<span class="check-meta">{{ item.took }}</span>{% endif %}</div></li>
+{% endfor %}
+              </ul>
+            </details>
+          </li>
+{% endif %}
+        </ul>
+{% elif head_checks %}
+        <p class="muted">No checks on this commit.</p>
+{% else %}
+        <p class="muted">Checks could not be read.</p>
+{% endif %}
+      </section>
+{% if tab == "overview" %}
+      <section class="rail-box" aria-labelledby="agentic-rail-title">
+        <h2 class="rail-h" id="agentic-rail-title"><a href="{{ tab_urls.testing }}">Agentic tests</a></h2>
+{% if runs %}
+        <ul class="rail-runs">
+{% for run in runs|slice:":3" %}
+          <li>
+            <a class="rail-run" href="{{ run.path }}">
+              <span class="rail-run-top">{% include "partials/run_result.html" with run=run %}<span class="muted">{{ run.created_at|ago }}</span></span>
+              <span class="rail-run-what">{{ run.label }} on <span class="mono">{{ run.short_sha }}</span></span>
+            </a>
+          </li>
+{% endfor %}
+        </ul>
+{% if runs|length > 3 %}
+        <a href="{{ tab_urls.testing }}">All {{ runs|length }}</a>
+{% endif %}
+{% else %}
+        <p class="muted">Not tested yet.</p>
+{% endif %}
+      </section>
+{% endif %}
+    </aside>

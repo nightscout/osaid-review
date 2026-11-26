@@ -3,7 +3,7 @@
 {% block title %}Agentic testing: {{ pr.title }}{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
-{% include "pulls/_v2_head.html" with tab="testing" run_count=runs|length %}
+{% include "pulls/_pr_head.html" %}
 
   <div class="pr-layout">
     <div class="pr-read stack">
@@ -40,9 +40,7 @@
 {% if error %}
         <p class="banner warn" role="alert">{{ error }}</p>
 {% endif %}
-        <form method="get" action="{{ pr.path }}" class="stack" data-picker>
-          <input type="hidden" name="v" value="2">
-          <input type="hidden" name="tab" value="testing">
+        <form method="get" action="{{ pr.path }}testing/" class="stack" data-picker>
 {% if context_project %}
           <input type="hidden" name="project" value="{{ context_project }}">
 {% endif %}
@@ -59,6 +57,6 @@
 {% endif %}
       </section>
     </div>
-{% include "pulls/_v2_rail.html" with tab="testing" %}
+{% include "pulls/_pr_rail.html" %}
   </div>
 {% endblock %}

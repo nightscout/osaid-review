@@ -8,7 +8,7 @@ from github import GitHubUnavailable
 from github.fixtures import FixtureGateway, Identity
 from github.gateway import RowFacts, RowFactsPage
 from registry.testing import CONNECTIONS
-from tests.conftest import SHIPPED_FIXTURES
+from tests.conftest import SHIPPED_FIXTURES, SHIPPED_PULL_FIXTURES
 
 SHIPPED_CONFIG = Path(__file__).resolve().parent.parent / "config" / "projects.toml"
 SWITCH = "/accounts/local/switch/"
@@ -89,6 +89,14 @@ def gateway_from(data: dict) -> FactsGateway:
 
 def shipped_gateway() -> FactsGateway:
     return gateway_from(shipped_data())
+
+
+def hand_gateway() -> FactsGateway:
+    """The shipped data with its hand-written histories (jwoglom/TandemKit#9004's conversation,
+    nightscout/nocturne#9020's held workflows) instead of invented ones for every pull request."""
+    return FactsGateway.from_path(
+        SHIPPED_FIXTURES, local_identities(), pulls_path=SHIPPED_PULL_FIXTURES
+    )
 
 
 class Spy:

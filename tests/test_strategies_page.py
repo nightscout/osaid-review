@@ -172,7 +172,7 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
     assert "A &lt;b&gt;bold&lt;/b&gt; idea" in own and "<b>bold</b>" not in own
     assert "No test set up</span>" in own
     assert "Fifth&#x27;s change" in home
-    detail = local_client.get("/pr/example-org/fourth/1/").content.decode()
+    detail = local_client.get("/pr/example-org/fourth/1/testing/").content.decode()
     assert "No test is set up for this repository yet." in detail
     assert local_client.get("/p/fourth/").status_code == 200
 

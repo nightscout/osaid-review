@@ -1,0 +1,166 @@
+"""What GitHub says about one pull request, for the tabs of its page.
+
+Every tab reads a few things (the pull request, its head's checks) for the pinned heading, and
+then what the tab itself shows. `PullData` reads each thing at most once per request and keeps it
+in the cache for a short while, so moving from tab to tab does not read it all again. What cannot
+change (one commit's diff, the comparison of two commits, the commits behind a head) is kept
+longer, under a key that names the commits.
+
+GitHub being unreachable is not an error here. A read that fails returns None and sets
+`unavailable`, and the page shows what it has, with a notice. A read GitHub answers "not found"
+returns None too, without the notice: the caller knows whether that matters.
+
+Offline local mode keeps nothing: its fixtures are instant, and the simulated outage must show at
+once.
+"""
+
+import hashlib
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from django.conf import settings
+from django.core.cache import cache
+
+from github import GitHubUnavailable, NotFound, get_gateway
+from github.gateway import (
+    Annotation,
+    Commit,
+    CommitChecks,
+    CommitDiff,
+    FileList,
+    Gateway,
+    PullDetail,
+    ReviewThread,
+    Step,
+    Timeline,
+)
+from osaid_review.localmode import OFFLINE
+
+from .models import PullRequest
+
+T = TypeVar("T")
+
+CHANGING = 30  # seconds: what moves while a pull request is open (checks, conversation)
+DETAIL = 60  # the pull request itself: its HTML holds image addresses that expire in minutes
+PER_HEAD = 600  # the commits and files behind one head commit
+FIXED = 3600  # one commit's diff, a comparison of two commits, a finished check's annotations
+
+MIN_PREFIX = 7
+_MISSING = object()
+
+
+class PullData:
+    def __init__(self, pr: PullRequest, gateway: Gateway | None = None) -> None:
+        self.pr = pr
+        self.repo = pr.repo
+        self.number = pr.number
+        self._gateway = gateway or get_gateway()
+        self._memo: dict[tuple, Any] = {}
+        self._keep = getattr(settings, "LOCAL_MODE", None) != OFFLINE
+        self.unavailable = False  # some read could not reach GitHub
+
+    # ---- reading, once per request and briefly across requests
+
+    def _read(self, name: str, seconds: int, call: Callable[..., T], *args: Any) -> T | None:
+        memo_key = (name, *args)
+        if memo_key in self._memo:
+            return self._memo[memo_key]
+        key = (
+            "pulldata:"
+            + hashlib.sha256(
+                repr((self.repo.lower(), self.number, name, args)).encode()
+            ).hexdigest()
+        )
+        value = cache.get(key, _MISSING) if self._keep else _MISSING
+        if value is _MISSING:
+            try:
+                value = call(*args)
+            except GitHubUnavailable:
+                self.unavailable = True
+                value = None
+            except NotFound:
+                value = None
+            else:
+                if self._keep:
+                    cache.set(key, value, seconds)
+        self._memo[memo_key] = value
+        return value
+
+    # ---- the pull request
+
+    def detail(self) -> PullDetail | None:
+        return self._read("detail", DETAIL, self._gateway.get_pull_detail, self.repo, self.number)
+
+    def timeline(self) -> Timeline | None:
+        return self._read("timeline", CHANGING, self._gateway.pull_timeline, self.repo, self.number)
+
+    def threads(self) -> list[ReviewThread] | None:
+        return self._read("threads", CHANGING, self._gateway.review_threads, self.repo, self.number)
+
+    def commits(self) -> list[Commit] | None:
+        """Oldest first. Kept per head commit: a push or a force-push changes the key."""
+        return self._read(
+            "commits",
+            PER_HEAD,
+            lambda repo, number, _head: self._gateway.pull_commits(repo, number),
+            self.repo,
+            self.number,
+            self.pr.head_sha,
+        )
+
+    def files(self) -> FileList | None:
+        """Every file the pull request changes, against its base, at the current head."""
+        return self._read(
+            "files",
+            PER_HEAD,
+            lambda repo, number, _head: self._gateway.pull_files(repo, number),
+            self.repo,
+            self.number,
+            self.pr.head_sha,
+        )
+
+    # ---- commits
+
+    def commit_diff(self, sha: str) -> CommitDiff | None:
+        return self._read("commit", FIXED, self._gateway.commit_diff, self.repo, sha)
+
+    def compare(self, base_sha: str, head_sha: str) -> FileList | None:
+        return self._read(
+            "compare", FIXED, self._gateway.compare_files, self.repo, base_sha, head_sha
+        )
+
+    def find_commit(self, prefix: str) -> Commit | None:
+        """The pull request's commit whose SHA starts with `prefix` (at least 7 hex digits),
+        when exactly one does."""
+        prefix = (prefix or "").lower()
+        if (
+            len(prefix) < MIN_PREFIX
+            or len(prefix) > 40
+            or not all(c in "0123456789abcdef" for c in prefix)
+        ):
+            return None
+        found = [c for c in self.commits() or [] if c.sha.startswith(prefix)]
+        return found[0] if len(found) == 1 else None
+
+    # ---- checks
+
+    def checks(self, sha: str) -> CommitChecks | None:
+        return self._read("checks", CHANGING, self._gateway.commit_checks, self.repo, sha)
+
+    def head_checks(self) -> CommitChecks | None:
+        return self.checks(self.pr.head_sha)
+
+    def annotations(self, check_id: int, *, finished: bool = False) -> list[Annotation] | None:
+        return self._read(
+            "annotations",
+            FIXED if finished else CHANGING,
+            self._gateway.check_annotations,
+            self.repo,
+            check_id,
+        )
+
+    def steps(self, job_id: int) -> list[Step] | None:
+        return self._read("steps", CHANGING, self._gateway.job_steps, self.repo, job_id)
+
+    def log_tail(self, job_id: int, max_lines: int = 80) -> str | None:
+        return self._read("log", CHANGING, self._gateway.job_log_tail, self.repo, job_id, max_lines)

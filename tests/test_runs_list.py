@@ -235,9 +235,11 @@ def test_a_retired_strategy_is_marked_wherever_its_name_is_shown(client, me):
         conclusion="success",
     )
     live = make_run(me, pull)
-    for path in ("/runs/", gone.path, f"{pull.path}"):
+    for path in ("/runs/", gone.path, f"{pull.path}testing/"):
         html = body(client.get(path))
-        assert "Trio · Smoke test" in html and '<span class="tag">retired</span>' in html, path
+        # the pull request's tab names the strategy by its label alone
+        name = "Smoke test" if path.endswith("/testing/") else "Trio · Smoke test"
+        assert name in html and '<span class="tag">retired</span>' in html, path
     runs_page = body(client.get("/runs/"))
     assert runs_page.count("retired") == 2  # the run's row and the filter's option
     live_page = body(client.get(live.path))

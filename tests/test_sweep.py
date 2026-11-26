@@ -59,12 +59,12 @@ def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
     # an own fork of Trio can be tested; an own fork of Nocturne is view only, and says why
     html = body(local_client.get("/mine/"))
     assert "Try a compact layout for the bolus sheet" in html
-    page = body(local_client.get("/pr/example-dev/nocturne/3/?project=nocturne"))
+    page = body(local_client.get("/pr/example-dev/nocturne/3/testing/?project=nocturne"))
     assert "Owning this fork does not count." in page
     assert "Nocturne · Browser walkthrough" in page and "Nocturne · API comparison" in page
     # a private repository the strategy's machines cannot read
     local_client.post(SWITCH, {"login": "another-example", "next": "/"})
-    page = body(local_client.get("/pr/jwoglom/TandemKit/9004/?project=loop"))
+    page = body(local_client.get("/pr/jwoglom/TandemKit/9004/testing/?project=loop"))
     assert "The Build check cannot read this private repository" in page
 
 
@@ -102,12 +102,12 @@ def test_clear_leaves_the_seeded_demo_alone(seeded):
 
 def test_the_pages_say_it_and_the_button_is_off(seeded, local_client):
     call_command("demo_limits", "used-up")
-    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert "You have started 6 Simulator tests in the last 24 hours." in html
     assert 'btn" disabled' in html
     call_command("demo_limits", "clear")
     call_command("demo_limits", "busy")
-    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert "Two Simulator tests are running, which is the most its machines take at once." in html
 
 

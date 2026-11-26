@@ -17,7 +17,7 @@
       </div>
       <div class="prrow-status">
 {% if pr.facts_current %}
-{% if row.checks_text %}<a href="{{ row.url }}" class="ci ci-{{ row.checks_class }}">{{ row.checks_text }}</a>{% endif %}
+{% if row.checks_text %}<a href="{{ row.pr.path }}checks/" class="ci ci-{{ row.checks_class }}">{{ row.checks_text }}</a>{% endif %}
         <span class="rv rv-{{ row.review.1 }}">{{ row.review.0 }}</span>
 {% endif %}
       </div>

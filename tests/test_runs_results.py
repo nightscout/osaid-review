@@ -450,7 +450,7 @@ def test_test_again_goes_to_the_pull_request_with_the_run_named(client, me):
     run = stored(me, verdict="works")
     html = body(client.get(run.path))
     assert (
-        f'href="/pr/nightscout/Trio/9001/?project=trio&amp;strategy=trio/simulator&amp;rerun={run.pk}"'
+        f'href="/pr/nightscout/Trio/9001/testing/?project=trio&amp;strategy=trio/simulator&amp;rerun={run.pk}"'
         in html
     )
 
@@ -465,7 +465,7 @@ def test_the_pull_request_page_fills_the_form_from_the_run(client, me):
             "claude_model": "opus",
         },
     )
-    html = body(client.get(f"/pr/nightscout/Trio/9001/?project=trio&rerun={run.pk}"))
+    html = body(client.get(f"/pr/nightscout/Trio/9001/testing/?project=trio&rerun={run.pk}"))
     assert f"Options filled in from run #{run.pk}" in html
     assert "\nLook at the lock screen.</textarea>" in html
     assert re.search(r'value="45"[^>]*checked|checked[^>]*value="45"', html)
@@ -479,10 +479,14 @@ def test_a_rerun_of_another_pull_requests_run_fills_nothing(client, me):
     other = stored(
         me, make_pull(number=9170), field_values={"agent_instructions": "Somewhere else."}
     )
-    html = body(client.get(f"/pr/nightscout/Trio/9001/?project=trio&rerun={other.pk}"))
+    html = body(client.get(f"/pr/nightscout/Trio/9001/testing/?project=trio&rerun={other.pk}"))
     assert "Somewhere else." not in html and "Options filled in" not in html
-    assert client.get("/pr/nightscout/Trio/9001/?rerun=abc").status_code == 200
-    assert client.get("/pr/nightscout/Trio/9001/?rerun=99999").status_code == 200
+    assert client.get("/pr/nightscout/Trio/9001/testing/?rerun=abc").status_code == 200
+    assert client.get("/pr/nightscout/Trio/9001/testing/?rerun=99999").status_code == 200
+    # the Overview sends the old address on to the tab that has the form
+    old = client.get(f"/pr/nightscout/Trio/9001/?project=trio&rerun={other.pk}")
+    assert old.status_code == 302
+    assert old["Location"] == f"/pr/nightscout/Trio/9001/testing/?project=trio&rerun={other.pk}"
 
 
 def test_test_again_for_a_run_whose_boolean_was_off_leaves_it_off(client, me, use_registry):
@@ -499,6 +503,6 @@ default = true
 """
     )
     run = stored(me, field_values={"verbose": False})
-    html = body(client.get(f"/pr/nightscout/Trio/9001/?project=trio&rerun={run.pk}"))
+    html = body(client.get(f"/pr/nightscout/Trio/9001/testing/?project=trio&rerun={run.pk}"))
     box = re.search(r'<input type="checkbox" name="f_verbose"[^>]*>', html).group(0)
     assert "checked" not in box

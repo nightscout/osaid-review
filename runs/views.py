@@ -22,7 +22,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts.access import project_decisions
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
-from pulls.views import render_pull
+from pulls.pr_views import render_pull
 from registry.describe import minutes_words
 from runs.pageforms import Bound
 
@@ -158,7 +158,7 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
     """POST of the form: check it and show what would run. Starts nothing. A GET goes back to the
     pull request page. "Back" (a POST with `back`) shows the form again with every choice."""
     if request.method != "POST":
-        return HttpResponseRedirect(f"/pr/{owner}/{repo}/{int(number)}/")
+        return HttpResponseRedirect(f"/pr/{owner}/{repo}/{int(number)}/testing/")
     post = request.POST
     back = "back" in post
     try:
@@ -248,7 +248,7 @@ def _can_cancel(request: HttpRequest, run: TestRun) -> bool:
 
 def _rerun_url(run: TestRun) -> str:
     return (
-        f"{run.pull.path}?project={run.project_key}"
+        f"{run.pull.path}testing/?project={run.project_key}"
         f"&strategy={run.project_key}/{run.strategy_key}&rerun={run.pk}"
     )
 

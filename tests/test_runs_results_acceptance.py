@@ -106,7 +106,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
     client = local_client
 
     # the form: three fields of different types, validated
-    html = body(client.get(PR + "?project=demo"))
+    html = body(client.get(PR + "testing/?project=demo"))
     assert '<textarea name="f_notes"' in html
     assert 'name="f_mode" value="slow"' in html
     assert 'type="number" name="f_retries"' in html
@@ -275,7 +275,7 @@ def test_7_a_strategy_without_steps_cancel_or_a_verdict_gives_a_page_with_those_
         use_registry(NO_EXTRAS)
         user = django_user_model.objects.create(username="someone")
         client.force_login(user)
-        form = body(client.get(PR + "?project=demo"))
+        form = body(client.get(PR + "testing/?project=demo"))
         assert "Demo · Plain check" in form
         post(client, PR + "test/start/", project="demo", strategy="plain")
         run = TestRun.objects.get()
@@ -309,7 +309,7 @@ def test_7_a_strategy_without_steps_cancel_or_a_verdict_gives_a_page_with_those_
         assert client.get(f"/runs/{run.pk}/report").content == b"<p>Only a report</p>"
         # and the lists cope with it
         assert client.get("/runs/").status_code == 200
-        assert client.get(PR + "?project=demo").status_code == 200
+        assert client.get(PR + "testing/?project=demo").status_code == 200
         assert client.get(f"/runs/{run.pk}/status.json").json()["steps"] == []
 
 
@@ -347,10 +347,10 @@ def test_9_a_run_whose_strategy_was_removed_renders_marked_retired_and_cannot_be
         assert client.get(f"/runs/{run.pk}/report").content == b"<p>Kept</p>"
         assert client.get("/runs/").status_code == 200
         assert "retired" in body(client.get("/runs/"))
-        assert "retired" in body(client.get(PR))
+        assert "retired" in body(client.get(PR + "testing/"))
 
         # the prefill refuses: nothing is selected or filled in, and the page says why
-        prefill = body(client.get(f"{PR}?project=demo&strategy=demo/plain&rerun={run.pk}"))
+        prefill = body(client.get(f"{PR}testing/?project=demo&strategy=demo/plain&rerun={run.pk}"))
         assert "This strategy has been retired." in prefill
         assert "Options filled in" not in prefill and 'data-strategy="demo/plain"' not in prefill
 

@@ -1,0 +1,71 @@
+{# One entry of the conversation (pulls.timeline). Takes `item`, `pr`, `tab_urls`. #}
+{% load run_tags %}
+{% if item.kind == "push" %}
+          <li class="tl-push">
+            <span class="tl-mark" aria-hidden="true">{{ item.mark }}</span>
+            <p class="tl-line"><strong>{{ item.actor }}</strong> pushed {{ item.count }} commit{{ item.count|pluralize }} <span class="muted">{{ item.at|ago }}</span>{% if item.is_head %} <span class="tag">head</span>{% endif %}</p>
+            <ul class="commits">
+{% for commit in item.commits %}
+              <li><a class="mono" href="{{ commit.url }}">{{ commit.sha|slice:":7" }}</a> {{ commit.title }}</li>
+{% endfor %}
+            </ul>
+{% if item.summary %}
+            <details class="ci-commit">
+              <summary>Checks{% if item.summary.failed %} <span class="ci ci-failure">{{ item.summary.failed }} failed</span>{% endif %}{% if item.summary.running %} <span class="ci ci-running">{{ item.summary.running }} running</span>{% endif %}{% if item.summary.passed %} <span class="ci ci-success">{{ item.summary.passed }} passed</span>{% endif %}</summary>
+              <ul class="checks checks-box">
+{% for check in item.summary.items %}
+                <li class="check-row"><span class="ci ci-{{ check.glyph }}"><span class="sr-only">{{ check.word }}</span></span><div><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ check.key|urlencode }}">{{ check.full_name }}</a>{% if check.took %}<span class="check-meta">{{ check.took }}</span>{% endif %}</div></li>
+{% endfor %}
+              </ul>
+            </details>
+{% elif item.glyph %}
+            <p class="ci-commit">Checks <a class="ci ci-{{ item.glyph }}" href="{{ item.checks_url }}">{{ item.word }}</a></p>
+{% endif %}
+          </li>
+{% elif item.kind == "force" %}
+          <li class="tl-force">
+            <span class="tl-mark" aria-hidden="true">{{ item.mark }}</span>
+            <p class="tl-line">{% if item.actor %}<strong>{{ item.actor }}</strong> {% endif %}force-pushed from <span class="mono">{{ item.before }}</span> to <span class="mono">{{ item.after }}</span> <span class="muted">{{ item.at|ago }}</span></p>
+          </li>
+{% elif item.kind == "review" %}
+          <li class="tl-review {{ item.tone }}">
+            <span class="tl-mark" aria-hidden="true">{{ item.mark }}</span>
+            <p class="tl-line"><strong>{{ item.actor }}</strong> {{ item.verb }} <span class="muted">{% if item.url %}<a class="plain" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.at|ago }}</a>{% else %}{{ item.at|ago }}{% endif %}</span></p>
+{% if item.body %}
+            <article class="post">
+              <div class="md">{{ item.body }}</div>
+            </article>
+{% endif %}
+{% if item.comments %}
+            <p class="tl-sub"><a href="{{ pr.path }}files/">{{ item.comments }} comment{{ item.comments|pluralize }} on the code</a></p>
+{% endif %}
+          </li>
+{% elif item.kind == "comment" and item.is_bot %}
+          <li class="tl-bot">
+            <span class="tl-mark tl-dot" aria-hidden="true"></span>
+            <details>
+              <summary><strong>{{ item.actor }}</strong> {{ item.summary }} <span class="muted">{{ item.at|ago }}</span></summary>
+              <article class="post">
+                <div class="md">{{ item.body }}</div>
+              </article>
+            </details>
+          </li>
+{% elif item.kind == "comment" %}
+          <li class="tl-comment">
+            <span class="tl-mark tl-dot" aria-hidden="true"></span>
+            <article class="post">
+              <p class="post-head"><strong>{{ item.actor }}</strong> commented {% if item.url %}<a class="plain" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.at|ago }}</a>{% else %}{{ item.at|ago }}{% endif %}</p>
+              <div class="md">{{ item.body }}</div>
+            </article>
+          </li>
+{% elif item.kind == "state" %}
+          <li class="tl-state">
+            <span class="tl-mark" aria-hidden="true">{{ item.mark }}</span>
+            <p class="tl-line">{% if item.actor %}<strong>{{ item.actor }}</strong> {% endif %}{{ item.verb }} <span class="muted">{{ item.at|ago }}</span></p>
+          </li>
+{% elif item.kind == "run" %}
+          <li class="tl-run">
+            <span class="tl-mark" aria-hidden="true">{{ item.mark }}</span>
+            <p class="tl-line"><strong>{{ item.run.requested_login }}</strong> {{ item.verb }} the <a href="{{ item.run.path }}">{{ item.run.label }}</a> on <span class="mono">{{ item.run.short_sha }}</span> {% include "partials/run_result.html" with run=item.run %} <span class="muted">{{ item.at|ago }}</span></p>
+          </li>
+{% endif %}

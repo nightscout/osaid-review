@@ -37,7 +37,7 @@ def only_run():
 
 
 def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client):
-    html = body(local_client.get(PR + "?project=trio"))
+    html = body(local_client.get(PR + "testing/?project=trio"))
     assert '<form method="post" action="/pr/jwoglom/TandemKit/9004/test/"' in html
     assert 'name="f_agent_instructions"' in html and 'maxlength="2000"' in html
     assert 'name="f_pump" value="faketandem"' in html  # TandemKit offers the emulated pump
@@ -50,7 +50,7 @@ def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client
 
 
 def test_the_trio_branch_is_not_offered_for_the_root_repository(local_client):
-    html = body(local_client.get("/pr/nightscout/Trio/9001/?project=trio"))
+    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert 'name="f_pump" value="simulator"' in html
     assert 'value="faketandem"' not in html  # only TandemKit offers the emulated pump
     assert 'name="f_trio"' not in html
@@ -75,7 +75,7 @@ result = "osaid_review_result"
     def checked(html):
         return re.search(r'value="([^"]+)" id="[^"]+" checked', html).group(1)
 
-    root = "/pr/nightscout/Trio/9001/"
+    root = "/pr/nightscout/Trio/9001/testing/"
     assert checked(body(local_client.get(root + "?project=trio"))) == "trio/simulator"
     assert checked(body(local_client.get(root + "?project=trio&strategy=trio/quick"))) == (
         "trio/quick"
@@ -185,16 +185,15 @@ def test_a_value_that_does_not_fit_goes_back_to_the_form_with_a_message(local_cl
 
 def test_a_get_of_the_test_address_goes_back_to_the_pull_request(local_client):
     response = local_client.get(TEST)
-    assert response.status_code == 302 and response["Location"] == PR
+    assert response.status_code == 302 and response["Location"] == PR + "testing/"
 
 
 # ---------------------------------------------------------------- the start
 
 
 def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
-    html = body(local_client.get(PR + "?project=trio"))
-    assert "Tests of this pull request" in html and "No tests of this pull request yet." in html
-    assert "Not tested" not in html  # that is the list's wording
+    html = body(local_client.get(PR + "testing/?project=trio"))
+    assert "Tests of this pull request" in html and "Not tested yet." in html
 
     assert ask(local_client, f_agent_instructions="look").status_code == 200
     response = start(local_client, f_agent_instructions="look", outcome="broken")
@@ -237,7 +236,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     assert "Full log" not in page  # the stand-in has no log
 
     # the pull request page now lists it
-    html = body(local_client.get(PR + "?project=trio"))
+    html = body(local_client.get(PR + "testing/?project=trio"))
     assert f'href="/runs/{run.pk}/"' in html and "Queued" in html
     assert "You have 5 of 6 Simulator tests left today" in html
     assert "1 of 2 slots in use" in html
@@ -281,7 +280,7 @@ def test_a_refused_start_is_kept_as_could_not_start_and_does_not_count(local_cli
     assert "Could not start." in page and page.count("Nothing ran.") == 1
     assert 'href="/pr/jwoglom/TandemKit/9004/?project=trio"' in page
     # it takes no slot and uses none of the day's starts
-    html = body(local_client.get(PR + "?project=trio"))
+    html = body(local_client.get(PR + "testing/?project=trio"))
     assert "You have 6 of 6 Simulator tests left today" in html and "0 of 2 slots in use" in html
     assert ">Could not start<" in html  # in the table of tests of this pull request
 
@@ -429,7 +428,7 @@ def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, us
         f"Your next one is available at {when}."
     ) in body(response)
     assert TestRun.objects.count() == 2
-    html = body(local_client.get(PR + "?project=trio"))
+    html = body(local_client.get(PR + "testing/?project=trio"))
     assert "You have 0 of 2 Simulator tests left today" in html
     assert re.search(r'<button type="submit" class="btn" disabled>Review and start', html)
     # once the oldest is more than 24 hours old it no longer counts
@@ -513,7 +512,7 @@ result = "osaid_review_result"
     assert '<span class="muted">Simulator test</span>' in listing  # two strategies: say which
     assert "newer commits" not in listing
     PullRequest.objects.filter(pk=run.pull_id).update(head_sha="f" * 40)
-    html = body(local_client.get(PR + "?project=trio"))
+    html = body(local_client.get(PR + "testing/?project=trio"))
     assert html.count("newer commits") >= 1
     assert '<th scope="col">Result</th>' in html
 
@@ -592,7 +591,7 @@ def test_a_pull_request_that_closed_since_the_page_was_drawn_is_refused(local_cl
     response = start(local_client)
     assert response.status_code == 400
     html = body(response)
-    assert "This pull request is closed. Its earlier tests are below." in html
+    assert "This pull request is closed." in html
     assert "Review and start" not in html
     assert not TestRun.objects.exists()
     refusal = AuditEvent.objects.get(action="start_refused")
