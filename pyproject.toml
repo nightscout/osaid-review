@@ -33,7 +33,8 @@ packages = []
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-extend-exclude = ["*/migrations/*"]
+# os-aid-review-kit has its own ruff.toml, is linted by kit-tests.yml, and formats nothing
+extend-exclude = ["*/migrations/*", "os-aid-review-kit"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "DJ", "S", "SIM", "RUF"]

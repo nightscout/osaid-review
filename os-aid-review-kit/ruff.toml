@@ -1,3 +1,6 @@
+# The kit runs on Python 3.11.4 or newer (README). Stated here, because ruff would otherwise take the
+# version from the nearest pyproject.toml, which is now the osaid-review app's (3.12).
+target-version = "py311"
 extend-exclude = ["tests/semgrep_targets"]
 line-length = 120
 [lint]
