@@ -85,9 +85,9 @@ CHOICE_KEYS = {"value", "label", "only_repos", "only_roles"}
 
 
 def display_path(path: Path) -> str:
-    """The path as people know it: relative to the project when it is inside it."""
+    """The path as people know it: relative to the repository's top when it is inside it."""
     try:
-        return str(path.resolve().relative_to(settings.BASE_DIR))
+        return str(path.resolve().relative_to(settings.REPO_DIR))
     except ValueError:
         return str(path)
 

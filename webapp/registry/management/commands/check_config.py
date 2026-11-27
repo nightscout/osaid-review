@@ -6,7 +6,10 @@ from registry.store import config_path
 
 
 class Command(BaseCommand):
-    help = "Check config/projects.toml (or the file given) in full. Exits non-zero on any problem."
+    help = (
+        "Check webapp/config/projects.toml (or the file given) in full. "
+        "Exits non-zero on any problem."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("path", nargs="?", help="a config file; default: the configured one")

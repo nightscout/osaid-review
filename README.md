@@ -23,6 +23,15 @@ To read real repositories and pull requests instead, with your own GitHub CLI si
 GITHUB_TOKEN="$(gh auth token)" scripts/run_local.sh    # keeps its data in data/live-read/
 ```
 
+## Layout
+
+The Django project is in `webapp/`: the apps, the settings (`webapp/osaid_review/`), templates,
+static files, the projects configuration (`webapp/config/`), local-mode fixtures and the tests.
+`manage.py`, `pyproject.toml`, the requirements, `scripts/` and `docs/` stay at the top, and so
+do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported from `webapp/`
+(`manage.py` and pytest put it on the Python path), so a server needs the same, for example
+`gunicorn --pythonpath webapp osaid_review.wsgi`. `os-aid-review-kit/` is a separate project.
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and
@@ -74,8 +83,8 @@ Each is one branch in the code, so either answer needs a setting at most:
 
 ## Configuration
 
-`config/projects.toml` lists the projects, who may start tests in each, and their test strategies.
-`config/projects.example.toml` documents every key. Check a change with
+`webapp/config/projects.toml` lists the projects, who may start tests in each, and their test strategies.
+`webapp/config/projects.example.toml` documents every key. Check a change with
 `.venv/bin/python manage.py check_config [path]`; CI runs it too, and a bad file stops start-up.
 To add one: [a project](docs/adding-a-project.md), [a strategy](docs/adding-a-strategy.md) (read
 its risk review first), and the [result contract](docs/result-contract.md) a strategy's run

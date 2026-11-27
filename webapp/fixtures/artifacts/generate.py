@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 """Writes the canned artifacts in this directory. Everything in them is invented.
 
-    python fixtures/artifacts/generate.py
+    python webapp/fixtures/artifacts/generate.py
 
 The commits and pull requests the fixtures refer to are the constants just below: change them
 here, run the script, and every file follows. tests/test_adapter_fixtures.py fails when the

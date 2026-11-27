@@ -8,7 +8,7 @@ from pulls.models import PullRequest
 class Command(BaseCommand):
     help = (
         "Load the invented demo data (idempotent): every project's pull requests, and a run in "
-        "every state and verdict (fixtures/seed_runs.toml), so every screen can be opened."
+        "every state and verdict (webapp/fixtures/seed_runs.toml), so every screen can be opened."
     )
 
     def handle(self, *args, **options):

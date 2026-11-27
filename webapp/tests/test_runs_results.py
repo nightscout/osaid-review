@@ -305,7 +305,8 @@ def test_untrusted_text_is_never_markup(client, me):
     html = body(client.get(run.path))
     assert "<script>alert" not in html
     assert html.count("&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;") >= 5
-    assert "|safe" not in Path("templates/runs/_result.html").read_text()
+    template = Path(__file__).resolve().parent.parent / "templates" / "runs" / "_result.html"
+    assert "|safe" not in template.read_text()
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 A project is a product whose pull requests are reviewed here (Trio, Loop, Nocturne): a main
 repository, the repositories it is built from, and a rule for who may start tests. Adding one is
-a change to `config/projects.toml`, reviewed like code. No screen or code changes: the project
+a change to `webapp/config/projects.toml`, reviewed like code. No screen or code changes: the project
 bar, the lists, the Test strategies page and the picker are all drawn from the file.
 
 ## The block
@@ -18,7 +18,7 @@ access = [{ team = "example-org/maintainers" }]
 forks = true                              # a fork of any of these counts as this project
 ```
 
-`config/projects.example.toml` documents every key and is checked by CI, so it cannot drift from
+`webapp/config/projects.example.toml` documents every key and is checked by CI, so it cannot drift from
 the code. `discover = "none"` lists only `root` and `extra_repos`. A repository can belong to
 several projects (Trio and Loop both list TandemKit); the same pull request can then be tested in
 each.
@@ -72,4 +72,4 @@ It reports every problem at once, each with its place in the file. A project wit
 valid: its pull requests are listed with "No test set up". Then run `scripts/run_local.sh` and look
 at `/strategies/` and `/p/<key>/`.
 
-Add the project's repositories to `fixtures/github.toml` if you want it in the offline demo.
+Add the project's repositories to `webapp/fixtures/github.toml` if you want it in the offline demo.

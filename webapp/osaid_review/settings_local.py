@@ -44,15 +44,16 @@ from .localmode import (  # noqa: E402
 )
 
 # The mode is read before the base settings load, because they place the database in DATA_DIR.
-# They read .env as well; reading it first here only changes the order.
-_BASE_DIR = Path(__file__).resolve().parent.parent
-environ.Env.read_env(_BASE_DIR / ".env")
+# They read .env as well; reading it first here only changes the order. Both .env and data/ are at
+# the repository's top, beside manage.py (settings.REPO_DIR).
+_REPO_DIR = Path(__file__).resolve().parent.parent.parent
+environ.Env.read_env(_REPO_DIR / ".env")
 _env = environ.Env()
 _github_token = _env.str("GITHUB_TOKEN", default="")
 _real_runs = _env.bool("LOCAL_REAL_RUNS", default=False)
 _real_signin = _env.bool("LOCAL_REAL_SIGNIN", default=False)
 _mode = mode_from_env(_github_token, _real_runs, _real_signin)
-os.environ.setdefault("DATA_DIR", str(data_dir_for(_mode, _BASE_DIR / "data")))
+os.environ.setdefault("DATA_DIR", str(data_dir_for(_mode, _REPO_DIR / "data")))
 
 from .settings import *  # noqa: E402
 

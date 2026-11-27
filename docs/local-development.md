@@ -12,7 +12,7 @@ every page names the mode, so a screenshot is never mistaken for the deployed to
 
 | Mode | Set | GitHub data | Starting a test |
 |---|---|---|---|
-| Offline (default) | nothing | Invented, from `fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
+| Offline (default) | nothing | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
 | Live read | `GITHUB_TOKEN="$(gh auth token)"` | Real repositories, pull requests and forks, read with your token | The stand-in |
 | Live runs | also `LOCAL_REAL_RUNS=1` | Real | **The strategy's real backend, on real machines, using your token.** The confirm page says so. Only for someone who owns the harness; it works only where your token has write access to the strategy's repository |
 
@@ -34,13 +34,13 @@ All are `.venv/bin/python manage.py <command>`.
 | `sync_prs [project]` | Reads the open pull requests now instead of when a page needs them |
 | `advance_run <id>` | Moves a stand-in run on by one step (the demo runs are held where they are until you do) |
 | `collect_results <id>` | Reads a finished run's result again |
-| `check_config [path]` | Checks `config/projects.toml` (or another file) and lists every problem |
+| `check_config [path]` | Checks `webapp/config/projects.toml` (or another file) and lists every problem |
 | `demo_limits busy\|used-up\|clear` | Adds invented runs that make the test form's limits bite, or removes them |
 
-`PROJECTS_CONFIG=fixtures/projects.demo.toml` runs with a second configuration that adds what the
+`PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
 shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, a Loop strategy that
 cannot read private repositories, and two Nocturne strategies. The rows below that need it say so.
-Use it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=fixtures/projects.demo.toml scripts/run_local.sh`.
+Use it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml scripts/run_local.sh`.
 
 ## Tour: every screen and state of the interface design
 
@@ -51,7 +51,7 @@ Switch person with the footer's "Switch local user". The four people:
 - `sample-contributor` starts Trio and Nocturne tests.
 - `no-access-example` passes no project's rule.
 
-Demo runs are numbered in the order of `fixtures/seed_runs.toml` in a fresh database
+Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fresh database
 (`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/16/`, listed at the end.
 
 **Sign in**

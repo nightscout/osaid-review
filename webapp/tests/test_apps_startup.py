@@ -28,7 +28,8 @@ from runs import execution
 from tests.apps_helpers import PRIVATE_KEY, configure
 from tests.conftest import _reload_urls
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent  # webapp/
+REPO = ROOT.parent  # the repository's top, where manage.py is
 SHIPPED = ROOT / "config" / "projects.toml"
 SECRETS = ("sekrit-client-secret", "sekrit-app-id-77")
 
@@ -145,7 +146,7 @@ def deployed_env(**extra):
 def run_manage(command, **env):
     return subprocess.run(
         [sys.executable, "manage.py", command],
-        cwd=ROOT,
+        cwd=REPO,
         env=deployed_env(**env),
         capture_output=True,
         text=True,

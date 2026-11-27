@@ -6,7 +6,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-ROOT = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parent.parent.parent  # the repository's top, where manage.py is
 
 
 def test_the_shipped_config_passes(capsys):
@@ -36,19 +36,19 @@ def test_the_command_line_exits_non_zero_on_a_bad_file(tmp_path):
     bad = tmp_path / "bad.toml"
     bad.write_text("[projects.x]\nname = 1\n")
     ran = subprocess.run(
-        [sys.executable, str(ROOT / "manage.py"), "check_config", str(bad)],
+        [sys.executable, str(REPO / "manage.py"), "check_config", str(bad)],
         capture_output=True,
         text=True,
-        cwd=ROOT,
+        cwd=REPO,
         check=False,
     )
     assert ran.returncode != 0
     assert "bad.toml: projects.x" in ran.stderr
     good = subprocess.run(
-        [sys.executable, str(ROOT / "manage.py"), "check_config"],
+        [sys.executable, str(REPO / "manage.py"), "check_config"],
         capture_output=True,
         text=True,
-        cwd=ROOT,
+        cwd=REPO,
         check=False,
     )
     assert good.returncode == 0, good.stderr

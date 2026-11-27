@@ -2,7 +2,7 @@
 
 A strategy is one way of testing a pull request in a project: a name, a description, whose
 machines run it, its own form and limits, and how its result is read. It goes in
-`config/projects.toml` under its project. No screen changes: the picker, the form, the run page
+`webapp/config/projects.toml` under its project. No screen changes: the picker, the form, the run page
 and the Test strategies page are drawn from the block.
 
 ## 1. The risk review, before anything else
@@ -59,7 +59,7 @@ type = "text"
 max_length = 500
 ```
 
-`config/projects.example.toml` has every key, the field types, `show_if`, `only_repos` and
+`webapp/config/projects.example.toml` has every key, the field types, `show_if`, `only_repos` and
 `only_roles`, and the `{placeholders}`. `can_read_private` is a statement by the strategy's owner
 that their machines hold a credential for each repository listed. The app never forwards its own
 or the person's credential to a test machine.

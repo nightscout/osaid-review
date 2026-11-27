@@ -9,10 +9,14 @@ from pathlib import Path
 
 import environ
 
+# BASE_DIR is webapp/, the Django project: its apps, settings, templates, static files, fixtures and
+# config. REPO_DIR is the repository's top, beside manage.py, where .env, data/ and the collected
+# static files are kept.
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = BASE_DIR.parent
 
 env = environ.Env()
-environ.Env.read_env(BASE_DIR / ".env")
+environ.Env.read_env(REPO_DIR / ".env")
 
 # Core
 SECRET_KEY = env.str("SECRET_KEY")
@@ -75,7 +79,7 @@ TEMPLATES = [
 # Files: the database and stored files go under one folder. Reports are saved through the
 # default storage at reports/<run id>/report.html, so they land in <STORAGE_ROOT>/reports/. They
 # are only ever served by the app's own gated view, never from a public URL.
-DATA_DIR = Path(env.str("DATA_DIR", default=str(BASE_DIR / "data")))
+DATA_DIR = Path(env.str("DATA_DIR", default=str(REPO_DIR / "data")))
 STORAGE_ROOT = Path(env.str("STORAGE_ROOT", default=str(DATA_DIR)))
 
 # SQLite is the only database for now: the ORM and JSONField only, nothing database-specific
@@ -92,7 +96,7 @@ USE_I18N = False
 USE_TZ = True
 
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_ROOT = REPO_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STORAGES = {
     "default": {

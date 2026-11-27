@@ -1,6 +1,6 @@
 """Writes the two invented media files that the fixture pull request refers to.
 
-    python fixtures/media/make_media.py
+    python webapp/fixtures/media/make_media.py
 
 pump-settings.png: a 390 x 520 picture of a phone settings screen in neutral greys, drawn
 pixel by pixel here (zlib and struct, no imaging library). pump-settings.mp4: a four second
