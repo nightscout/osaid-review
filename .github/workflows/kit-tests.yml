@@ -1,19 +1,39 @@
 # The kit's own test suite (os-aid-review-kit/) on Linux, macOS and Windows, with the real tools
-# installed. Runs only when the kit or this file changes.
+# installed, and a check that the kit's workflows match their recorded copies. Runs only when the kit
+# or one of its workflows changes.
+#
+# GitHub runs workflows only from the repository's top, outside the kit's directory, where no review
+# record can cover them. So os-aid-review-kit/.github/workflows/ keeps an identical copy, which the
+# records cover, and the workflow-copies job below fails when the two differ: make each edit to both.
 name: kit-tests
 
 on:
   push:
     branches: [main]
-    paths: ["os-aid-review-kit/**", ".github/workflows/kit-tests.yml"]
+    paths: ["os-aid-review-kit/**", ".github/workflows/kit-*.yml"]
   pull_request:
-    paths: ["os-aid-review-kit/**", ".github/workflows/kit-tests.yml"]
+    paths: ["os-aid-review-kit/**", ".github/workflows/kit-*.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  workflow-copies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Each kit workflow matches its recorded copy in os-aid-review-kit/
+        run: |
+          status=0
+          for f in $(ls .github/workflows/kit-*.yml os-aid-review-kit/.github/workflows/*.yml | xargs -n1 basename | sort -u); do
+            if ! cmp -s ".github/workflows/$f" "os-aid-review-kit/.github/workflows/$f"; then
+              echo "::error file=.github/workflows/$f::.github/workflows/$f and os-aid-review-kit/.github/workflows/$f differ or one is missing. Make the same edit to both, for example cp .github/workflows/$f os-aid-review-kit/.github/workflows/, and record it in os-aid-review-kit/."
+              status=1
+            fi
+          done
+          exit $status
+
   test:
     strategy:
       fail-fast: false

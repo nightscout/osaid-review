@@ -30,10 +30,12 @@ NO_SYMLINKS = pytest.mark.skipif(sys.platform == "win32", reason="symlinks need 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     """Keep the machine's global git config (which may point at the kit's global hooks) and its review
-    ledger out of every test."""
+    ledger out of every test. Git's automatic maintenance is off: newer git runs it in the background
+    after a commit, and its repacking deletes loose objects that a clone straight after is copying."""
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("REVIEW_LEDGER", str(tmp_path / "ledger"))
-    (tmp_path / "gitconfig").write_text("[user]\n\temail = t@example.org\n\tname = T\n")
+    (tmp_path / "gitconfig").write_text("[user]\n\temail = t@example.org\n\tname = T\n"
+                                        "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
 
 
 @pytest.fixture
@@ -1420,3 +1422,100 @@ def test_on_moves_an_older_guard_to_the_live_copy_without_adding_instructions(tm
     assert hooks_path == str(home / ".review-kit" / "global-hooks")
     missing = commands[0].replace(live, str(tmp_path / "gone").replace("\\", "/"))
     assert subprocess.run(["sh", "-c", missing], input=b"{}", capture_output=True).returncode == 2
+
+
+def test_tests_refuse_an_unstaged_edit_even_when_git_lists_it_first(repo):
+    (repo / "aaa.py").write_text("A = 1\n")  # sorts before app.py, so git status lists it first
+    sh(repo, "git", "add", "aaa.py")
+    with_tests(repo, "true")
+    stage_change(repo)
+    (repo / "aaa.py").write_text("A = 2\n")  # edited and not staged: the tests would read it
+    p = review(repo, "checks")
+    assert p.returncode != 0 and "aaa.py" in p.stderr
+
+
+def test_a_staged_rename_is_not_taken_for_a_dirty_tree(repo):
+    with_tests(repo, "true")
+    sh(repo, "git", "mv", "app.py", "renamed.py")
+    p = review(repo, "checks")
+    assert "whole working tree" not in p.stderr, p.stderr
+
+
+# A kit moved into a subdirectory of a larger repository, as this one was moved into another
+# project's os-aid-review-kit/: the scripts work in that subdirectory, from anywhere below it, and
+# gate nothing outside it.
+
+@pytest.fixture
+def nested(repo):
+    """`repo` moved into tool/ of a larger repository that has code of its own."""
+    sub = repo / "tool"
+    sub.mkdir()
+    for name in os.listdir(repo):
+        if name not in (".git", "tool"):
+            shutil.move(str(repo / name), str(sub / name))
+    (repo / "outside.py").write_text("import os\n")
+    sh(repo, "git", "add", "-A")
+    sh(repo, "git", "commit", "-qm", "the kit moves into tool/", "--no-verify")
+    return sub
+
+
+def test_a_kit_in_a_subdirectory_records_and_checks_its_own_files_only(nested):
+    top = nested.parent
+    with_tests(nested, "true")
+    (top / "outside.py").write_text("import os\nimport sys\n")
+    sh(top, "git", "add", "outside.py")
+    (top / "scratch.txt").write_text("untracked, outside the kit\n")
+    assert review(nested, "check").returncode == 0, "a change outside tool/ is not the kit's to gate"
+    stage_change(nested)
+    (nested / "app.py").write_text("import os\n\n\ndef f():\n    return 3\n")
+    p = review(nested, "check")
+    assert p.returncode == 1 and "unstaged edits" in p.stderr and "tool/app.py" not in p.stderr
+    stage_change(nested)
+    p = review(nested, "check")
+    assert p.returncode == 1 and "unreviewed: app.py" in p.stdout and "outside.py" not in p.stdout
+    (nested / ".review" / "exp.txt").write_text("Changes f to return 2.\n")  # untracked, under .review/
+    (nested / ".review" / "findings.json").write_text("[]")
+    p = review(nested, "checks")
+    assert "whole working tree" not in p.stderr, p.stderr  # scratch.txt is outside what the tests read
+    # recorded from a directory below the kit's, with the files named from there
+    p = sh(nested / ".review", PY, "bin/review.py", "record", "--author", "claude-opus-5-5",
+           "--reviewer", "claude-opus-5-5, fresh context", "--explanation", "exp.txt", "--findings", "findings.json")
+    rec = (nested / p.stdout.strip()).read_text()
+    assert '"path": "app.py"' in rec and "outside.py" not in rec and "Changes f to return 2." in rec
+    assert f"tool/{p.stdout.strip()}" in sh(top, "git", "diff", "--cached", "--name-only").stdout
+    assert review(nested, "check").returncode == 0
+    # run from a directory below the kit's, with the message file named from there
+    (nested / ".review" / "msg.txt").write_text("Change f\n")
+    sh(nested / ".review", PY, "bin/review.py", "trailers", "msg.txt")
+    assert "Review-Record:" in (nested / ".review" / "msg.txt").read_text()
+    sh(top, "git", "commit", "-qm", "change", "--no-verify")
+    assert review(nested, "check", "--base", "HEAD~1").returncode == 0
+    out = review(nested, "pr-body", "--base", "HEAD~1").stdout
+    assert "1 of 1 changed files" in out and "Paths are relative to `tool/`" in out
+    shown = next(line for line in out.splitlines() if line.startswith("| `app.py` |")).split("`")[3]
+    command = next(line.strip() for line in out.splitlines() if line.strip().startswith("git -C"))
+    assert f"{shown}\tapp.py" in sh(top, *command.split()).stdout  # as a reader runs it, from the top
+
+
+def test_lintgate_in_a_subdirectory_lints_its_own_files_only(nested):
+    top = nested.parent
+    (top / "outside.py").write_text("import os\nimport sys\n")
+    sh(top, "git", "add", "outside.py")
+    assert "0 file(s) checked" in lintgate(nested).stdout
+    (nested / "app.py").write_text("import os\nimport sys\n\n\ndef f():\n    return 2\n")
+    sh(top, "git", "add", "-A")
+    p = lintgate(nested)
+    assert p.returncode == 1 and "app.py:2:" in p.stdout and "outside.py" not in p.stdout
+    sh(top, "git", "commit", "-qm", "both", "--no-verify")
+    # from a directory below the kit's: the JSON goes where it was named from
+    p = sh(nested / ".review", PY, "bin/lintgate.py", "--base", "HEAD~1", "--json", "lint.json", check=False)
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert json.loads((nested / ".review" / "lint.json").read_text())["files"] == ["app.py"]
+
+
+@pytest.mark.skipif(shutil.which("trufflehog") is None, reason="trufflehog not installed")
+def test_secrets_in_a_subdirectory_reads_paths_from_where_it_was_started(nested):
+    # TruffleHog reports nothing for a path that does not exist, so the file holds a made-up value it reports
+    (nested / ".review" / "planted.env").write_text("API_SECRET=madeupvalue123456\n")
+    p = sh(nested / ".review", PY, "bin/review.py", "secrets", "planted.env", check=False)
+    assert p.returncode == 1 and "SECRET" in p.stdout and ".review/planted.env" in p.stdout, p.stdout + p.stderr

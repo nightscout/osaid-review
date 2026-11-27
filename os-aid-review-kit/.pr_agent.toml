@@ -1,5 +1,7 @@
 # Read by the pr-agent job in quality-gate.yml. The reviewer is told what this repository is so it
 # weighs dosing-path changes accordingly; its output is advisory and never replaces a review record.
+# pr-agent reads this file only at the top of a repository's default branch, so while the kit sits in
+# a subdirectory (os-aid-review-kit/ of osaid-review, run by kit-quality-gate.yml) it is not read.
 [config]
 model = "anthropic/claude-sonnet-5-5"
 fallback_models = []

@@ -31,6 +31,10 @@ from that block, so the two cannot disagree.
     review.py status --all                     pending records across every repository in the ledger
     REF may be :root, meaning everything the tip holds (a repository's first commits).
 
+The kit may sit in a subdirectory of a larger repository. The script works in the nearest directory,
+from where it is run up to the repository's top, that holds .review/: it gates the files under that
+directory and no others, and every path it reads or writes is relative to it.
+
 A repository without the kit installed is reviewed in ambient mode, through the global hooks that
 `global.py` points git at. Its records live outside the tree, in a ledger under ~/.review-ledger
 with one directory per checkout, so that a fork of somebody else's project gains no `.review/`
@@ -72,11 +76,23 @@ EXEMPT = [".review/records/*.md", ".review/records/.gitkeep", ".review/README.md
           ".review/.test-output.txt", ".review/.test-integration.txt"]
 
 
-def git(*args, check=True):
+def git(*args, check=True, strip=True):
     p = subprocess.run(["git", "-c", "core.quotepath=off", *args], capture_output=True, **UTF8)
     if check and p.returncode != 0:
         raise SystemExit(f"review: git {' '.join(args)} failed: {p.stderr.strip()}")
-    return p.stdout.strip()
+    return p.stdout.strip() if strip else p.stdout
+
+
+def project_root():
+    """The nearest directory from here up to the repository's top that holds .review/, else the top.
+    A kit in a subdirectory of a larger repository gates that subdirectory and nothing outside it."""
+    top = git("rev-parse", "--show-toplevel")
+    parts = [p for p in git("rev-parse", "--show-prefix").split("/") if p]
+    for n in range(len(parts), 0, -1):
+        here = os.path.join(top, *parts[:n])
+        if os.path.isdir(os.path.join(here, ".review")):
+            return here
+    return top
 
 
 def ambient_dir(toplevel):
@@ -176,7 +192,8 @@ def span_of(base=None, tip=None):
 def changed(span):
     """{path: status} for every file the span adds, modifies, deletes or changes the type of."""
     old, new = span
-    args = ["diff", "--name-status", "-z", "--no-renames"]
+    # --relative: only this directory's files, with paths from it, where the kit is in a subdirectory
+    args = ["diff", "--name-status", "-z", "--no-renames", "--relative"]
     if new == "":
         args.append("--cached")
         if old is None:
@@ -188,7 +205,8 @@ def changed(span):
 
 
 def blob(path, spec, status="M"):
-    return DELETED if status == "D" else git("rev-parse", f"{spec}:{path}")
+    # ./ makes git read the path from the working directory, as every path here is, not from the top
+    return DELETED if status == "D" else git("rev-parse", f"{spec}:./{path}")
 
 
 def reviewable(span, cfg):
@@ -209,7 +227,7 @@ def records_at(spec):
         return []
     listing = (git("ls-files", "--cached", "--", RECORDS) if spec == "" else
                git("ls-tree", "-r", "--name-only", spec, "--", RECORDS, check=False))
-    recs = [parse_record(git("show", f"{spec}:{p}")) for p in listing.splitlines() if p.endswith(".md")]
+    recs = [parse_record(git("show", f"{spec}:./{p}")) for p in listing.splitlines() if p.endswith(".md")]
     return [r for r in recs if r]
 
 
@@ -319,18 +337,23 @@ def unstaged(paths):
     present = [p for p in paths if os.path.exists(p)]
     if not present:
         return []
-    return [p for p in git("diff", "--name-only", "-z", "--", *present).split("\0") if p]
+    return [p for p in git("diff", "--name-only", "-z", "--relative", "--", *present).split("\0") if p]
 
 
 def tree_dirty(against):
     """Tracked edits or untracked files outside what is being checked. The configured tests run on the
     working tree as a whole, so any of these would feed them content that is not being committed."""
-    lines = git("status", "--porcelain=v1", "-z", "--untracked-files=all").split("\0")
+    # not stripped: the first entry's leading space is its index column. Porcelain paths start at the
+    # repository's top whatever the directory, so in a subdirectory they are cut to this directory's
+    prefix = git("rev-parse", "--show-prefix")
+    # --no-renames: with -z a rename's old path comes as an entry of its own, which would read as a status line
+    lines = git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--", ".",
+                strip=False).split("\0")
     out = []
     for line in lines:
         if not line:
             continue
-        x, y, path = line[0], line[1], line[3:]
+        x, y, path = line[0], line[1], line[3:].removeprefix(prefix)
         if path.startswith(DIR + "/"):
             continue
         if line.startswith("??") or y != " " or (against == "HEAD" and x != " "):
@@ -707,6 +730,9 @@ def cmd_pr_body(a):
     print(f"Measured at commit `{span[1]}` against `{span[0]}`. {len(files) - len(missing) - upstream} of "
           f"{len(files)} changed files are in a valid review record in exactly the form this pull request holds"
           + (f", and {upstream} are upstream's own content, taken in by a merge." if upstream else "."))
+    where = git("rev-parse", "--show-prefix")  # the kit's subdirectory, or '' at the repository's top
+    if where:
+        print(f"Paths are relative to `{where}`, and files outside it are not gated here.")
     for r in (r for r in recs if r["id"] in ids):
         h = r["human_review"]
         human = ("No person has signed it off yet." if h["status"] == "pending" else
@@ -738,7 +764,8 @@ def cmd_pr_body(a):
     live = [p for p, s in sorted(files.items()) if s != "D"]
     if live:
         print("\nTo confirm each blob is the one in this pull request, compare the third column of:\n\n"
-              f"    git ls-tree -r {span[1]} -- {' '.join(shlex.quote(p) for p in live)}")
+              f"    git {f'-C {shlex.quote(where)} ' if where else ''}ls-tree -r {span[1]} -- "
+              f"{' '.join(shlex.quote(p) for p in live)}")
     print("\n</details>")
 
 
@@ -751,7 +778,7 @@ def cmd_trailers(a):
         new = [r for r in load_records() if not invalid(r, cfg)
                and pairs & {(f["path"], f["blob"]) for f in r["files"]}]
     else:
-        staged = set(git("diff", "--cached", "--name-only", "-z").split("\0"))
+        staged = set(git("diff", "--cached", "--name-only", "-z", "--relative").split("\0"))
         new = [r for r in records_at("") if f"{RECORDS}/{r['id']}.md" in staged]
     lines = []
     for r in new:
@@ -797,7 +824,15 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "status" and a.all:
         return status_all()
-    os.chdir(git("rev-parse", "--show-toplevel"))
+    start = os.getcwd()
+    os.chdir(project_root())
+    if os.getcwd() != start:
+        # files named on the command line were named from where the script started
+        for name in ("explanation", "findings", "msgfile"):
+            if getattr(a, name, None):
+                setattr(a, name, os.path.join(start, getattr(a, name)))
+        if getattr(a, "paths", None):
+            a.paths = [os.path.relpath(os.path.join(start, p)).replace(os.sep, "/") for p in a.paths]
     # ambient only where nothing of an installed kit is present, so deleting tiers.toml fails closed
     if not os.environ.get("REVIEW_TIERS") and not os.path.exists(DIR):
         enter_ambient(os.getcwd())

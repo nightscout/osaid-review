@@ -17,6 +17,9 @@ A linter that is missing, crashes or prints nothing parseable fails the gate rat
     lintgate.py ... --mode greenfield  every finding in a changed file counts
     lintgate.py ... --languages python,javascript   lint only these; other files are named and skipped
     lintgate.py ... --json OUT         also write the findings as JSON for the review record
+
+Where the kit sits in a subdirectory of a larger repository, the gate works in the nearest directory,
+from where it is run up to the repository's top, that holds .review/, and lints only the files under it.
 """
 import argparse
 import collections
@@ -171,16 +174,30 @@ def git(*args, check=True):
     return p.stdout
 
 
+def project_root():
+    """The nearest directory from here up to the repository's top that holds .review/, else the top.
+    A kit in a subdirectory of a larger repository gates that subdirectory and nothing outside it."""
+    top = git("rev-parse", "--show-toplevel").strip()
+    parts = [p for p in git("rev-parse", "--show-prefix").strip().split("/") if p]
+    for n in range(len(parts), 0, -1):
+        here = os.path.join(top, *parts[:n])
+        if os.path.isdir(os.path.join(here, ".review")):
+            return here
+    return top
+
+
 def changed(staged, old, new):
     """[(status, path)] for added, modified, renamed-to and type-changed files."""
-    args = ["diff", "--name-status", "-z", "--no-renames", "--diff-filter=ACMT"]
+    # --relative: only this directory's files, with paths from it, where the kit is in a subdirectory
+    args = ["diff", "--name-status", "-z", "--no-renames", "--diff-filter=ACMT", "--relative"]
     args += (["--cached", old] if staged else [old, new])
     parts = git(*args).split("\0")
     return [(parts[i][0], parts[i + 1]) for i in range(0, len(parts) - 1, 2) if parts[i]]
 
 
 def show(spec, path):
-    p = subprocess.run(["git", "show", f"{spec}:{path}"], capture_output=True)
+    # ./ makes git read the path from the working directory, as every path here is, not from the top
+    p = subprocess.run(["git", "show", f"{spec}:./{path}"], capture_output=True)
     return p.stdout if p.returncode == 0 else None
 
 
@@ -249,7 +266,9 @@ def main(argv=None):
     ap.add_argument("--json")
     a = ap.parse_args(argv)
 
-    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    if a.json:
+        a.json = os.path.abspath(a.json)  # named from where the script started
+    os.chdir(project_root())
     has_head = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True).returncode == 0
     if a.staged:
         new_spec = ""

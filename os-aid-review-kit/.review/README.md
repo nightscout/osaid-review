@@ -5,7 +5,8 @@ the git blob hash of the content that was reviewed, the tier, who or what wrote 
 what reviewed it, the checks that ran and their results, the review findings with what was done
 about each, the author's account of the change, and the human review.
 
-For a human reviewer, the useful commands are these, run from the repository root:
+For a human reviewer, the useful commands are these, run from the directory that holds `.review/`
+(the repository root, unless the kit sits in a subdirectory of a larger repository):
 
     python3 .review/bin/review.py status            # records awaiting a human, highest tier first,
                                                     # and files that changed after their review
