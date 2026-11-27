@@ -1482,7 +1482,8 @@ def test_a_kit_in_a_subdirectory_records_and_checks_its_own_files_only(nested):
            "--reviewer", "claude-opus-5-5, fresh context", "--explanation", "exp.txt", "--findings", "findings.json")
     rec = (nested / p.stdout.strip()).read_text()
     assert '"path": "app.py"' in rec and "outside.py" not in rec and "Changes f to return 2." in rec
-    assert f"tool/{p.stdout.strip()}" in sh(top, "git", "diff", "--cached", "--name-only").stdout
+    staged = sh(top, "git", "diff", "--cached", "--name-only").stdout
+    assert "tool/" + p.stdout.strip().replace("\\", "/") in staged  # printed with \ on Windows
     assert review(nested, "check").returncode == 0
     # run from a directory below the kit's, with the message file named from there
     (nested / ".review" / "msg.txt").write_text("Change f\n")
@@ -1518,4 +1519,5 @@ def test_secrets_in_a_subdirectory_reads_paths_from_where_it_was_started(nested)
     # TruffleHog reports nothing for a path that does not exist, so the file holds a made-up value it reports
     (nested / ".review" / "planted.env").write_text("API_SECRET=madeupvalue123456\n")
     p = sh(nested / ".review", PY, "bin/review.py", "secrets", "planted.env", check=False)
-    assert p.returncode == 1 and "SECRET" in p.stdout and ".review/planted.env" in p.stdout, p.stdout + p.stderr
+    assert p.returncode == 1 and "SECRET" in p.stdout, p.stdout + p.stderr
+    assert ".review/planted.env" in p.stdout.replace("\\", "/")  # TruffleHog prints \ on Windows
