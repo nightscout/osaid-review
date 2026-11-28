@@ -69,7 +69,7 @@ unless the built-in ones miss something.
 ```
 
 It reports every problem at once, each with its place in the file. A project with no strategy is
-valid: its pull requests are listed with "No test set up". Then run `scripts/run_local.sh` and look
+valid: its pull requests are listed with "No test set up". Then run `./run_local.sh` and look
 at `/strategies/` and `/p/<key>/`.
 
 Add the project's repositories to `webapp/fixtures/github.toml` if you want it in the offline demo.

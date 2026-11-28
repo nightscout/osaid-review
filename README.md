@@ -7,7 +7,7 @@ It is not a medical device and gives no medical or dosing advice.
 ## Run it locally
 
 ```sh
-scripts/run_local.sh      # needs uv; then open http://localhost:8000/
+./run_local.sh            # needs uv; then open http://localhost:8000/ (PORT=8800 for another port)
 ```
 
 No configuration is needed. It creates `.venv`, installs the locked requirements, migrates a
@@ -20,14 +20,17 @@ To read real repositories and pull requests instead, with your own GitHub CLI si
 (tests still run on the local stand-in, never on real machines):
 
 ```sh
-GITHUB_TOKEN="$(gh auth token)" scripts/run_local.sh    # keeps its data in data/live-read/
+./run_local.sh live-read  # uses GITHUB_TOKEN, or gh auth token; keeps its data in data/live-read/
 ```
+
+`./run_local.sh demo` runs offline with the demo configuration. `./run_local.sh --help` lists the
+modes; it is the one script for running the app locally.
 
 ## Layout
 
 The Django project is in `webapp/`: the apps, the settings (`webapp/osaid_review/`), templates,
 static files, the projects configuration (`webapp/config/`), local-mode fixtures and the tests.
-`manage.py`, `pyproject.toml`, the requirements, `scripts/` and `docs/` stay at the top, and so
+`manage.py`, `run_local.sh`, `pyproject.toml`, the requirements and `docs/` stay at the top, and so
 do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported from `webapp/`
 (`manage.py` and pytest put it on the Python path), so a server needs the same, for example
 `gunicorn --pythonpath webapp osaid_review.wsgi`. `os-aid-review-kit/` is a separate project.
