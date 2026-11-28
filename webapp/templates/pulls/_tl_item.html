@@ -11,7 +11,7 @@
             </ul>
 {% if item.summary %}
             <details class="ci-commit">
-              <summary>Checks{% if item.summary.failed %} <span class="ci ci-failure">{{ item.summary.failed }} failed</span>{% endif %}{% if item.summary.running %} <span class="ci ci-running">{{ item.summary.running }} running</span>{% endif %}{% if item.summary.passed %} <span class="ci ci-success">{{ item.summary.passed }} passed</span>{% endif %}</summary>
+              <summary>Checks{% if item.summary.failed %} <span class="ci ci-failure">{{ item.summary.failed }} failed</span>{% endif %}{% if item.summary.running %} <span class="ci ci-running">{{ item.summary.running }} running</span>{% endif %}{% if item.summary.passed %} <span class="ci ci-success">{{ item.summary.passed }} passed</span>{% endif %}{% if item.summary.skipped %} <span class="ci ci-skipped">{{ item.summary.skipped }} skipped</span>{% endif %}</summary>
               <ul class="checks checks-box">
 {% for check in item.summary.items %}
                 <li class="check-row"><span class="ci ci-{{ check.glyph }}"><span class="sr-only">{{ check.word }}</span></span><div><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ check.key|urlencode }}">{{ check.full_name }}</a>{% if check.took %}<span class="check-meta">{{ check.took }}</span>{% endif %}</div></li>

@@ -13,7 +13,7 @@
 {% for option in page.options %}        <option value="{{ option.value }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
 {% endfor %}      </select>
     </form>
-{% if page.summary.items %}    <p class="row">{% if page.summary.failed %}<span class="ci ci-failure">{{ page.summary.failed }} failed</span> {% endif %}{% if page.summary.running %}<span class="ci ci-running">{{ page.summary.running }} running</span> {% endif %}{% if page.summary.passed %}<span class="ci ci-success">{{ page.summary.passed }} passed</span>{% endif %}</p>
+{% if page.summary.items %}    <p class="row">{% if page.summary.failed %}<span class="ci ci-failure">{{ page.summary.failed }} failed</span> {% endif %}{% if page.summary.running %}<span class="ci ci-running">{{ page.summary.running }} running</span> {% endif %}{% if page.summary.passed %}<span class="ci ci-success">{{ page.summary.passed }} passed</span>{% endif %}{% if page.summary.skipped %} <span class="ci ci-skipped">{{ page.summary.skipped }} skipped</span>{% endif %}</p>
 {% endif %}  </div>
 {% if page.summary.awaiting_approval %}
   <p class="banner warn caution" role="note"><strong>{{ page.summary.awaiting_approval }} workflow{{ page.summary.awaiting_approval|pluralize }} awaiting approval.</strong>{% if page.approval_url %} <a href="{{ page.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>

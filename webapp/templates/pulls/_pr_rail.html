@@ -30,7 +30,7 @@
 {% if rail.passed %}
           <li>
             <details class="passed">
-              <summary><span class="ci ci-success">{{ rail.passed|length }} passed</span></summary>
+              <summary>{% if rail.passed_count %}<span class="ci ci-success">{{ rail.passed_count }} passed</span>{% endif %}{% if rail.skipped_count %} <span class="ci ci-skipped">{{ rail.skipped_count }} skipped</span>{% endif %}</summary>
               <ul class="checks">
 {% for item in rail.passed %}
                 <li class="check-row"><span class="ci ci-{{ item.glyph }}"><span class="sr-only">{{ item.word }}</span></span><div><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ item.key|urlencode }}">{{ item.full_name }}</a>{% if item.took %}<span class="check-meta">{{ item.took }}</span>{% endif %}</div></li>

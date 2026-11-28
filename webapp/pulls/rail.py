@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from github.gateway import Annotation
 
-from .checks import FAILED, RUNNING, CheckItem, Summary, failed_step
+from .checks import FAILED, RUNNING, SKIPPED, CheckItem, Summary, failed_step
 from .prdata import PullData
 
 LIMIT = 5  # failing checks looked into; the others are listed without detail
@@ -23,7 +23,15 @@ class RailRow:
 @dataclass(frozen=True)
 class Rail:
     attention: tuple[RailRow, ...]  # failed, then running
-    passed: tuple[CheckItem, ...]
+    passed: tuple[CheckItem, ...]  # passed, then skipped: the folded list
+
+    @property
+    def skipped_count(self) -> int:
+        return sum(1 for item in self.passed if item.outcome == SKIPPED)
+
+    @property
+    def passed_count(self) -> int:
+        return len(self.passed) - self.skipped_count
 
 
 def _row(data: PullData, item: CheckItem, detailed: bool) -> RailRow:

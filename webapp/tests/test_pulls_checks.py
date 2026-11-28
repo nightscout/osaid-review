@@ -94,7 +94,8 @@ def test_counts_and_the_label_beside_the_commits_glyph():
         run(4, "d"),
         run(5, "e", conclusion="neutral"),
     )
-    assert (mixed.failed, mixed.running, mixed.passed) == (2, 1, 2)  # skipped count as passed
+    # skipped on their own, as GitHub's summary has them ("2 failing, 1 skipped, 1 successful")
+    assert (mixed.failed, mixed.running, mixed.passed, mixed.skipped) == (2, 1, 1, 1)
     assert (mixed.state, mixed.label) == ("failure", "2 failed")
     running = summary(run(1, "a", status="in_progress"), run(2, "b"))
     assert (running.state, running.label) == ("running", "1 running")

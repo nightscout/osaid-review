@@ -566,6 +566,31 @@ def test_a_status_whose_target_is_not_a_web_address_gets_no_link(tweak, local_cl
     assert "Details ↗" not in html and "<p>All commits are signed off</p>" in html
 
 
+def test_skipped_checks_are_counted_on_their_own(tweak, local_client):
+    def one_skipped(checks, *args):
+        first = next(i for i, r in enumerate(checks.runs) if r.conclusion == "success")
+        runs = list(checks.runs)
+        runs[first] = replace(runs[first], conclusion="skipped")
+        return replace(checks, runs=tuple(runs))
+
+    tweak(commit_checks=one_skipped)
+    html = page(local_client, PR + "checks/")
+    assert (
+        '<span class="ci ci-failure">1 failed</span> <span class="ci ci-running">1 running</span> '
+        '<span class="ci ci-success">3 passed</span> <span class="ci ci-skipped">1 skipped</span>'
+        in html
+    )
+    assert '<span class="ci ci-skipped"><span class="sr-only">Skipped</span>' in html  # its row
+    overview = page(local_client, PR)
+    rail = overview[overview.index('class="passed"') :]
+    assert re.search(
+        r'ci-success">3 passed</span> <span class="ci ci-skipped">1 skipped</span>', rail
+    )
+    assert 'ci-skipped">1 skipped</span></summary>' in overview  # the head push's checks
+    commits = page(local_client, PR + "commits/")
+    assert "ci-skipped" in commits
+
+
 def test_an_unknown_check_falls_back_to_the_default(local_client):
     html = page(local_client, PR + "checks/?check=nope")
     assert '<h2 class="m-h2" id="check-title">lint / SwiftLint</h2>' in html

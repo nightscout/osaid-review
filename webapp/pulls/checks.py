@@ -3,7 +3,8 @@
 GitHub has two kinds (check runs, and the older commit statuses) with their own words for how
 each went. The pages use one set of four, and the glyph-and-word style for CI throughout:
 failed, running, passed, and skipped (neutral and skipped ones, which are not failures but did
-not pass either; they are counted with the passed, as GitHub does in its summary).
+not pass either). Skipped ones are counted on their own, as GitHub's summary does ("2 failing,
+2 skipped, 10 successful").
 """
 
 from dataclasses import dataclass
@@ -25,7 +26,7 @@ _SKIPPED_CONCLUSIONS = frozenset({"neutral", "skipped"})
 
 WORDS = {FAILED: "Failed", RUNNING: "Running", PASSED: "Passed", SKIPPED: "Skipped"}
 # What the ci-* classes of the stylesheet are called
-GLYPH = {FAILED: "failure", RUNNING: "running", PASSED: "success", SKIPPED: "neutral"}
+GLYPH = {FAILED: "failure", RUNNING: "running", PASSED: "success", SKIPPED: "skipped"}
 
 
 def run_outcome(run: CheckRun) -> str:
@@ -122,7 +123,11 @@ class Summary:
 
     @property
     def passed(self) -> int:
-        return self._count(PASSED, SKIPPED)
+        return self._count(PASSED)
+
+    @property
+    def skipped(self) -> int:
+        return self._count(SKIPPED)
 
     @property
     def state(self) -> str:

@@ -21,7 +21,7 @@ from github.gateway import COMMITTED, Commit
 from runs.models import TestRun
 
 from . import text
-from .checks import FAILED, RUNNING, WORDS, summarise
+from .checks import FAILED, GLYPH, RUNNING, SKIPPED, WORDS, summarise
 from .models import PullRequest
 from .prdata import MIN_PREFIX, PullData
 
@@ -99,6 +99,7 @@ def _head_ci(data: PullData) -> tuple[CiBit, ...] | None:
         CiBit("failure", str(summary.failed), WORDS[FAILED].lower()),
         CiBit("running", str(summary.running), WORDS[RUNNING].lower()),
         CiBit("success", str(summary.passed), "passed"),
+        CiBit(GLYPH[SKIPPED], str(summary.skipped), "skipped"),
     ]
     return tuple(bit for bit in bits if bit.count != "0")
 
