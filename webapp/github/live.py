@@ -16,6 +16,7 @@ from django.conf import settings
 
 from osaid_review.localmode import LIVE_READ, LIVE_RUNS
 
+from . import personal
 from .client import (  # noqa: F401  (re-exported: other modules import these from here)
     _NAME,
     API_HOST,
@@ -106,7 +107,8 @@ class LiveGateway(PullReadsMixin):
         login, for organisation calls). None means nothing may be sent: the repository is
         unreadable (see `_read_token`). "" asks for no particular repository: None.
 
-        Live-read and live-runs local modes: the personal token, for everything.
+        Live-read and live-runs local modes: the personal token (personal.py: the GitHub CLI's
+        session or GITHUB_TOKEN), for everything.
 
         Otherwise, through the default connection (App A), in this order and no other:
 
@@ -118,7 +120,7 @@ class LiveGateway(PullReadsMixin):
 
         Every other piece of code asks here, so this is the one function to change."""
         if not self._app_mode():
-            return getattr(settings, "GITHUB_TOKEN", "") or None
+            return personal.personal_token() or None
         if not name:
             return None
         from . import apps

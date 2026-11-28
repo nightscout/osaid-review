@@ -18,6 +18,7 @@ from osaid_review.localmode import (
     connection_env_prefix,
 )
 
+from . import personal
 from .gateway import GitHubUnavailable
 
 
@@ -28,9 +29,11 @@ class ConnectionUnavailable(GitHubUnavailable, ImproperlyConfigured):
 
 
 def _personal_token() -> str:
-    token = getattr(settings, "GITHUB_TOKEN", "")
+    token = personal.personal_token()
     if not token:
-        raise ImproperlyConfigured("This local mode needs GITHUB_TOKEN.")
+        raise ImproperlyConfigured(
+            "This local mode needs the GitHub CLI's session (./run_local_gh.sh) or GITHUB_TOKEN."
+        )
     return token
 
 
@@ -61,7 +64,8 @@ def _has_credentials(name: str) -> bool:
 def connection_token(name: str) -> str:
     """The token for the connection called `name`.
 
-    Live-runs local mode: the developer's own token stands in for every connection. Offline and
+    Live-runs local mode: the developer's own token (personal.py: the GitHub CLI's session or
+    GITHUB_TOKEN) stands in for every connection. Offline and
     live-read: nothing, because the fake driver executes those runs; asking is a bug. Real
     sign-in local mode with LOCAL_REAL_RUNS: the connection's own App if its credentials are
     set, else the personal token as in live-runs. Otherwise (deployed, and real sign-in
@@ -70,10 +74,7 @@ def connection_token(name: str) -> str:
     """
     mode = getattr(settings, "LOCAL_MODE", None)
     if mode == LIVE_RUNS:
-        token = getattr(settings, "GITHUB_TOKEN", "")
-        if not token:
-            raise ImproperlyConfigured("Live-runs local mode needs GITHUB_TOKEN.")
-        return token
+        return _personal_token()
     if mode in (OFFLINE, LIVE_READ):
         raise ImproperlyConfigured(
             f"No GitHub connection in {mode} local mode: the fake driver runs these tests."

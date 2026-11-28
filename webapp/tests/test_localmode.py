@@ -52,6 +52,8 @@ def test_mode_comes_from_the_token_and_the_runs_switch():
     assert mode_from_env("", True) == OFFLINE  # real runs need a token
     assert mode_from_env("token", False) == LIVE_READ
     assert mode_from_env("token", True) == LIVE_RUNS
+    assert mode_from_env("", False, gh_session=True) == LIVE_READ  # the GitHub CLI's session
+    assert mode_from_env("", True, gh_session=True) == LIVE_RUNS
 
 
 def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
@@ -64,6 +66,7 @@ def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
             "DEBUG",
             "ALLOWED_HOSTS",
             "GITHUB_TOKEN",
+            "LOCAL_GITHUB_AUTH",
             "LOCAL_REAL_RUNS",
             "DATA_DIR",
             "STORAGE_ROOT",
@@ -96,6 +99,16 @@ def test_settings_local_reads_the_mode_from_the_environment(tmp_path):
     assert _load_settings_local(GITHUB_TOKEN="t", DATA_DIR=folder).stdout.startswith("live-read")
     both = _load_settings_local(GITHUB_TOKEN="t", LOCAL_REAL_RUNS="1", DATA_DIR=folder)
     assert both.stdout.startswith("live-runs")
+    gh = _load_settings_local(LOCAL_GITHUB_AUTH="gh", DATA_DIR=folder)
+    assert gh.stdout.startswith("live-read"), gh.stderr
+    gh_runs = _load_settings_local(LOCAL_GITHUB_AUTH="gh", LOCAL_REAL_RUNS="1", DATA_DIR=folder)
+    assert gh_runs.stdout.startswith("live-runs")
+
+
+def test_settings_local_refuses_an_unknown_way_to_read_github(tmp_path):
+    result = _load_settings_local(LOCAL_GITHUB_AUTH="keychain", DATA_DIR=str(tmp_path))
+    assert result.returncode != 0
+    assert "LOCAL_GITHUB_AUTH takes gh" in result.stderr
 
 
 def test_each_mode_has_its_own_folder_and_offline_keeps_data():

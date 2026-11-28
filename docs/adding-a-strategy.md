@@ -76,6 +76,6 @@ cannot do that needs a result adapter, which is code and reviewed as code.
 .venv/bin/python manage.py check_config
 ```
 
-Then `./run_local.sh`: a stand-in driver runs the strategy offline, so its form and pages
+Then `./run_local_testdata.sh`: a stand-in driver runs the strategy offline, so its form and pages
 can be looked at before anything real runs. A real run is `LOCAL_REAL_RUNS=1` (see
 `local-development.md`).

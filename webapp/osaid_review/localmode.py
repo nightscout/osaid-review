@@ -3,7 +3,8 @@
 Four local modes, each adding one real thing to the one before:
 
 - offline: invented fixtures, automatic sign-in, a fake driver
-- live-read: a personal token reads real repositories and pull requests
+- live-read: a personal token (the GitHub CLI's session, or GITHUB_TOKEN) reads real
+  repositories and pull requests
 - live-runs: the same token also starts real runs
 - real-sign-in: the people are real. Sign-in is GitHub's, through App A (the default
   connection), and the data comes through its installations. There is no automatic sign-in and
@@ -81,12 +82,18 @@ def app_a_missing(environ: Mapping[str, str], default_name: str | None) -> list[
     return [name for name in needed if not (environ.get(name) or "").strip()]
 
 
-def mode_from_env(github_token: str, real_runs: bool, real_sign_in: bool = False) -> str:
-    """Real sign-in, when asked for, wins. Otherwise a token turns on live reads, and the token
-    and LOCAL_REAL_RUNS together turn on real runs."""
+GITHUB_AUTH_CHOICES = ("", "gh")  # LOCAL_GITHUB_AUTH: gh reads with the GitHub CLI's session
+
+
+def mode_from_env(
+    github_token: str, real_runs: bool, real_sign_in: bool = False, gh_session: bool = False
+) -> str:
+    """Real sign-in, when asked for, wins. Otherwise a personal token (GITHUB_TOKEN, or the
+    GitHub CLI's session when `gh_session`) turns on live reads, and the token and
+    LOCAL_REAL_RUNS together turn on real runs."""
     if real_sign_in:
         return REAL_SIGN_IN
-    if not github_token:
+    if not github_token and not gh_session:
         return OFFLINE
     return LIVE_RUNS if real_runs else LIVE_READ
 

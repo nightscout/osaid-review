@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Runs osaid-review on your machine with real GitHub data: repositories, pull requests, checks
+# and forks, read with the GitHub CLI's session (the account `gh auth status` shows for
+# github.com). Nothing is written to GitHub. You are signed in automatically as an invented person
+# (the footer switches between them), and the fixtures decide what each may do. Starting a test
+# runs a local stand-in. The database is in data/live-read/.
+#
+#   ./run_local_gh.sh              then open http://localhost:8000/
+#   PORT=8800 ./run_local_gh.sh    another port
+#
+# Needs gh, signed in: gh auth login. The app asks gh for the token itself, so a later gh auth
+# login or gh auth switch is picked up without a restart. LOCAL_REAL_RUNS=1 makes starting a test
+# start a real run on real machines with that account: see docs/local-development.md.
+# ./run_local_testdata.sh runs the app with invented data instead.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# The CLI's own session, not a token exported in your shell (gh would use GITHUB_TOKEN)
+unset GITHUB_TOKEN LOCAL_REAL_SIGNIN
+if ! command -v gh >/dev/null 2>&1; then
+  echo "The GitHub CLI (gh) is needed: https://cli.github.com/" >&2
+  exit 1
+fi
+if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+  echo "The GitHub CLI is not signed in to github.com. Run: gh auth login" >&2
+  exit 1
+fi
+export LOCAL_GITHUB_AUTH=gh
+port="${PORT:-8000}"
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "uv is needed to create the virtualenv: https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+fi
+if [[ ! -d .venv ]]; then
+  uv venv --python 3.12 .venv
+fi
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+
+# Before the database work, so a busy port is reported first
+if ! .venv/bin/python - "$port" <<'EOF'
+import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as runserver does
+try:
+    s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+EOF
+then
+  echo "Port $port is in use by another program. Choose another, for example: PORT=8800 $0" >&2
+  exit 1
+fi
+
+# Local settings whatever else is around (a .env would otherwise select the deployed ones); they
+# refuse to load with anything but SQLite, DEBUG and localhost
+export DJANGO_SETTINGS_MODULE=osaid_review.settings_local
+mkdir -p data
+.venv/bin/python manage.py migrate --noinput
+.venv/bin/python manage.py seed_demo
+case "$(printf %s "${LOCAL_REAL_RUNS:-}" | tr '[:upper:]' '[:lower:]')" in
+  true | on | ok | y | yes | 1)  # what the settings take as true
+    echo "LOCAL_REAL_RUNS is on: starting a test starts a real run on real machines, as your gh account." ;;
+esac
+echo "Real GitHub data, read as $(gh api user --jq .login 2>/dev/null || echo 'your gh account'). Open http://localhost:$port/"
+exec .venv/bin/python manage.py runserver "$port"

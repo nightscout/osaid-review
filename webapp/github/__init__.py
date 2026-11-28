@@ -1,9 +1,10 @@
 """GitHub, behind one interface (see gateway.py).
 
 `get_gateway()` is the only way the rest of the app reaches GitHub. Local mode uses invented
-fixtures with no network; live-read local mode reads the real API with a personal token and
-keeps the invented local people. Everywhere else (a deployment, and the real-sign-in local
-mode) the gateway is the live one reading through the default connection's GitHub App.
+fixtures with no network; live-read local mode reads the real API with a personal token (the
+GitHub CLI's session or GITHUB_TOKEN: personal.py) and keeps the invented local people.
+Everywhere else (a deployment, and the real-sign-in local mode) the gateway is the live one
+reading through the default connection's GitHub App.
 """
 
 from pathlib import Path

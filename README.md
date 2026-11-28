@@ -7,30 +7,31 @@ It is not a medical device and gives no medical or dosing advice.
 ## Run it locally
 
 ```sh
-./run_local.sh            # needs uv; then open http://localhost:8000/ (PORT=8800 for another port)
+./run_local_testdata.sh   # invented data; needs uv; then open http://localhost:8000/
+./run_local_gh.sh         # real GitHub data, read with your GitHub CLI session (gh auth login)
 ```
 
-No configuration is needed. It creates `.venv`, installs the locked requirements, migrates a
-SQLite database under `data/`, loads invented demo data (pull requests, and a run in every state
+`PORT=8800` before either serves on another port.
+
+`run_local_testdata.sh` needs no configuration and no GitHub account. It creates `.venv`,
+installs the locked requirements, migrates a SQLite database under `data/`, loads invented demo data (pull requests, and a run in every state
 and verdict) and signs you in as an invented user. The footer switches between invented users and
 simulates a GitHub outage; a strip at the top of every page names the mode. Modes, commands and a
 tour of every screen and state: [docs/local-development.md](docs/local-development.md).
 
-To read real repositories and pull requests instead, with your own GitHub CLI sign-in
-(tests still run on the local stand-in, never on real machines):
-
-```sh
-./run_local.sh live-read  # uses GITHUB_TOKEN, or gh auth token; keeps its data in data/live-read/
-```
-
-`./run_local.sh demo` runs offline with the demo configuration. `./run_local.sh --help` lists the
-modes; it is the one script for running the app locally.
+`run_local_gh.sh` reads real repositories, pull requests, checks and forks instead, as the
+account the GitHub CLI is signed in to; nothing is written to GitHub, and tests still run on the
+local stand-in, never on real machines. Every GitHub read goes through one gateway
+(`webapp/github/`), which asks `gh auth token` for the session's token itself, so a later
+`gh auth login` or `gh auth switch` is picked up without a restart. It keeps its data in
+`data/live-read/`.
 
 ## Layout
 
 The Django project is in `webapp/`: the apps, the settings (`webapp/osaid_review/`), templates,
 static files, the projects configuration (`webapp/config/`), local-mode fixtures and the tests.
-`manage.py`, `run_local.sh`, `pyproject.toml`, the requirements and `docs/` stay at the top, and so
+`manage.py`, the two `run_local_*.sh` scripts, `pyproject.toml`, the requirements and `docs/` stay
+at the top, and so
 do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported from `webapp/`
 (`manage.py` and pytest put it on the Python path), so a server needs the same, for example
 `gunicorn --pythonpath webapp osaid_review.wsgi`. `os-aid-review-kit/` is a separate project.

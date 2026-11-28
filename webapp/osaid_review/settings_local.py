@@ -5,8 +5,9 @@ already set in the environment wins over these defaults. It refuses to load unle
 every database is SQLite and ALLOWED_HOSTS is localhost only.
 
 Local mode, from the environment:
-  offline    nothing set: invented fixtures, a fake driver
-  live-read  GITHUB_TOKEN set (a personal token): real repositories and pull requests
+  offline    nothing set (./run_local_testdata.sh): invented fixtures, a fake driver
+  live-read  LOCAL_GITHUB_AUTH=gh (./run_local_gh.sh), reading with the GitHub CLI's session, or
+             GITHUB_TOKEN set (a personal token): real repositories and pull requests
   live-runs  also LOCAL_REAL_RUNS=1: starts real runs on real machines
   real-sign-in  LOCAL_REAL_SIGNIN=1 and App A's credentials (GITHUB_APP_CLIENT_ID,
              GITHUB_APP_CLIENT_SECRET, CONN_<DEFAULT>_APP_ID, CONN_<DEFAULT>_PRIVATE_KEY): people
@@ -35,6 +36,7 @@ for _name, _value in _LOCAL_ENV.items():
 from django.core.exceptions import ImproperlyConfigured  # noqa: E402
 
 from .localmode import (  # noqa: E402
+    GITHUB_AUTH_CHOICES,
     REAL_SIGN_IN,
     app_a_missing,
     assert_local_safe,
@@ -50,15 +52,20 @@ _REPO_DIR = Path(__file__).resolve().parent.parent.parent
 environ.Env.read_env(_REPO_DIR / ".env")
 _env = environ.Env()
 _github_token = _env.str("GITHUB_TOKEN", default="")
+_github_auth = _env.str("LOCAL_GITHUB_AUTH", default="").strip().lower()
+if _github_auth not in GITHUB_AUTH_CHOICES:
+    raise ImproperlyConfigured("LOCAL_GITHUB_AUTH takes gh (the GitHub CLI's session) or nothing.")
 _real_runs = _env.bool("LOCAL_REAL_RUNS", default=False)
 _real_signin = _env.bool("LOCAL_REAL_SIGNIN", default=False)
-_mode = mode_from_env(_github_token, _real_runs, _real_signin)
+_mode = mode_from_env(_github_token, _real_runs, _real_signin, gh_session=_github_auth == "gh")
 os.environ.setdefault("DATA_DIR", str(data_dir_for(_mode, _REPO_DIR / "data")))
 
 from .settings import *  # noqa: E402
 
-# Never written to a file or a log; read from the environment only
+# Never written to a file or a log; read from the environment only. Read through
+# github.personal, which takes the GitHub CLI's session instead when LOCAL_GITHUB_AUTH is gh.
 GITHUB_TOKEN = _github_token
+LOCAL_GITHUB_AUTH = _github_auth
 LOCAL_REAL_RUNS = _real_runs
 LOCAL_REAL_SIGNIN = _real_signin
 if LOCAL_REAL_SIGNIN:

@@ -1,31 +1,37 @@
 # Running osaid-review on your machine
 
 ```sh
-./run_local.sh              # needs uv; opens nothing, serves http://localhost:8000/ (PORT=8800 to change)
-./run_local.sh live-read    # real GitHub data, read with GITHUB_TOKEN or gh auth token
-./run_local.sh demo         # offline, with the demo configuration (below)
+./run_local_testdata.sh     # invented data; needs uv; serves http://localhost:8000/ (PORT=8800 to change)
+./run_local_gh.sh           # real GitHub data, read with the GitHub CLI's session (gh auth login first)
 ```
 
-No configuration. It builds `.venv` from the locked requirements, migrates a SQLite database in
-`data/`, loads invented demo data and signs you in as an invented person. A strip at the top of
+No configuration, beyond a signed-in GitHub CLI for the second. Each builds `.venv` from the
+locked requirements, migrates its SQLite database under `data/`, loads invented demo data and
+signs you in as an invented person. A strip at the top of
 every page names the mode, so a screenshot is never mistaken for the deployed tool.
 
 ## Modes
 
 | Mode | Run | GitHub data | Starting a test |
 |---|---|---|---|
-| Offline (default) | `./run_local.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
-| Live read | `./run_local.sh live-read` (`GITHUB_TOKEN`, else `gh auth token`) | Real repositories, pull requests and forks, read with your token | The stand-in |
-| Live runs | `LOCAL_REAL_RUNS=1 ./run_local.sh live-read` | Real | **The strategy's real backend, on real machines, using your token.** The confirm page says so. Only for someone who owns the harness; it works only where your token has write access to the strategy's repository |
+| Offline | `./run_local_testdata.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
+| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | The stand-in |
+| Live runs | `LOCAL_REAL_RUNS=1 ./run_local_gh.sh` | Real | **The strategy's real backend, on real machines, as your GitHub CLI account.** The confirm page says so. Only for someone who owns the harness; it works only where that account has write access to the strategy's repository |
 
 Real GitHub sign-in is phase 2 and is not described here.
 
 Each mode keeps its own database and reports: offline in `data/`, live read in `data/live-read/`,
-live runs in `data/live-runs/`, demo in `data/demo/`. So invented pull requests and demo runs never mix with real ones,
-and switching mode is only a matter of the argument above. Offline and demo ignore a
-`GITHUB_TOKEN` exported in your shell. In live read the Runs page starts
-empty, because the demo runs belong to the invented pull requests. `DATA_DIR` chooses another
-folder.
+live runs in `data/live-runs/`. So invented pull requests and demo runs never mix with real ones,
+and switching mode is only a matter of which script you run. Neither script is turned into
+another mode by a `GITHUB_TOKEN` exported in your shell. In live read the Runs page starts empty,
+because the demo runs belong to the invented pull requests. `DATA_DIR` chooses another folder.
+
+In live read and live runs, every GitHub read goes through the gateway (`webapp/github/`), which
+asks the GitHub CLI for the session's token (`gh auth token --hostname github.com`) itself: when
+it first needs it, again after a minute, and at once when GitHub refuses it. So a `gh auth login`
+or `gh auth switch` is picked up without a restart, and a signed-out CLI shows on the pages as
+GitHub being unreachable. `LOCAL_GITHUB_AUTH=gh` is what `run_local_gh.sh` sets for this; a
+`GITHUB_TOKEN` set without it is read instead, for running `manage.py` by hand.
 
 ## Commands
 
@@ -33,7 +39,7 @@ All are `.venv/bin/python manage.py <command>`.
 
 | Command | What it does |
 |---|---|
-| `seed_demo` | Loads the invented pull requests and one run in every state and verdict. Safe to repeat; `./run_local.sh` runs it |
+| `seed_demo` | Loads the invented pull requests and one run in every state and verdict. Safe to repeat; both scripts run it |
 | `sync_prs [project]` | Reads the open pull requests now instead of when a page needs them |
 | `advance_run <id>` | Moves a stand-in run on by one step (the demo runs are held where they are until you do) |
 | `collect_results <id>` | Reads a finished run's result again |
@@ -43,7 +49,7 @@ All are `.venv/bin/python manage.py <command>`.
 `PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
 shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, a Loop strategy that
 cannot read private repositories, and two Nocturne strategies. The rows below that need it say so.
-`./run_local.sh demo` runs with it, in its own database in `data/demo/`.
+Run it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml ./run_local_testdata.sh`.
 
 ## Tour: every screen and state of the interface design
 

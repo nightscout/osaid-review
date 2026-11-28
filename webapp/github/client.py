@@ -108,15 +108,16 @@ class GitHubClient:
         to read the status itself) for a server error, a refused token or a rate limit;
         otherwise returns the response, whatever its status.
 
-        A 401 for an App installation token this process issued is answered once with a fresh
-        token (the old one was revoked or expired early), and the call is made again. Never
-        twice: a second 401 is the answer."""
+        A 401 for an App installation token this process issued, or for the GitHub CLI's token,
+        is answered once with a fresh token (the old one was revoked or expired early, or the
+        CLI signed in again), and the call is made again. Never twice: a second 401 is the
+        answer."""
         kwargs: dict[str, Any] = {"params": params, "headers": headers, "json": json}
         response = self._send_once(method, path, token, **kwargs)
         if response.status_code == 401 and token:
-            from . import apps  # a 401 is rare, and apps imports this module
+            from . import apps, personal  # a 401 is rare, and apps imports this module
 
-            fresh = apps.renew_token(token)
+            fresh = apps.renew_token(token) or personal.renew(token)
             if fresh:
                 response = self._send_once(method, path, fresh, **kwargs)
         if raise_on_trouble:
