@@ -9,36 +9,11 @@ from django.core.exceptions import ImproperlyConfigured
 from github import GitHubUnavailable, personal
 from github.connections import connection_token
 from github.live import LiveGateway
+from tests.gh_helpers import Clock, FakeGh
 
 API = "https://api.github.com"
 CLI_TOKEN = "gho_FROMTHECLI1234567890"
 NEWER_TOKEN = "gho_AFTERSIGNINGIN0987654"
-
-
-class FakeGh:
-    """Stands in for `gh`: answers `gh auth token` from a list, one answer per call."""
-
-    def __init__(self, monkeypatch, *answers):
-        self.answers = list(answers)
-        self.calls = []
-        monkeypatch.setattr(personal.shutil, "which", lambda name: f"/opt/bin/{name}")
-        monkeypatch.setattr(personal.subprocess, "run", self.run)
-
-    def run(self, command, **kwargs):
-        self.calls.append(command)
-        answer = self.answers.pop(0)
-        if isinstance(answer, Exception):
-            raise answer
-        code, out = answer
-        return subprocess.CompletedProcess(command, code, stdout=out, stderr="")
-
-
-class Clock:
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
 
 
 @pytest.fixture(autouse=True)

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.urls import include, path
 
+from github.personal import signs_in_as_gh
 from osaid_review.localmode import AUTO_SIGN_IN_MODES
 
 from . import local, views
@@ -14,11 +15,14 @@ urlpatterns = [
 ]
 
 if settings.LOCAL_MODE in AUTO_SIGN_IN_MODES:
-    # The user switcher and the simulated GitHub outage exist only with automatic sign-in
-    urlpatterns += [
-        path("local/switch/", local.switch_user, name="local_switch"),
-        path("local/outage/", local.set_outage, name="local_outage"),
-    ]
+    # The user switcher and the simulated GitHub outage exist only with automatic sign-in as
+    # the invented people. Signed in as the GitHub CLI's account there is nobody to switch to,
+    # and the outage is simulated only in the invented GitHub.
+    if not signs_in_as_gh():
+        urlpatterns += [
+            path("local/switch/", local.switch_user, name="local_switch"),
+            path("local/outage/", local.set_outage, name="local_outage"),
+        ]
 else:
     # Sign-in with GitHub (a deployment, and the real-sign-in local mode): the GitHub provider's
     # login and callback, and allauth's pages for a cancelled or failed sign-in. Nothing else

@@ -1,4 +1,6 @@
-"""Local mode only: every request is signed in as the selected invented local user."""
+"""Local mode only: every request is signed in automatically. As the selected invented local
+user, or, reading GitHub with the GitHub CLI's session (./run_local_gh.sh), as the CLI's account.
+"""
 
 from collections.abc import Callable
 
@@ -6,10 +8,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, login
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpRequest, HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
+from django.shortcuts import render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from github import GitHubError, get_gateway
 from github.fixtures import simulate_outage
+from github.personal import signs_in_as_gh
 from osaid_review.localmode import AUTO_SIGN_IN_MODES, assert_local_safe
 
 from .access import expire
@@ -32,16 +37,38 @@ class LocalAutoLoginMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         if not is_always_open(request.path):
-            selected = find_local_user(request.session.get(SESSION_KEY)) or load_local_users()[0]
-            if request.user.get_username() != selected.login:
-                user, created = get_user_model().objects.get_or_create(username=selected.login)
+            gh = signs_in_as_gh()
+            if gh:
+                wanted = gh_login()
+                if wanted is None:
+                    context = {"title": "Sign-in"}
+                    return render(request, "accounts/unavailable.html", context, status=503)
+            else:
+                selected = find_local_user(request.session.get(SESSION_KEY))
+                wanted = (selected or load_local_users()[0]).login
+            if request.user.get_username() != wanted:
+                user, created = get_user_model().objects.get_or_create(username=wanted)
                 if created:
                     user.set_unusable_password()
                     user.save(update_fields=["password"])
                 login(request, user, backend=settings.AUTHENTICATION_BACKENDS[0])
-                # login() starts a new session when the user changes: remember the choice in it
-                request.session[SESSION_KEY] = selected.login
+                if not gh:
+                    # login() starts a new session when the user changes: keep the choice in it
+                    request.session[SESSION_KEY] = wanted
         return self.get_response(request)
+
+
+def gh_login() -> str | None:
+    """The login of the GitHub CLI's account, asked of GitHub with the CLI's token (the gateway
+    keeps the answer for as long as the token is the same, so a gh auth switch signs the browser
+    in as the other account). None when the CLI gives no token or GitHub will not say."""
+    lookup = getattr(get_gateway(), "token_login", None)
+    if lookup is None:
+        return None
+    try:
+        return lookup()
+    except GitHubError:
+        return None
 
 
 @require_POST

@@ -44,7 +44,7 @@
   </main>
   <footer class="app-foot">
 {% if user.is_authenticated %}
-    <span>Signed in as {{ user.get_username }}</span>
+    <span>Signed in as {{ user.get_username }}{% if local_gh_identity %}, the GitHub CLI's account{% endif %}</span>
 {% endif %}
 {% if local_switcher %}
     <form method="post" action="{% url 'local_switch' %}" class="switcher" data-autosubmit>

@@ -6,8 +6,9 @@
 ```
 
 No configuration, beyond a signed-in GitHub CLI for the second. Each builds `.venv` from the
-locked requirements, migrates its SQLite database under `data/`, loads invented demo data and
-signs you in as an invented person. A strip at the top of
+locked requirements, migrates its SQLite database under `data/` and loads invented demo data.
+`run_local_testdata.sh` signs you in as an invented person; `run_local_gh.sh` as the GitHub CLI's
+account. A strip at the top of
 every page names the mode, so a screenshot is never mistaken for the deployed tool.
 
 ## Modes
@@ -33,6 +34,14 @@ or `gh auth switch` is picked up without a restart, and a signed-out CLI shows o
 GitHub being unreachable. `LOCAL_GITHUB_AUTH=gh` is what `run_local_gh.sh` sets for this; a
 `GITHUB_TOKEN` set without it is read instead, for running `manage.py` by hand.
 
+With the CLI's session you are the CLI's account, not an invented person: the footer says so, and
+there is no user switcher and no simulated outage. What you may do is read from GitHub with the
+CLI's token, by the projects' rules as the deployed tool reads them: a team rule asks GitHub
+whether you are in the team, and a permission rule asks about you as a collaborator, or, where
+GitHub only answers that for people with push access, reads the repository as you. Someone those
+rules let in nowhere gets the Access denied page. With a `GITHUB_TOKEN` set by hand instead, the
+people stay invented and the fixtures decide.
+
 ## Commands
 
 All are `.venv/bin/python manage.py <command>`.
@@ -53,7 +62,7 @@ Run it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=webapp/fixture
 
 ## Tour: every screen and state of the interface design
 
-Switch person with the footer's "Switch local user". The four people:
+With `run_local_testdata.sh`, switch person with the footer's "Switch local user". The four people:
 
 - `example-dev` starts Trio tests, can only view Nocturne, owns a fork of Nocturne.
 - `another-example` passes Loop (which has no test), so can view everything and start nothing.

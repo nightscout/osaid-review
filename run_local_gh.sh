@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs osaid-review on your machine with real GitHub data: repositories, pull requests, checks
 # and forks, read with the GitHub CLI's session (the account `gh auth status` shows for
-# github.com). Nothing is written to GitHub. You are signed in automatically as an invented person
-# (the footer switches between them), and the fixtures decide what each may do. Starting a test
-# runs a local stand-in. The database is in data/live-read/.
+# github.com). Nothing is written to GitHub. You are signed in automatically as that account, and
+# GitHub says which projects you may start tests in, by the same rules as the deployed tool
+# (webapp/config/projects.toml). Starting a test runs a local stand-in. The database is in
+# data/live-read/.
 #
 #   ./run_local_gh.sh              then open http://localhost:8000/
 #   PORT=8800 ./run_local_gh.sh    another port

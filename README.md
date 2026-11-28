@@ -21,7 +21,8 @@ tour of every screen and state: [docs/local-development.md](docs/local-developme
 
 `run_local_gh.sh` reads real repositories, pull requests, checks and forks instead, as the
 account the GitHub CLI is signed in to; nothing is written to GitHub, and tests still run on the
-local stand-in, never on real machines. Every GitHub read goes through one gateway
+local stand-in, never on real machines. You are signed in as that account, and GitHub says which
+projects you may start tests in, by the same rules as the deployed tool. Every GitHub read goes through one gateway
 (`webapp/github/`), which asks `gh auth token` for the session's token itself, so a later
 `gh auth login` or `gh auth switch` is picked up without a restart. It keeps its data in
 `data/live-read/`.

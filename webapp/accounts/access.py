@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from django.conf import settings
 from django.http import HttpRequest
 
-from github import CannotCheck, Gateway, get_gateway
+from github import CannotCheck, Gateway, GitHubUnavailable, get_gateway, personal
 from github.gateway import at_least
 from registry import get_registry
 from registry.model import Project
@@ -43,8 +43,14 @@ class Decision:
 
 def user_token(request: HttpRequest) -> str | None:
     """The person's GitHub token, for the permission rule and "Your repositories" and for
-    nothing else. Real sign-in keeps it encrypted in the session (accounts.session_token);
-    people signed in locally have none. Never log it, show it, or hand it to a driver."""
+    nothing else. Real sign-in keeps it encrypted in the session (accounts.session_token).
+    Signed in as the GitHub CLI's account (personal.signs_in_as_gh), it is the CLI's token. The
+    invented people of local mode have none. Never log it, show it, or hand it to a driver."""
+    if personal.signs_in_as_gh():
+        try:
+            return personal.personal_token() or None
+        except GitHubUnavailable:
+            return None  # the reads that need the CLI say so themselves
     return session_token.load(getattr(request, "session", None))
 
 

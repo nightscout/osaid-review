@@ -8,6 +8,9 @@ and nothing else reads it from the settings. It comes from one of two places:
   of the account `gh auth status` shows for github.com;
 - otherwise GITHUB_TOKEN, when it is set.
 
+With the CLI's session the signed-in person is the CLI's account as well (`signs_in_as_gh`):
+GitHub says who they are and what they may do, and the invented people are not used.
+
 The CLI is asked (`gh auth token --hostname github.com`) when the token is first needed. Its
 answer is kept for a minute, and asked for again at once when GitHub refuses it (`renew`, which
 the HTTP client calls on a 401). So a `gh auth login`, `logout` or `switch` is picked up without
@@ -21,6 +24,8 @@ import time
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+
+from osaid_review.localmode import LIVE_READ, LIVE_RUNS
 
 from .gateway import GitHubUnavailable
 
@@ -42,6 +47,14 @@ class GhSessionUnavailable(GitHubUnavailable, ImproperlyConfigured):
 def uses_gh() -> bool:
     """Whether the personal token comes from the GitHub CLI's session."""
     return getattr(settings, "LOCAL_GITHUB_AUTH", "") == "gh"
+
+
+def signs_in_as_gh() -> bool:
+    """Whether the signed-in person is the GitHub CLI's account: live-read and live-runs with
+    LOCAL_GITHUB_AUTH=gh (./run_local_gh.sh). Their access is then read from GitHub with the
+    CLI's token, as it would be for anyone signed in to the deployed tool, and there is no
+    switcher of invented people."""
+    return uses_gh() and getattr(settings, "LOCAL_MODE", None) in (LIVE_READ, LIVE_RUNS)
 
 
 def personal_token() -> str:

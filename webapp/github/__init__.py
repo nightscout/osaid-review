@@ -2,9 +2,11 @@
 
 `get_gateway()` is the only way the rest of the app reaches GitHub. Local mode uses invented
 fixtures with no network; live-read local mode reads the real API with a personal token (the
-GitHub CLI's session or GITHUB_TOKEN: personal.py) and keeps the invented local people.
-Everywhere else (a deployment, and the real-sign-in local mode) the gateway is the live one
-reading through the default connection's GitHub App.
+GitHub CLI's session or GITHUB_TOKEN: personal.py). With GITHUB_TOKEN it keeps the invented
+local people; with the CLI's session the person is the CLI's account, so GitHub says what they
+may do (personal.signs_in_as_gh) and the gateway is the live one alone. Everywhere else (a
+deployment, and the real-sign-in local mode) the gateway is the live one reading through the
+default connection's GitHub App.
 """
 
 from pathlib import Path
@@ -13,6 +15,7 @@ from django.conf import settings
 
 from osaid_review.localmode import LIVE_READ, LIVE_RUNS, OFFLINE
 
+from . import personal
 from .gateway import (
     CannotCheck,
     Gateway,
@@ -161,5 +164,7 @@ def get_gateway() -> Gateway:
     if settings.LOCAL_MODE == OFFLINE:
         return _fixture_gateway()
     if settings.LOCAL_MODE in (LIVE_READ, LIVE_RUNS):
+        if personal.signs_in_as_gh():
+            return _live_gateway()  # a real person: GitHub says what they may do
         return CompositeGateway(_live_gateway(), _fixture_gateway())
     return _live_gateway()

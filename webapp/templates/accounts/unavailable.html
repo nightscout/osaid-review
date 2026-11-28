@@ -4,5 +4,8 @@
   <section class="notice" aria-labelledby="unavailable-title">
     <h1 id="unavailable-title">osaid-review</h1>
     <p class="lede">Could not verify your access with GitHub. Try again later.</p>
+{% if local_gh_identity %}
+    <p class="hint">You are signed in as the GitHub CLI's account: check that <code>gh auth status</code> shows github.com signed in.</p>
+{% endif %}
   </section>
 {% endblock %}
