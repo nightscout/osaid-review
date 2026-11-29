@@ -42,7 +42,10 @@ def spy(use_gateway):
 def page(client, path="/"):
     response = client.get(path)
     assert response.status_code == 200, path
-    return body(response)
+    html = body(response)
+    # a template comment that does not close on its line is printed as text
+    assert "{#" not in html and "#}" not in html, path
+    return html
 
 
 def at(html, text):

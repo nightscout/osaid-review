@@ -26,7 +26,9 @@ def spy(use_gateway):
 def mine(client):
     response = client.get(OPEN)
     assert response.status_code == 200
-    return body(response)
+    html = body(response)
+    assert "{#" not in html and "#}" not in html
+    return html
 
 
 def row(html, number):

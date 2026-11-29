@@ -1,5 +1,4 @@
-{# The latest test of a pull request in a project. Takes `pr` and `project`; `name`, when the row
-   covers several projects, goes in front of the result on the same line ("Name: Not tested"). #}
+{# The latest test of a pull request in a project. Takes `pr` and `project`; `name`, when the row covers several projects, goes in front of the result on the same line ("Name: Not tested"). #}
 {% load run_tags %}
 {% latest_run pr project as latest %}
 {% if latest %}
