@@ -25,7 +25,7 @@ from runs import sync as run_sync
 from runs.models import TestRun
 from runs.pageforms import Bound, OptionForm, option_forms
 
-from . import checks_view, commits_view, files_view, lookup, picker, rail, timeline
+from . import checks_view, commits_view, files_view, lookup, picker, rail, reviews, timeline
 from .checks import summarise
 from .membership import Resolution
 from .models import PullRequest
@@ -133,6 +133,7 @@ def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRe
     runs = _runs_of(pr, request)
     context["runs"] = runs
     context["rail"] = rail.build(data, context["head_checks"])
+    context["reviews"] = reviews.for_page(pr, data.timeline())
     context["conversation"] = timeline.build(data.timeline(), pr, runs, context["head_checks"])
     detail = context["detail"]
     # GitHub's rendering of the description, cleaned; None when GitHub could not be reached

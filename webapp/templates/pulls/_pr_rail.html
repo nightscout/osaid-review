@@ -1,6 +1,12 @@
-{# The side rail of the Overview and Agentic testing tabs: the head's checks, and on the Overview the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, and `rail` (pulls.rail). #}
+{# The side rail of the Overview and Agentic testing tabs: the head's checks, and on the Overview the reviews and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, `rail` (pulls.rail) and, on the Overview, `reviews` (pulls.reviews). #}
 {% load run_tags %}
-    <aside class="pr-rail stack" aria-label="Checks{% if tab == 'overview' %} and agentic tests{% endif %}">
+    <aside class="pr-rail stack" aria-label="{% if tab == 'overview' %}Reviews, checks and agentic tests{% else %}Checks{% endif %}">
+{% if tab == "overview" and reviews %}
+      <section class="rail-box" aria-labelledby="reviews-title">
+        <h2 class="rail-h" id="reviews-title">Reviews</h2>
+{% include "pulls/_reviews.html" %}
+      </section>
+{% endif %}
 {% if head_checks.awaiting_approval %}
       <p class="banner warn caution rail-banner" role="note"><strong>{{ head_checks.awaiting_approval }} workflow{{ head_checks.awaiting_approval|pluralize }} awaiting approval.</strong>{% if head_checks.approval_url %} <a href="{{ head_checks.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
 {% endif %}

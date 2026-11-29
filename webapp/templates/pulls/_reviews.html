@@ -1,0 +1,10 @@
+{# GitHub's review decision, then who other than the author reviewed or commented, each behind the mark of where their reviews leave them. Takes `reviews` (pulls.reviews.Reviews). Used by the list rows and the pull request page's rail. #}
+        <div class="reviews">
+          <span class="rv rv-{{ reviews.css }}">{{ reviews.decision }}</span>
+{% if reviews.people %}
+          <ul class="who">
+{% for person in reviews.people %}            <li class="who-{{ person.css }}">{% if person.css == "commented" %}<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.25 2.75h11.5v8h-6.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{% endif %}<span class="sr-only">{{ person.word }}: </span>{{ person.login }}</li>
+{% endfor %}{% if reviews.more %}            <li class="who-more">+{{ reviews.more }} more</li>
+{% endif %}          </ul>
+{% endif %}
+        </div>

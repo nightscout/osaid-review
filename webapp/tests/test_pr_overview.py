@@ -19,6 +19,7 @@ from github.gateway import (
     Timeline,
     TimelineEvent,
 )
+from github.people import participants
 from pulls import rail
 from pulls.checks import summarise
 from pulls.models import PullRequest
@@ -28,6 +29,7 @@ from tests.follow_helpers import make_run as saved_run
 from tests.pulls_helpers import Spy, body, hand_gateway
 
 HAND = "/pr/jwoglom/TandemKit/9004/"
+HAND_REPO = "jwoglom/TandemKit"
 HELD = "/pr/nightscout/nocturne/9020/"
 EVIL = (
     "<p>Fine text</p><script>alert('body')</script>"
@@ -228,6 +230,24 @@ def test_agentic_runs_are_in_the_conversation_and_the_rail(local_client, spy):
 
 
 # ---------------------------------------------------------------- the rail
+
+
+def test_the_overview_rail_starts_with_who_reviewed_or_commented(local_client, spy):
+    info = spy.inner.get_pull("jwoglom/TandemKit", 9004)
+    rail_html = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    card = rail_html.split('id="reviews-title">Reviews</h2>')[1].split("</section>")[0]
+    assert rail_html.index("reviews-title") < rail_html.index("checks-title")
+    assert '<span class="rv rv-' in card
+    took_part = participants(spy.inner.pull_timeline(HAND_REPO, 9004).events, info.author_login)
+    assert took_part  # the hand-written conversation has reviewers
+    for person in took_part:
+        css = {"approved": "approved", "changes_requested": "changes"}.get(
+            person.stance, "commented"
+        )
+        assert f'<li class="who-{css}">' in card and f"</span>{person.login}</li>" in card
+    assert f"</span>{info.author_login}</li>" not in card
+    assert "more</li>" not in card  # everyone is named here
+    assert "reviews-title" not in page(local_client, HAND + "testing/")  # the Overview's only
 
 
 def test_the_rail_says_where_a_failed_check_broke_and_lists_its_errors(local_client, spy):

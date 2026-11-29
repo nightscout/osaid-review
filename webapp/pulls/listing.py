@@ -17,6 +17,7 @@ from .access import Action, action_for
 from .discovery import RepoEntry, project_repos
 from .membership import Listings, Member
 from .models import PullRequest
+from .reviews import Reviews, for_row
 
 SORTS = {
     "updated": "Recently updated",
@@ -24,21 +25,6 @@ SORTS = {
     "oldest": "Least recently updated",
 }
 DEFAULT_SORT = "updated"
-
-# What a review decision is called, and the suffix of the `rv-` class that colours it
-REVIEWS = {
-    "approved": ("Approved", "approved"),
-    "changes_requested": ("Changes requested", "changes"),
-    "review_required": ("Review required", "requested"),
-}
-# Where a person's reviews leave them (github.STANCES), in words for a screen reader, and the
-# suffix of the `who-` class that draws its mark
-STANCE_WORDS = {
-    "approved": ("approved", "approved"),
-    "changes_requested": ("asked for changes", "changes"),
-    "commented": ("commented", "commented"),
-}
-PEOPLE_SHOWN = 5  # people named under the review decision; the rest are counted
 
 
 @dataclass(frozen=True)
@@ -84,13 +70,6 @@ class Cell:
 
 
 @dataclass(frozen=True)
-class Person:
-    login: str
-    word: str  # "approved", "asked for changes", "commented"
-    css: str  # the `who-` class suffix
-
-
-@dataclass(frozen=True)
 class Row:
     pr: PullRequest
     cells: tuple[Cell, ...]
@@ -132,33 +111,9 @@ class Row:
         return "Checks passed"
 
     @property
-    def people(self) -> tuple[Person, ...]:
-        """Who other than the author reviewed or commented, as last read (none when the facts
-        are about an older head commit, like the rest of them)."""
-        if not self.pr.facts_current:
-            return ()
-        found = []
-        for entry in self.pr.people or ():
-            if not (isinstance(entry, list) and len(entry) == 2):
-                continue
-            login, stance = entry
-            if isinstance(login, str) and login and stance in STANCE_WORDS:
-                found.append(Person(login, *STANCE_WORDS[stance]))
-        return tuple(found)
-
-    @property
-    def people_shown(self) -> tuple[Person, ...]:
-        return self.people[:PEOPLE_SHOWN]
-
-    @property
-    def people_more(self) -> int:
-        return max(0, len(self.people) - PEOPLE_SHOWN)
-
-    @property
-    def review(self) -> tuple[str, str]:
-        """(words, `rv-` class suffix) of the review decision: "No review" when there is none."""
-        decision = self.pr.review_decision if self.pr.facts_current else ""
-        return REVIEWS.get(decision, ("No review", "none"))
+    def reviews(self) -> Reviews | None:
+        """The Reviews cell: GitHub's decision and who took part."""
+        return for_row(self.pr)
 
 
 def page_url(pr: PullRequest, project_key: str) -> str:
