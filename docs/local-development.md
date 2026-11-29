@@ -68,8 +68,9 @@ All are `.venv/bin/python manage.py <command>`.
 | `demo_limits busy\|used-up\|clear` | Adds invented runs that make the test form's limits bite, or removes them |
 
 `PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
-shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, a Loop strategy that
-cannot read private repositories, and two Nocturne strategies. The rows below that need it say so.
+shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, an invented private
+repository (`example-org/private-kit`) that Trio's runners can read, a Loop strategy that cannot
+read it, and two Nocturne strategies. The rows below that need it say so.
 Run it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml ./run_local_testdata.sh`.
 
 ## Tour: every screen and state of the interface design
@@ -104,7 +105,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] `#9001` or `9001`: one saved pull request opens it; a number in two repositories lists both.
 - [ ] `Trio#9001`: that number in repositories called Trio (a fork's too); one opens at once. `nightscout/Trio#9001` is opened as its link would be.
 - [ ] A link opens the pull request (`https://github.com/nightscout/Trio/pull/9001`) or says why not:
-  - `https://github.com/example-dev/TandemKit/pull/1`: cannot read it, may be private, install link.
+  - `https://github.com/example-dev/private-kit/pull/1`: cannot read it, may be private, install link.
   - `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.
   - `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
@@ -127,7 +128,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Closed: `/pr/nightscout/Trio/8990/testing/`.
 - [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.
 - [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/testing/`.
-- [ ] A private repository the strategy's machines cannot read (demo configuration): `another-example`, `/pr/jwoglom/TandemKit/9004/testing/?project=loop`.
+- [ ] A private repository the strategy's machines cannot read (demo configuration; `example-org/private-kit` is invented): `another-example`, `/pr/example-org/private-kit/3/testing/?project=loop`. Trio's test lists it and can read it: `/pr/example-org/private-kit/3/testing/?project=trio`.
 - [ ] All slots busy: `manage.py demo_limits busy`, then any Trio pull request as `example-dev`. The button is off and the two runs are linked.
 - [ ] Personal limit used up: `manage.py demo_limits used-up` (without `busy`), as `example-dev`. It says when the next one is available.
   `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.

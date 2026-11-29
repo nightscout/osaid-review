@@ -7,6 +7,7 @@ import pytest
 from pulls.models import PullRequest
 from tests.pulls_helpers import (
     NO_LOOP_TEST,
+    PRIVATE_WITH_SECOND_STRATEGY,
     WITH_SECOND_STRATEGY,
     Spy,
     body,
@@ -146,19 +147,19 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
 def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_read_it(
     local_client, use_registry, spy, clock
 ):
-    use_registry(WITH_SECOND_STRATEGY)
-    link = "https://github.com/example-dev/TandemKit/pull/1"
+    use_registry(PRIVATE_WITH_SECOND_STRATEGY)
+    link = "https://github.com/example-dev/private-kit/pull/1"
     gateway = spy.inner
     # not installed: a pasted link is unreadable, and the list does not name it
     assert "osaid-review cannot read this repository." in body(go(local_client, link))
-    assert "example-dev/TandemKit" not in page(local_client, "/mine/")
+    assert "example-dev/private-kit" not in page(local_client, "/mine/")
     # installed (the fixture's way of saying so), and the person asks again
-    gateway._repos["example-dev/tandemkit"].installed = True
+    gateway._repos["example-dev/private-kit"].installed = True
     gateway.pulls.append(
         type(gateway.pulls[0])(
             **{
-                **gateway.get_pull("jwoglom/TandemKit", 9004).__dict__,
-                "repo": "example-dev/TandemKit",
+                **gateway.get_pull("example-org/private-kit", 3).__dict__,
+                "repo": "example-dev/private-kit",
                 "number": 1,
             }
         )
@@ -167,7 +168,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     html = page(local_client, "/mine/")  # the forks, refreshed
     assert "osaid-review cannot read this repository." not in html
     opened = go(local_client, link)
-    assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/TandemKit/1/"
+    assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/private-kit/1/"
     html = page(local_client, opened["Location"] + "testing/")
     # readable now, but a strategy only tests a private repository its machines can read: the
     # fork is not on any strategy's list. Trio's command, run with the person's own access, can.
@@ -175,7 +176,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in html
     assert "The Build check cannot read this private repository, so it cannot test it yet." in html
     # the original, which the first strategy lists, is testable with it and not with the other
-    original = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
+    original = page(local_client, "/pr/example-org/private-kit/3/testing/?project=trio")
     assert radios(original) == [
         ("trio/simulator", True, False),
         ("loop/check", False, True),

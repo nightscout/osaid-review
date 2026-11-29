@@ -5,7 +5,7 @@ from django.template.loader import render_to_string
 from django.test import RequestFactory
 
 from registry.testing import CONNECTIONS
-from tests.pulls_helpers import gateway_from, shipped_data
+from tests.pulls_helpers import PRIVATE_FORKS_ON, gateway_from, shipped_data
 
 SWITCH = "/accounts/local/switch/"
 
@@ -47,7 +47,7 @@ def test_the_three_shipped_projects_are_described(local_client):
     assert "Ways to run it" in html
     assert 'This computer <span class="tag tag-off">off on this server</span>' in html
     assert "What you get</dt><dd>A command to run on your own computer." in html
-    assert "Private repositories its machines can read</dt><dd><span" in html
+    assert "Private repositories its machines can read" not in html  # none of them needs one
     assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in html
 
     # Loop: write access, the same harness in its Loop mode, no forks either
@@ -60,6 +60,18 @@ def test_the_three_shipped_projects_are_described(local_client):
     # Nocturne: one repository only
     assert '<dd><span class="mono">nightscout/nocturne</span></dd>' in html
     assert "A fork of this counts as Nocturne." in html
+
+
+def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_registry):
+    use_registry(PRIVATE_FORKS_ON)  # Trio's runners name an invented private repository
+    html = page(local_client)
+    trio = html.split(">Trio</h2>")[1].split(">Loop</h2>")[0]
+    assert '<span class="mono">example-org/private-kit</span>' in trio  # one of its repositories
+    assert (
+        'Private repositories its machines can read</dt><dd><span class="mono">'
+        "example-org/private-kit</span></dd>"
+    ) in trio
+    assert "Private repositories its machines can read" not in html.split(">Loop</h2>")[1]
 
 
 def test_projects_without_a_strategy_say_so(local_client):

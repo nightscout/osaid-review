@@ -49,12 +49,13 @@ def test_an_unknown_repository_and_a_private_one_look_the_same(gw):
     with pytest.raises(NotFound):
         gw.get_repo("nobody/nothing")
     with pytest.raises(NotFound):  # private, osaid-review not installed
-        gw.get_repo("example-dev/TandemKit")
-    assert gw.get_repo("jwoglom/TandemKit").private  # private, installed
+        gw.get_repo("example-dev/private-kit")
+    assert gw.get_repo("example-org/private-kit").private  # private, installed
+    assert not gw.get_repo("jwoglom/TandemKit").private  # a real repository: public
     with pytest.raises(NotFound):
-        gw.list_open_pulls("example-dev/TandemKit", None)
+        gw.list_open_pulls("example-dev/private-kit", None)
     with pytest.raises(NotFound):
-        gw.read_file("example-dev/TandemKit", ".gitmodules", "main")
+        gw.read_file("example-dev/private-kit", ".gitmodules", "main")
 
 
 def test_gitmodules_of_the_first_project_lists_its_repositories(gw):
@@ -102,7 +103,8 @@ def test_open_pull_requests_are_the_designs_examples(gw):
         ("nightscout/nocturne", 9020),
         ("example-dev/Trio", 12),
         ("example-dev/nocturne", 3),
-        ("sample-contributor/TandemKit", 7),
+        ("sample-contributor/private-kit", 7),
+        ("example-org/private-kit", 3),
     ):
         assert gw.get_pull(repo, number).state == "open"
     assert gw.get_pull("nightscout/nocturne", 9020).head_repo == "sample-contributor/nocturne"
@@ -132,15 +134,15 @@ def test_pull_request_text_is_plain_interface_talk():
 def test_forks_of_the_first_local_user(gw):
     names = {r.full_name for r in gw.user_forks("example-dev", None)}
     assert {"example-dev/Trio", "example-dev/nocturne"} <= names
-    assert "example-dev/TandemKit" not in names  # private, not installed
+    assert "example-dev/private-kit" not in names  # private, not installed
     assert len(names) == 2 + 4  # and four forks of things in no project
     assert all(gw.get_repo(n).fork for n in names)
 
 
 def test_a_private_fork_is_listed_where_the_app_is_installed(gw):
     names = {r.full_name for r in gw.user_forks("sample-contributor", None)}
-    assert "sample-contributor/TandemKit" in names
-    assert gw.get_repo("sample-contributor/TandemKit").private
+    assert "sample-contributor/private-kit" in names
+    assert gw.get_repo("sample-contributor/private-kit").private
     assert gw.user_forks("no-access-example", None) == []
 
 

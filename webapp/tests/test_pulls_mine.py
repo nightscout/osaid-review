@@ -6,6 +6,7 @@ import pytest
 
 from github.fixtures import FixtureGateway, simulate_outage
 from tests.pulls_helpers import (
+    PRIVATE_WITH_ALL_STRATEGIES,
     WITH_ALL_STRATEGIES,
     Spy,
     body,
@@ -52,7 +53,7 @@ def chips(html):
 
 
 def test_the_person_sees_their_own_forks_that_belong_to_a_project(local_client, use_registry, spy):
-    use_registry(WITH_ALL_STRATEGIES)
+    use_registry(PRIVATE_WITH_ALL_STRATEGIES)
     html = mine(local_client)
     assert 'aria-current="page">Your repositories</a>' in html
     assert chips(html) == [
@@ -75,7 +76,7 @@ def test_the_person_sees_their_own_forks_that_belong_to_a_project(local_client, 
         "Owning this fork does not count.</p>"
     ) in html
     # the private fork the app is not installed on is not listed (GitHub does not say it exists)
-    assert "example-dev/TandemKit" not in html
+    assert "example-dev/private-kit" not in html
     assert "A private repository" not in html
     assert "Private forks are listed once osaid-review is installed on them." in html
     assert "Open by link" not in html and "Paste a pull request link" not in html
@@ -90,12 +91,12 @@ def test_forks_the_projects_do_not_take_are_not_listed(local_client, spy):
 
 
 def test_everyone_sees_only_their_own_forks(local_client, use_registry, spy):
-    use_registry(WITH_ALL_STRATEGIES)
+    use_registry(PRIVATE_WITH_ALL_STRATEGIES)
     switch(local_client, "sample-contributor")
     html = mine(local_client)
     assert chips(html) == [
         ("sample-contributor/nocturne", "nightscout/nocturne"),
-        ("sample-contributor/TandemKit", "jwoglom/TandemKit"),
+        ("sample-contributor/private-kit", "example-org/private-kit"),
         ("sample-contributor/Trio", "nightscout/Trio"),
     ]
     assert "example-dev/" not in html
@@ -118,13 +119,13 @@ def test_everyone_sees_only_their_own_forks(local_client, use_registry, spy):
 def test_a_private_fork_osaid_review_cannot_read_is_named_with_how_to_fix_it(
     local_client, use_registry, use_gateway
 ):
-    use_registry(WITH_ALL_STRATEGIES)
+    use_registry(PRIVATE_WITH_ALL_STRATEGIES)
 
     class Leaky(FixtureGateway):
         """Lists a private fork GitHub would show its owner but the app cannot read."""
 
         def user_forks(self, login, user_token):
-            hidden = self._repos["example-dev/tandemkit"].info
+            hidden = self._repos["example-dev/private-kit"].info
             return [*super().user_forks(login, user_token), hidden]
 
     data = shipped_data()
@@ -132,12 +133,12 @@ def test_a_private_fork_osaid_review_cannot_read_is_named_with_how_to_fix_it(
     leaky = Leaky(list(plain._repos.values()), plain.pulls, plain.installed_orgs, plain.identities)
     use_gateway(leaky)
     html = mine(local_client)
-    assert ("example-dev/TandemKit", "jwoglom/TandemKit") in chips(html)
-    chip = html.split('<span class="mono">example-dev/TandemKit</span>')[1].split("</li>")[0]
+    assert ("example-dev/private-kit", "example-org/private-kit") in chips(html)
+    chip = html.split('<span class="mono">example-dev/private-kit</span>')[1].split("</li>")[0]
     assert 'href="https://github.com/apps/osaid-review/installations/new"' in chip
     assert "Install on GitHub" in chip
     # its pull requests are unread: there is nothing of it among the rows
-    assert "example-dev/TandemKit</span>" not in html.split('class="prlist"')[1]
+    assert "example-dev/private-kit</span>" not in html.split('class="prlist"')[1]
 
 
 def test_the_list_of_forks_is_kept_for_ten_minutes_and_refresh_asks_again(

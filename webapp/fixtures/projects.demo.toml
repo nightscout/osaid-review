@@ -1,7 +1,7 @@
 # A second configuration for touring the app locally: config/projects.toml plus the things the
 # shipped one has not got yet, so every state of the interface design can be reached. It is not
 # used anywhere but where you point PROJECTS_CONFIG at it (docs/local-development.md). It differs
-# from config/projects.toml in three places, each marked "DEMO:". The `fake` driver stands in
+# from config/projects.toml in four places, each marked "DEMO:". The `fake` driver stands in
 # for every strategy's real driver in local mode, so none of the strategies below starts anything.
 
 # The projects osaid-review covers, and how each is tested. Every key is documented in
@@ -24,7 +24,8 @@ access = [{ team = "nightscout/trio-codeowners" }]
 root = "nightscout/Trio"
 base_branch = "dev"
 discover = "gitmodules"             # every github.com repository in root's .gitmodules
-extra_repos = ["jwoglom/TandemKit"]
+# DEMO: the invented private repository too, which the runners below say their machines can read
+extra_repos = ["jwoglom/TandemKit", "example-org/private-kit"]
 # DEMO: on, so a fork of a Trio repository can be opened and tested (the shipped file keeps it
 # off until the harness is confirmed to build a pull request that lives in a fork).
 forks = true
@@ -137,7 +138,7 @@ runs_on = "Self-hosted macOS workers, through jwoglom/trio-test-harness"
 typical_minutes = [30, 90]
 max_active = 2
 max_per_user_per_day = 6
-can_read_private = ["jwoglom/TandemKit"]   # private repositories its machines can clone
+can_read_private = ["example-org/private-kit"]   # DEMO: private repositories its machines can clone
 connection = "trio-harness"
 repo = "jwoglom/trio-test-harness"
 ref = "main"
@@ -189,7 +190,7 @@ help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-ha
 typical_minutes = [30, 90]
 max_active = 1                      # one simulator
 max_per_user_per_day = 6
-can_read_private = ["jwoglom/TandemKit"]   # through this computer's own git access
+can_read_private = ["example-org/private-kit"]   # DEMO: through this computer's own git access
 directory = "~/repos/trio-test-harness"
 directory_env = "TRIO_TEST_HARNESS_DIR"
 command = ["./trio-test-harness", "job", "run"]
@@ -217,10 +218,11 @@ access = [{ permission = "write" }]   # on root. D1: a suggestion, not decided.
 root = "LoopKit/LoopWorkspace"
 base_branch = "dev"
 discover = "gitmodules"
-extra_repos = ["jwoglom/TandemKit"]
+# DEMO: the invented private repository too
+extra_repos = ["jwoglom/TandemKit", "example-org/private-kit"]
 # DEMO: a strategy whose machines cannot read private repositories (can_read_private is empty),
-# so a pull request in a private repository, TandemKit's, shows "cannot read this private
-# repository" for it.
+# so a pull request in a private repository, example-org/private-kit's, shows "cannot read this
+# private repository" for it.
 [projects.loop.strategies.build]
 label = "Build check"
 summary = "Builds the pull request on a hosted runner and reports whether it compiles."

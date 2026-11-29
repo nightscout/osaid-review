@@ -10,6 +10,8 @@ from drivers import Started
 from runs.models import AuditEvent, TestRun
 from tests.pulls_helpers import (
     FORKS_ON,
+    PRIVATE_FORKS_ON,
+    PRIVATE_WITH_SECOND_STRATEGY,
     WITH_ALL_STRATEGIES,
     WITH_SECOND_STRATEGY,
     body,
@@ -19,6 +21,7 @@ from tests.pulls_helpers import (
 from tests.runs_helpers import DEPLOYED
 
 PR = "/pr/jwoglom/TandemKit/9004/"
+PRIVATE_PR = "/pr/example-org/private-kit/3/"  # in an invented private repository
 BASE = {"project": "trio", "strategy": "simulator"}
 
 
@@ -207,7 +210,7 @@ def test_the_project_decides_not_the_repository_the_pull_request_is_in(local_cli
 def test_11_a_pull_request_in_a_fork_sends_the_forks_own_repository_and_number(
     local_client, use_registry, monkeypatch
 ):
-    use_registry(FORKS_ON)
+    use_registry(PRIVATE_FORKS_ON)
     sent = []
     real = drivers.get_driver("fake").start
 
@@ -222,8 +225,8 @@ def test_11_a_pull_request_in_a_fork_sends_the_forks_own_repository_and_number(
     assert (run.repo, run.number, run.role, run.is_fork) == ("example-dev/Trio", 12, "root", False)
     # a fork of an "other" repository sends the fork's name to the submodules input
     switch(local_client, "sample-contributor")
-    # (that fork is private and TandemKit's strategy lists only the original: refused)
-    assert start(local_client, "/pr/sample-contributor/TandemKit/7/").status_code == 403
+    # (that fork is private and the strategy lists only the original: refused)
+    assert start(local_client, "/pr/sample-contributor/private-kit/7/").status_code == 403
 
 
 # ---------------------------------------------------------------- requirement 13, acceptance 13
@@ -232,24 +235,27 @@ def test_11_a_pull_request_in_a_fork_sends_the_forks_own_repository_and_number(
 def test_13_a_private_repository_is_never_sent_to_a_strategy_that_does_not_list_it(
     local_client, use_registry
 ):
-    use_registry(WITH_SECOND_STRATEGY)
+    use_registry(PRIVATE_WITH_SECOND_STRATEGY)
     switch(local_client, "another-example")
-    # a Loop person may start Loop's strategy, which does not list the private TandemKit
-    response = post(local_client, PR + "test/start/", project="loop", strategy="check")
+    # a Loop person may start Loop's strategy, which does not list the private repository
+    response = post(local_client, PRIVATE_PR + "test/start/", project="loop", strategy="check")
     assert response.status_code == 403
     assert "cannot read this private repository" in body(response)
-    assert post(local_client, PR + "test/", project="loop", strategy="check").status_code == 403
+    assert (
+        post(local_client, PRIVATE_PR + "test/", project="loop", strategy="check").status_code
+        == 403
+    )
     assert not TestRun.objects.exists()
     # the strategy that does list it takes it
     switch(local_client, "example-dev")
-    assert start(local_client).status_code == 302
-    assert TestRun.objects.get().repo == "jwoglom/TandemKit"
+    assert start(local_client, PRIVATE_PR).status_code == 302
+    assert TestRun.objects.get().repo == "example-org/private-kit"
 
 
 def test_13_a_private_fork_is_another_repository_the_list_does_not_name(local_client, use_registry):
-    use_registry(FORKS_ON)
+    use_registry(PRIVATE_FORKS_ON)
     switch(local_client, "sample-contributor")
-    response = start(local_client, "/pr/sample-contributor/TandemKit/7/")
+    response = start(local_client, "/pr/sample-contributor/private-kit/7/")
     assert response.status_code == 403
     text = body(response)
     assert "The Simulator test on GitHub Actions cannot read this private repository" in text

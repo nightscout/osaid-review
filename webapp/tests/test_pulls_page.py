@@ -8,6 +8,7 @@ from github.fixtures import simulate_outage
 from pulls.models import PullRequest
 from tests.pulls_helpers import (
     NO_LOOP_TEST,
+    PRIVATE_WITH_SECOND_STRATEGY,
     WITH_ALL_STRATEGIES,
     WITH_SECOND_STRATEGY,
     Spy,
@@ -108,7 +109,7 @@ def test_a_first_time_contributor_is_tagged_and_a_fork_is_not(local_client, spy)
 def test_a_pull_request_in_a_repository_of_no_project_is_not_found(local_client, spy):
     assert local_client.get("/pr/example-org/sample-chart-lib/1/").status_code == 404
     assert local_client.get("/pr/nobody/nothing/1/").status_code == 404
-    assert local_client.get("/pr/example-dev/TandemKit/1/").status_code == 404  # unreadable
+    assert local_client.get("/pr/example-dev/private-kit/1/").status_code == 404  # unreadable
     assert local_client.get("/pr/nightscout/Trio/424242/").status_code == 404  # no such number
     # a fork of a project's repository belongs to it only where the project takes forks
     assert local_client.get("/pr/example-dev/Trio/12/").status_code == 404
@@ -278,9 +279,9 @@ def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
 def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason(
     local_client, spy, use_registry
 ):
-    use_registry(WITH_SECOND_STRATEGY)
-    # jwoglom/TandemKit is private: the first strategy lists it in can_read_private, the second not
-    html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
+    use_registry(PRIVATE_WITH_SECOND_STRATEGY)
+    # example-org/private-kit is private: only the first strategy lists it in can_read_private
+    html = page(local_client, "/pr/example-org/private-kit/3/testing/?project=trio")
     assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
     assert "cannot read this private repository" not in option_text(html, "trio/simulator")
     assert (
@@ -289,7 +290,7 @@ def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason
     ) in option_text(html, "loop/check")
     # a private fork is another repository: the list names the original only. GitHub Actions
     # cannot test it; the command, run with the person's own access, still can.
-    html = page(local_client, "/pr/sample-contributor/TandemKit/7/testing/?project=trio")
+    html = page(local_client, "/pr/sample-contributor/private-kit/7/testing/?project=trio")
     assert [o[1:] for o in options(html)] == [(True, False), (False, True)]
     text = option_text(html, "trio/simulator")
     assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in text

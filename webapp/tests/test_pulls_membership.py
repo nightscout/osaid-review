@@ -6,12 +6,19 @@ from github import GitHubUnavailable
 from github.fixtures import simulate_outage
 from pulls.membership import Member, resolve
 from pulls.models import KnownRepo
-from tests.pulls_helpers import FORKS_ON, Spy, gateway_from, shipped_data
+from tests.pulls_helpers import (
+    FORKS_ON,
+    PRIVATE_FORKS_ON,
+    Spy,
+    gateway_from,
+    shipped_data,
+    with_private_kit,
+)
 
 
 @pytest.fixture
 def forks_on(use_registry):
-    return use_registry(FORKS_ON)
+    return use_registry(PRIVATE_FORKS_ON)
 
 
 @pytest.fixture
@@ -28,7 +35,7 @@ def spy(db, use_gateway):
         {"full_name": "chain/c", "parent": "nightscout/Trio"},
         {"full_name": "chain/e", "parent": "chain/a"},
         # A fork whose parent is private
-        {"full_name": "example-dev/fork-of-hidden", "parent": "example-dev/TandemKit"},
+        {"full_name": "example-dev/fork-of-hidden", "parent": "example-dev/private-kit"},
     ]
     return use_gateway(Spy(gateway_from(data)))
 
@@ -38,7 +45,7 @@ def members(resolution):
 
 
 def test_a_listed_repository_belongs_to_every_project_that_lists_it(spy, use_registry):
-    use_registry(FORKS_ON)
+    use_registry(PRIVATE_FORKS_ON)
     root = resolve("nightscout/Trio")
     assert members(root) == {("trio", "root", "nightscout/Trio")}
     assert (root.readable, root.private, root.fork) == (True, False, False)
@@ -47,7 +54,13 @@ def test_a_listed_repository_belongs_to_every_project_that_lists_it(spy, use_reg
         ("trio", "other", "jwoglom/TandemKit"),
         ("loop", "other", "jwoglom/TandemKit"),
     }
-    assert shared.private
+    assert not shared.private
+    hidden_kit = resolve("example-org/private-kit")
+    assert members(hidden_kit) == {
+        ("trio", "other", "example-org/private-kit"),
+        ("loop", "other", "example-org/private-kit"),
+    }
+    assert hidden_kit.private and hidden_kit.readable  # the app is installed on it
     # a discovered submodule, spelled any way
     assert members(resolve("LOOPANDLEARN/omnipodkit")) == {
         ("trio", "other", "loopandlearn/OmnipodKit"),
@@ -60,10 +73,10 @@ def test_a_fork_belongs_through_its_parent_in_the_parents_role(spy, forks_on):
     assert members(fork) == {("trio", "root", "nightscout/Trio")}
     assert (fork.fork, fork.parent) == (True, "nightscout/Trio")
     # a fork of a repository that two projects list counts for both, as that repository
-    other = resolve("sample-contributor/TandemKit")
+    other = resolve("sample-contributor/private-kit")
     assert members(other) == {
-        ("trio", "other", "jwoglom/TandemKit"),
-        ("loop", "other", "jwoglom/TandemKit"),
+        ("trio", "other", "example-org/private-kit"),
+        ("loop", "other", "example-org/private-kit"),
     }
     assert other.private and other.fork
 
@@ -86,23 +99,25 @@ def test_a_fork_of_a_fork_resolves_in_two_steps_and_no_more_than_three(spy, fork
 def test_forks_false_keeps_forks_out_but_not_the_repository_itself(spy, use_registry):
     from tests.pulls_helpers import NO_LOOP_TEST, SHIPPED_CONFIG
 
-    use_registry(NO_LOOP_TEST)  # Trio has forks = false, Loop (no strategy) takes forks
+    use_registry(
+        with_private_kit(NO_LOOP_TEST)
+    )  # Trio has forks = false, Loop (no strategy) takes forks
     assert members(resolve("example-dev/Trio")) == set()
     assert members(resolve("nightscout/Trio")) == {("trio", "root", "nightscout/Trio")}
     # the nearest listed ancestor decides, even when it gives nothing: Loop (forks on) lists
     # LoopKit/LoopKit but the nearer loopandlearn/LoopKit is Trio's
     assert members(resolve("example-dev/LoopKit")) == set()
     # a fork of a repository both list belongs to the one that takes forks
-    assert members(resolve("sample-contributor/TandemKit")) == {
-        ("loop", "other", "jwoglom/TandemKit")
+    assert members(resolve("sample-contributor/private-kit")) == {
+        ("loop", "other", "example-org/private-kit")
     }
     # shipped, both projects test with the harness and take no forks
     use_registry(SHIPPED_CONFIG)
-    assert members(resolve("sample-contributor/TandemKit")) == set()
+    assert members(resolve("sample-contributor/private-kit")) == set()
 
 
 def test_an_unreadable_repository_is_flagged_not_guessed(spy, forks_on):
-    hidden = resolve("example-dev/TandemKit")  # private, osaid-review not installed
+    hidden = resolve("example-dev/private-kit")  # private, osaid-review not installed
     assert not hidden.readable
     assert hidden.members == ()
     assert not resolve("nobody/nothing").readable
@@ -110,13 +125,13 @@ def test_an_unreadable_repository_is_flagged_not_guessed(spy, forks_on):
 
 def test_what_the_caller_knows_places_an_unreadable_fork(spy, forks_on):
     info = spy.inner.user_forks("example-dev", None)  # the readable ones...
-    assert all(i.full_name != "example-dev/TandemKit" for i in info)
-    known = spy.inner._repos["example-dev/tandemkit"].info
-    placed = resolve("example-dev/TandemKit", known=known)
+    assert all(i.full_name != "example-dev/private-kit" for i in info)
+    known = spy.inner._repos["example-dev/private-kit"].info
+    placed = resolve("example-dev/private-kit", known=known)
     assert not placed.readable and placed.private
     assert members(placed) == {
-        ("trio", "other", "jwoglom/TandemKit"),
-        ("loop", "other", "jwoglom/TandemKit"),
+        ("trio", "other", "example-org/private-kit"),
+        ("loop", "other", "example-org/private-kit"),
     }
 
 
@@ -146,12 +161,12 @@ def test_the_walk_happens_once(spy, forks_on, clock):
 
 
 def test_an_unreadable_answer_is_checked_again_soon(spy, forks_on, clock):
-    resolve("example-dev/TandemKit")
+    resolve("example-dev/private-kit")
     spy.reset()
-    resolve("example-dev/TandemKit")
+    resolve("example-dev/private-kit")
     assert spy.count("get_repo") == 0
     clock.advance(61)  # someone may have installed the app since
-    resolve("example-dev/TandemKit")
+    resolve("example-dev/private-kit")
     assert spy.count("get_repo") == 1
 
 

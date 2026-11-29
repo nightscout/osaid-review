@@ -130,7 +130,6 @@ max_active = 2
 max_per_user_per_day = 3
 driver = "fake"
 result = "osaid_review_result"
-can_read_private = ["jwoglom/TandemKit"]
 
 [projects.demo.strategies.s.pr_inputs]
 root = { url = "{pr.url}" }

@@ -552,7 +552,7 @@ def test_every_read_works_before_and_fails_during_an_outage():
 
 
 def test_a_private_repository_the_app_is_not_installed_on_is_not_found(gw):
-    hidden = "example-dev/TandemKit"
+    hidden = "example-dev/private-kit"
     sha = "a" * 40
     for call in (
         lambda: gw.get_pull_detail(hidden, 1),

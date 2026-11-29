@@ -1,6 +1,8 @@
 # Invented GitHub data for local mode (no network). Repository names are the real ones from
-# config/projects.toml so discovery and fork resolution behave as they will for real; every
-# person, title and pull request body is made up. Bodies describe interface behaviour only.
+# config/projects.toml so discovery and fork resolution behave as they will for real (all
+# public); every person, title and pull request body is made up, and so is example-org/private-kit,
+# the one private repository, which exists to exercise the private-repository paths. Bodies
+# describe interface behaviour only.
 #
 # Repositories: `installed` says whether osaid-review is installed on it. It defaults to true
 # for any repository under an organisation listed in `installed_orgs`, false otherwise.
@@ -160,9 +162,16 @@ full_name = "loopandlearn/LoopKit"
 default_branch = "main"
 parent = "LoopKit/LoopKit"
 
-# Private, so it is readable only because osaid-review is installed on it
+# A pump driver the projects list by name (their `extra_repos`): public, like the rest
 [[repos]]
 full_name = "jwoglom/TandemKit"
+default_branch = "main"
+
+# Invented, and private: readable only because osaid-review is installed on it. The projects
+# listed in config/projects.demo.toml (and the tests) add it to their extra repositories; the
+# strategies there differ in whether their machines can read it
+[[repos]]
+full_name = "example-org/private-kit"
 default_branch = "main"
 private = true
 installed = true
@@ -181,9 +190,9 @@ parent = "nightscout/nocturne"
 
 # Private, osaid-review not installed: GitHub answers 404 and it is not listed
 [[repos]]
-full_name = "example-dev/TandemKit"
+full_name = "example-dev/private-kit"
 default_branch = "main"
-parent = "jwoglom/TandemKit"
+parent = "example-org/private-kit"
 private = true
 installed = false
 
@@ -214,8 +223,8 @@ parent = "nightscout/nocturne"
 
 # Private, osaid-review installed
 [[repos]]
-full_name = "sample-contributor/TandemKit"
-parent = "jwoglom/TandemKit"
+full_name = "sample-contributor/private-kit"
+parent = "example-org/private-kit"
 private = true
 installed = true
 
@@ -295,6 +304,19 @@ base_ref = "main"
 updated_hours_ago = 1
 
 [[pulls]]
+repo = "example-org/private-kit"
+number = 3
+title = "Settings screen: tidy the row order"
+body = """
+Moves the rows of the settings screen into the order people look for them in, with the ones that change most often first.
+"""
+author = "example-dev"
+association = "MEMBER"
+head_ref = "tidy-row-order"
+base_ref = "main"
+updated_hours_ago = 5
+
+[[pulls]]
 repo = "loopandlearn/OmnipodKit"
 number = 9005
 title = "Pod status wording"
@@ -364,7 +386,7 @@ base_ref = "main"
 updated_hours_ago = 72
 
 [[pulls]]
-repo = "sample-contributor/TandemKit"
+repo = "sample-contributor/private-kit"
 number = 7
 title = "Pump settings: tidy the row labels"
 body = """

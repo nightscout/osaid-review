@@ -195,7 +195,7 @@ def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(loc
 
 def test_a_repository_osaid_review_cannot_read_gets_the_install_message(local_client, spy):
     for link in (
-        "https://github.com/example-dev/TandemKit/pull/1",  # private, not installed
+        "https://github.com/example-dev/private-kit/pull/1",  # private, not installed
         "https://github.com/nobody/nothing/pull/1",  # not there at all
     ):
         html = results(local_client, link)

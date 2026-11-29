@@ -1,6 +1,7 @@
 """The phase 1 sweep: the demo configuration and the demo_limits command (so every state of the
 interface design can be reached from the seeded data), and a few small fixes found on the way."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -51,8 +52,19 @@ def test_the_demo_configuration_is_valid_and_adds_what_the_shipped_one_lacks():
     assert [s.key for s in demo.project("nocturne").strategies] == ["browser", "compare"]
     assert [s.key for s in demo.project("loop").strategies] == ["build"]
     assert not demo.project("loop").strategy("build").runners[0].can_read_private
-    # Trio's strategy is the shipped one, word for word
-    assert demo.project("trio").strategies == shipped.project("trio").strategies
+    # Trio's strategy is the shipped one, word for word, but that its machines can read the
+    # invented private repository (the one place the demo has one)
+    kit = "example-org/private-kit"
+    assert demo.project("trio").extra_repos == (*shipped.project("trio").extra_repos, kit)
+    demo_runners = [r for s in demo.project("trio").strategies for r in s.runners]
+    assert [r.can_read_private for r in demo_runners if r.can_read_private] == [(kit,), (kit,)]
+    assert [
+        replace(s, runners=tuple(replace(r, can_read_private=()) for r in s.runners))
+        for s in demo.project("trio").strategies
+    ] == list(shipped.project("trio").strategies)
+    assert not any(
+        r.can_read_private for s in shipped.projects for st in s.strategies for r in st.runners
+    )
 
 
 def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
@@ -69,8 +81,11 @@ def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
     assert "Nocturne · Browser walkthrough" in page and "Nocturne · API comparison" in page
     # a private repository the strategy's machines cannot read
     local_client.post(SWITCH, {"login": "another-example", "next": "/"})
-    page = body(local_client.get("/pr/jwoglom/TandemKit/9004/testing/?project=loop"))
+    page = body(local_client.get("/pr/example-org/private-kit/3/testing/?project=loop"))
     assert "The Build check cannot read this private repository" in page
+    # and one Trio's can
+    page = body(local_client.get("/pr/example-org/private-kit/3/testing/?project=trio"))
+    assert "The Simulator test cannot read" not in page and "GitHub Actions cannot read" not in page
 
 
 # ---------------------------------------------------------------- demo_limits

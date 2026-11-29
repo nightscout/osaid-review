@@ -1,6 +1,6 @@
 """Reads a hand-written pull request history from fixtures/github_pulls.toml.
 
-One pull request there (the settings-screen change in a private repository) is written out in
+One pull request there (the settings-screen change in jwoglom/TandemKit) is written out in
 full: three commits, the diff of every range of them, a conversation with every kind of body,
 threads on the code and the checks of each commit. This module turns those tables into a
 `PullRecord`. Times are written as "hours ago" and resolved against the gateway's clock, so the

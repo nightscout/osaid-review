@@ -58,6 +58,24 @@ result = "osaid_review_result"
 WITH_ALL_STRATEGIES = WITH_SECOND_STRATEGY + THIRD_STRATEGY
 
 
+def with_private_kit(text: str) -> str:
+    """`text` (the shipped projects without Loop's strategy, as above) with an invented private
+    repository, example-org/private-kit (in the fixtures), among Trio's and Loop's extra
+    repositories, and named in `can_read_private` by Trio's two runners that start things: the
+    one place the tests meet a private repository. Loop's strategy, if the text adds one, does
+    not read it. A private repository is not in the shipped file, so a test that wants one asks."""
+    extra = 'extra_repos = ["jwoglom/TandemKit"]'
+    runner = "max_per_user_per_day = 6\n"
+    assert text.count(extra) == 2 and text.count(runner) == 2
+    text = text.replace(extra, 'extra_repos = ["jwoglom/TandemKit", "example-org/private-kit"]')
+    return text.replace(runner, runner + 'can_read_private = ["example-org/private-kit"]\n')
+
+
+PRIVATE_FORKS_ON = with_private_kit(FORKS_ON)
+PRIVATE_WITH_SECOND_STRATEGY = with_private_kit(WITH_SECOND_STRATEGY)
+PRIVATE_WITH_ALL_STRATEGIES = with_private_kit(WITH_ALL_STRATEGIES)
+
+
 def shipped_data() -> dict:
     with SHIPPED_FIXTURES.open("rb") as handle:
         return tomllib.load(handle)
