@@ -224,7 +224,9 @@ def test_a_renamed_repository_keeps_its_row_and_its_old_addresses_redirect(
     assert f"/pr/{OMNIPOD}/" not in html
     assert TestRun.objects.get(pk=run.pk).repo == OMNIPOD  # a run keeps what it tested
     # the filter names it as it is called now (from the page after the one that learned it)
-    assert f'<option value="{RENAMED}">' in page(local_client, "/")
+    options = re.findall(r"<option\b[^>]*>", page(local_client, "/"))
+    assert any(f'value="{RENAMED}"' in tag for tag in options)
+    assert not any(f'value="{OMNIPOD}"' in tag for tag in options)
 
     # an old address goes to the same tab, with the same query, under the new name
     response = local_client.get(f"/pr/{OMNIPOD}/9005/checks/?project=trio")
