@@ -101,8 +101,14 @@ def test_everyone_sees_only_their_own_forks(local_client, use_registry, spy):
     kit = row(html, 7)
     assert "Pump settings: tidy the row labels" in kit
     # two projects' answers on one row, each named
-    assert 'class="muted cell-project">Trio</span>' in kit
-    assert 'class="muted cell-project">Loop</span>' in kit
+    assert (
+        'class="muted cell-project">Trio:</span> <span class="muted">Not tested</span></span>'
+        in kit
+    )
+    assert (
+        'class="muted cell-project">Loop:</span> <span class="muted">Not tested</span></span>'
+        in kit
+    )
     assert "Starting Loop tests needs write access to LoopKit/LoopWorkspace." in html
     assert "Owning this fork does not count." in html
 

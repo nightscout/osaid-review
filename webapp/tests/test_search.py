@@ -370,6 +370,20 @@ def test_words_from_outside_are_escaped_in_the_rows_and_the_count(local_client, 
     assert "&lt;img src=x onerror=alert(1)&gt;" in by_author
 
 
+def test_a_result_in_two_projects_shows_each_name_and_result_on_one_line(
+    local_client, use_registry, spy
+):
+    use_registry(WITH_ALL_STRATEGIES)
+    saved(local_client)
+    kit = row(results(local_client, "Settings screen"), 9004)
+    for name in ("Trio", "Loop"):
+        line = (
+            f'<span class="muted cell-project">{name}:</span> <span class="muted">Not tested</span>'
+        )
+        assert line in kit
+    assert 'class="muted cell-project"' not in row(results(local_client, "override"), 9001)
+
+
 def test_at_most_a_hundred_results_are_shown(local_client, spy):
     saved(local_client)
     for number in range(500, 605):

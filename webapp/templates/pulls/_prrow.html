@@ -27,8 +27,7 @@
       <div class="prrow-agentic">
 {% for cell in row.cells %}{% if cell.project.strategies %}
         <div class="pr-last">
-{% if row.name_projects %}<span class="muted cell-project">{{ cell.project.name }}</span>{% endif %}
-{% include "pulls/_latest_run.html" with pr=pr project=cell.project %}
+{% if row.name_projects %}{% include "pulls/_latest_run.html" with pr=pr project=cell.project name=cell.project.name %}{% else %}{% include "pulls/_latest_run.html" with pr=pr project=cell.project %}{% endif %}
         </div>
 {% endif %}{% endfor %}
 {% if row.cells and not row.has_strategy %}<span class="muted">No test set up</span>{% endif %}
