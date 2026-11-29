@@ -6,7 +6,10 @@ request argument anywhere in this module). Passing any one rule is enough; a pro
 rules passes nobody. A rule that cannot be checked fails closed.
 
 The answers for every project are kept in the session with the time they were checked, and
-read again once they are older than settings.ACCESS_RECHECK_SECONDS.
+read again once they are older than settings.ACCESS_RECHECK_SECONDS. Starting and cancelling a
+run do not go by that copy: they ask GitHub about the one project concerned there and then
+(`decide_now`), so someone removed from a team or a repository cannot start anything on the
+strength of an answer that is minutes old.
 """
 
 import time
@@ -140,9 +143,34 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     return decisions
 
 
+def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
+    """The decision for one project, asked of GitHub now and never taken from the session: what
+    starting and cancelling a run go by (one or two calls). The session's copy of that project's
+    decision is brought up to date with the answer, so the pages agree with it; the time of the
+    session's check stays as it was, since the other projects were not asked again.
+
+    None for nobody signed in and for a project the registry does not have. Raises
+    GitHubUnavailable when GitHub cannot be reached, leaving the session as it was: the caller
+    refuses, and starts or stops nothing."""
+    if not request.user.is_authenticated:
+        return None
+    try:
+        project = get_registry().project(project_key)
+    except KeyError:
+        return None
+    login = request.user.get_username()
+    decision = decide(project, get_gateway(), login, user_token(request))
+    stored = _stored(request)
+    if stored is not None:
+        decisions, checked = stored
+        decisions[project.key] = decision
+        remember(request.session, login, decisions, checked)
+    return decision
+
+
 def start_projects(request: HttpRequest) -> frozenset[str]:
-    """The keys of the projects the signed-in person may start tests in. Starting and
-    cancelling are checked against this on the server, and nowhere else."""
+    """The keys of the projects the signed-in person may start tests in, as the session last
+    knew them. Starting and cancelling ask GitHub again (`decide_now`)."""
     return frozenset(key for key, d in project_decisions(request).items() if d.allowed)
 
 

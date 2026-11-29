@@ -8,8 +8,9 @@ saved pull request, in this order, refusing at the first thing that is wrong:
     the strategy exists in that project, and applies to this pull request's repository
     the runner (the way to run it) exists and this server offers it
     for a runner that starts something: the person may start tests in the project (a rule on the
-        project's own repository or team, never on the repository the pull request lives in),
-        and a private repository is one the runner's machines can read
+        project's own repository or team, never on the repository the pull request lives in;
+        asked of GitHub there and then at the start itself, see `prepare`), and a private
+        repository is one the runner's machines can read
     the values fit the form (values for undeclared inputs are never read)
 
 Then `check_limits`, and `start_run`. The repository, workflow, ref and connection of the
@@ -29,9 +30,10 @@ from typing import Any
 from django.db import transaction
 from django.http import HttpRequest
 
-from accounts.access import project_decisions
+from accounts.access import Decision, decide_now, project_decisions
 from adapters import get_adapter
 from drivers import Started, get_driver
+from github import GitHubUnavailable
 from pulls.access import applicable, view_only_reason
 from pulls.membership import Member, Resolution
 from pulls.models import PullRequest
@@ -99,9 +101,16 @@ class Prepared:
         return self.form.values()
 
 
-def prepare(request: HttpRequest, resolution: Resolution, pr: PullRequest, post: Any) -> Prepared:
+def prepare(
+    request: HttpRequest, resolution: Resolution, pr: PullRequest, post: Any, *, live: bool = False
+) -> Prepared:
     """Check a request to start against everything the server knows. Raises Refused, or
-    InvalidValues for values that do not fit, or GitHubUnavailable when access cannot be read."""
+    InvalidValues for values that do not fit, or GitHubUnavailable when access cannot be read.
+
+    `live` is the start itself: for a runner that starts something, the person's access to the
+    project is then asked of GitHub now rather than taken from the session (the confirm page
+    only restates, so the session's copy does for it), and if GitHub cannot say, the start is
+    refused."""
     if not pr.is_open:
         raise Refused("This pull request is closed. No new tests can be started.")
     registry = get_registry()
@@ -117,6 +126,9 @@ def prepare(request: HttpRequest, resolution: Resolution, pr: PullRequest, post:
     allowed = decision is not None and decision.allowed
     runner = _runner(strategy, post.get("runner", ""), allowed, resolution)
     if executes(runner):
+        if live:
+            decision = _decided_now(request, project)
+            allowed = decision is not None and decision.allowed
         if not allowed:
             login = request.user.get_username()
             raise Refused(
@@ -134,6 +146,23 @@ def prepare(request: HttpRequest, resolution: Resolution, pr: PullRequest, post:
     if not form.is_valid():
         raise InvalidValues(form)
     return Prepared(project, strategy, member, resolution, pr, form, runner)
+
+
+def access_unconfirmed(project: Project) -> str:
+    """Why a start was refused when GitHub could not be asked about the person's access."""
+    return (
+        f"You cannot start {project.name} tests. GitHub could not confirm your access just now, "
+        "so nothing was started. Try again in a moment."
+    )
+
+
+def _decided_now(request: HttpRequest, project: Project) -> Decision | None:
+    """The person's access to the project, from GitHub now. Refused (and nothing started) when
+    GitHub cannot be reached: an answer that cannot be checked is a no."""
+    try:
+        return decide_now(request, project.key)
+    except GitHubUnavailable:
+        raise Refused(access_unconfirmed(project), status=403) from None
 
 
 def usable(runner: Runner, allowed: bool, resolution: Resolution) -> bool:

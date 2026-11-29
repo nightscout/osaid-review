@@ -234,11 +234,13 @@ class TestRun(models.Model):
 
 
 class AuditEvent(models.Model):
-    """Every start, refused start and cancel: who, when, where, and exactly what."""
+    """Every start, refused start, cancel and refused cancel: who, when, where, and exactly
+    what."""
 
     START = "start"
     START_REFUSED = "start_refused"
     CANCEL = "cancel"
+    CANCEL_REFUSED = "cancel_refused"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

@@ -19,7 +19,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from accounts.access import project_decisions
+from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.pr_views import render_pull
@@ -44,6 +44,14 @@ logger = logging.getLogger(__name__)
 # What the report of a run may do once it is opened: nothing. It is untrusted HTML, so it runs no
 # script, loads nothing but images inlined in it, and is treated as a page of its own.
 REPORT_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+
+CANCEL_NO_ACCESS = (
+    "You no longer have access to start tests in this project, so you cannot stop this run."
+)
+CANCEL_UNCONFIRMED = (
+    "GitHub could not confirm your access just now, so this run was not stopped. "
+    "Try again in a moment."
+)
 
 HEAD_NOTE = (
     "The run tests whatever the pull request's head is when a machine picks it up. If commits "
@@ -234,7 +242,7 @@ def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRespo
     try:
         resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=True)
         try:
-            prepared = prepare(request, resolution, pr, post)
+            prepared = prepare(request, resolution, pr, post, live=True)
         except Refused as refused:
             _audit_refusal(request, pr, post, refused.message)
             return _refused_page(request, pr, resolution, post, refused)
@@ -278,6 +286,20 @@ def _stopped_text(run: TestRun) -> str:
         f'The run failed at the step "{step}". There is no verdict.'
         if step
         else "The run failed. There is no verdict."
+    )
+
+
+def _audit_cancel_refusal(run: TestRun, login: str, detail: str) -> None:
+    AuditEvent.objects.create(
+        action=AuditEvent.CANCEL_REFUSED,
+        login=login,
+        project_key=run.project_key,
+        strategy_key=run.strategy_key,
+        run=run,
+        repo=run.repo,
+        number=run.number,
+        inputs=run.inputs,
+        detail=detail,
     )
 
 
@@ -343,21 +365,20 @@ def run_status(request: HttpRequest, run_id: int) -> JsonResponse:
 @require_POST
 def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
     """Stop a run. Only the person who started it, only while it is active, only when the
-    strategy can cancel, and only if they still pass the access rule of the run's own project."""
+    strategy can cancel, and only if they still pass the access rule of the run's own project,
+    asked of GitHub now. If GitHub cannot say, nothing is stopped."""
     run = get_object_or_404(TestRun.objects.select_related("pull"), pk=run_id)
     login = request.user.get_username()
     if run.requested_by_id != request.user.pk:
         return HttpResponse("Only the person who started this test can stop it.", status=403)
     try:
-        decision = project_decisions(request).get(run.project_key)
+        decision = decide_now(request, run.project_key)
     except GitHubUnavailable:
-        return _unavailable(request)
+        _audit_cancel_refusal(run, login, CANCEL_UNCONFIRMED)
+        return HttpResponse(CANCEL_UNCONFIRMED, status=403)
     if decision is None or not decision.allowed:
-        return HttpResponse(
-            "You no longer have access to start tests in this project, "
-            "so you cannot stop this run.",
-            status=403,
-        )
+        _audit_cancel_refusal(run, login, CANCEL_NO_ACCESS)
+        return HttpResponse(CANCEL_NO_ACCESS, status=403)
     if "cancel" not in run.capabilities:
         return HttpResponse("This strategy cannot be stopped once it has started.", status=409)
     sync.follow(run)  # it may have ended since the page was drawn
