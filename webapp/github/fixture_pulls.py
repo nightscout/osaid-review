@@ -8,8 +8,9 @@ The reads fail like the real ones do: an outage raises GitHubUnavailable, and an
 not there, or is in a repository the app cannot read, raises NotFound.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from .gateway import (
     CommitChecks,
     CommitDiff,
     FileList,
+    JobLog,
     Media,
     NotFound,
     Participant,
@@ -38,6 +40,7 @@ from .gateway import (
 )
 
 MIN_SHA_PREFIX = 7
+_NO_STEP_TIME = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)  # for a log with no step to date it by
 
 
 def _key(repo: str, number: int) -> str:
@@ -49,6 +52,37 @@ def _index_by_pull(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]
     for row in rows:
         out.setdefault(row["pull"].lower(), []).append(row)
     return out
+
+
+def _log_step(steps: Sequence[Step]) -> Step | None:
+    """The step an invented log's lines were written in: the one that failed, else the one still
+    running, else the last that ran."""
+    return (
+        next((s for s in steps if s.conclusion == "failure"), None)
+        or next((s for s in steps if s.status == "in_progress"), None)
+        or next((s for s in reversed(steps) if s.started_at and s.conclusion != "skipped"), None)
+    )
+
+
+def stamped_log(text: str, steps: Sequence[Step]) -> JobLog:
+    """An invented log as GitHub serves one: each line starting with a timestamp. The invented
+    logs are the end of a job's log, written by one step, so their lines are spread over that
+    step's time, a tenth of a second apart when it has not ended."""
+    lines = text.split("\n")
+    step = _log_step(steps)
+    begun = step.started_at if step and step.started_at else _NO_STEP_TIME
+    if step and step.completed_at:
+        gap = (step.completed_at - begun) / len(lines)
+    else:
+        gap = timedelta(milliseconds=100)
+    return JobLog(
+        tuple(f"{_stamp(begun + gap * n)} {line}" for n, line in enumerate(lines)), cut=True
+    )
+
+
+def _stamp(at: datetime) -> str:
+    """GitHub's form: 2026-11-27T21:43:24.2874614Z (seven digits of a second)."""
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f") + "0Z"
 
 
 def review_decision(record: PullRecord) -> str:
@@ -220,14 +254,13 @@ class FixturePullReads:
         record = self._record_with_check(full_name, job_id)
         return list(record.steps.get(job_id, ()))
 
-    def job_log_tail(self, full_name: str, job_id: int, max_lines: int = 80) -> str | None:
+    def job_log(self, full_name: str, job_id: int) -> JobLog | None:
         self._down()
         record = self._record_with_check(full_name, job_id)
         log = record.logs.get(job_id)
         if log is None:
             return None
-        lines = log.split("\n")
-        return "\n".join(lines[-max_lines:] if max_lines > 0 else [])
+        return stamped_log(log, record.steps.get(job_id, ()))
 
     # ---- the lists
 

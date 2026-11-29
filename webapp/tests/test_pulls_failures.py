@@ -70,3 +70,13 @@ def test_nothing_from_a_log_with_no_errors_and_long_messages_are_cut():
     assert failures.from_log("Build succeeded.\n##[error]Process completed with exit code 2.") == ()
     long = failures.from_log("A.swift:1:1: error: " + "x" * 500)[0].message
     assert len(long) == failures.MAX_MESSAGE and long.endswith("…")
+
+
+def test_each_error_keeps_where_it_was_read_without_that_making_it_another_error():
+    log = "a\nSources/A.swift:1:1: error: broken\nb\nSources/A.swift:1:1: error: broken"
+    (found,) = failures.from_log(log, start=40)
+    assert found.log_index == 41  # its first line, in the whole job log
+    assert found == Failure("Sources/A.swift", 1, "broken")
+    note = Annotation("Sources/A.swift", 3, 3, "failure", "Line is too long")
+    (from_note,) = failures.from_annotations([note])
+    assert from_note.annotation is note and from_note.log_index is None

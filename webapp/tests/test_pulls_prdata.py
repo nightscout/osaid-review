@@ -132,7 +132,7 @@ def test_every_read_comes_back_none_on_both_failures(spy, keeping):
             lambda: data.compare("a" * 40, "b" * 40),
             lambda: data.annotations(1),
             lambda: data.steps(1),
-            lambda: data.log_tail(1),
+            lambda: data.job_log(1),
         )
 
     for error, flag in ((GitHubUnavailable("down"), True), (NotFound("gone"), False)):

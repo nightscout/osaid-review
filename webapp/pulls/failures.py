@@ -9,7 +9,7 @@ GitHub's own, and when there are none, the error lines at the end of the log.
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from github.gateway import Annotation
 
@@ -34,6 +34,10 @@ class Failure:
     path: str  # relative to the repository, "" when the error names no file
     line: int
     message: str
+    # Where it was read, for finding its line in the job's log (pulls.joblog); not part of what
+    # the error is, so two Failures that say the same are equal
+    log_index: int | None = field(default=None, compare=False)  # its first line in JobLog.lines
+    annotation: Annotation | None = field(default=None, compare=False)
 
     @property
     def file(self) -> str:
@@ -67,26 +71,28 @@ def from_annotations(annotations: Iterable[Annotation]) -> tuple[Failure, ...]:
         if annotation.level != "failure" or not _says_something(message):
             continue
         path = "" if annotation.path == ".github" else annotation.path
-        failure = Failure(path, annotation.start_line if path else 0, _short(message))
+        line = annotation.start_line if path else 0
+        failure = Failure(path, line, _short(message), annotation=annotation)
         found.setdefault((failure.path, failure.line, failure.message), failure)
     return tuple(found.values())
 
 
-def from_log(log: str) -> tuple[Failure, ...]:
+def from_log(log: str, start: int = 0) -> tuple[Failure, ...]:
     """The distinct errors in a log, in the order they first appear: the ones that name a file,
     or when none does, the ones that do not. A compiler names the same error once for every
-    file it compiles, so each is kept once."""
+    file it compiles, so each is kept once, with the first line that says it (`start` being the
+    index of the log's first line in the whole job log, pulls.joblog.Tail.start)."""
     with_file: dict[tuple[str, int, str], Failure] = {}
     without: dict[str, Failure] = {}
-    for line in log.splitlines():
+    for n, line in enumerate(log.split("\n"), start):
         if match := _FILE_ERROR.match(line):
             message = _short(match["message"])
             if _says_something(message):
                 path = _WORKSPACE.sub("", match["path"].strip())
-                failure = Failure(path, int(match["line"]), message)
+                failure = Failure(path, int(match["line"]), message, log_index=n)
                 with_file.setdefault((path, failure.line, message), failure)
         elif match := _ERROR.match(line):
             message = _short(match["message"])
             if _says_something(message):
-                without.setdefault(message, Failure("", 0, message))
+                without.setdefault(message, Failure("", 0, message, log_index=n))
     return tuple((with_file or without).values())

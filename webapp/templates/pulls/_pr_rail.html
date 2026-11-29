@@ -25,7 +25,7 @@
                 <summary>{{ row.found }} error{{ row.found|pluralize }}</summary>
                 <ul>
 {% for error in row.errors %}
-                  <li>{% if error.where %}<span class="mono annot-where" title="{{ error.full_where }}"><span class="annot-file">{{ error.file }}</span><span>:{{ error.line }}</span></span>{% endif %}{{ error.message }}</li>
+                  <li>{% if error.link %}<a class="annot-link" href="{{ error.link.url }}" title="{{ error.title }}" target="_blank" rel="noopener noreferrer">{% endif %}{% if error.failure.where %}<span class="mono annot-where"{% if not error.link %} title="{{ error.failure.full_where }}"{% endif %}><span class="annot-file">{{ error.failure.file }}</span><span>:{{ error.failure.line }}</span></span> {% endif %}<span class="annot-msg">{{ error.failure.message }}</span>{% if error.link %}<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>{% endif %}</li>
 {% endfor %}
                 </ul>
 {% if row.more %}

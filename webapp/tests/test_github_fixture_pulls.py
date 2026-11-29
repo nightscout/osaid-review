@@ -16,6 +16,7 @@ from github import GitHubUnavailable, NotFound
 from github.fixture_records import body_to_html
 from github.fixtures import FixtureGateway, simulate_outage
 from github.gateway import MEDIA_TYPES, REVIEW_DECISIONS, ROLLUP_STATES
+from pulls import joblog
 from tests.conftest import SHIPPED_FIXTURES, SHIPPED_PULL_FIXTURES
 
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -61,7 +62,7 @@ def reads(gw: FixtureGateway, repo: str, number: int) -> dict:
             out[run.id] = (
                 gw.check_annotations(repo, run.id),
                 gw.job_steps(repo, run.id),
-                gw.job_log_tail(repo, run.id),
+                gw.job_log(repo, run.id),
             )
     return out
 
@@ -269,7 +270,7 @@ def test_checks_and_what_hangs_off_them_agree(gw, repo, number):
             notes = gw.check_annotations(repo, run.id)
             assert len(notes) == run.annotation_count
             steps = gw.job_steps(repo, run.id)
-            log = gw.job_log_tail(repo, run.id)
+            log = gw.job_log(repo, run.id)
             assert (run.status == "queued") == (not steps and log is None)
             assert [s.number for s in steps] == list(range(1, len(steps) + 1))
             if run.status == "completed":
@@ -279,8 +280,11 @@ def test_checks_and_what_hangs_off_them_agree(gw, repo, number):
                     assert any(s.conclusion == "failure" for s in steps)
             else:
                 assert not run.conclusion and run.completed_at is None
-            if log is not None:
-                assert gw.job_log_tail(repo, run.id, 1) == log.split("\n")[-1]
+            if log is not None:  # stamped as GitHub does, in order, within the job's time
+                times = [line.at for line in joblog.read(log)]
+                assert log.cut and None not in times and times == sorted(times)
+                assert run.started_at <= times[0]
+                assert run.completed_at is None or times[-1] <= run.completed_at
         for status in checks.statuses:
             assert status.state in ("success", "failure", "error", "pending")
 
@@ -419,11 +423,12 @@ def test_checks_per_commit_of_the_hand_written_pull_request(gw):
 def test_the_lint_check_has_its_annotations_steps_and_log(gw):
     head = gw.pull_commits(HAND, HAND_NUMBER)[-1]
     lint = next(r for r in gw.commit_checks(HAND, head.sha).runs if r.name == "SwiftLint")
-    assert (lint.status, lint.conclusion, lint.annotation_count) == ("completed", "failure", 2)
+    assert (lint.status, lint.conclusion, lint.annotation_count) == ("completed", "failure", 3)
     notes = gw.check_annotations(HAND, lint.id)
     assert [(n.path, n.start_line, n.level) for n in notes] == [
         ("TandemKit/Settings/LastContactRow.swift", 22, "failure"),
         ("TandemKit/Settings/PumpSettingsView.swift", 118, "failure"),
+        (".github", 13, "failure"),  # GitHub's own, for its exit-code line
     ]
     assert "line_length" in notes[0].message and "trailing_whitespace" in notes[1].message
     steps = gw.job_steps(HAND, lint.id)
@@ -434,18 +439,35 @@ def test_the_lint_check_has_its_annotations_steps_and_log(gw):
         ("Run SwiftLint", "failure"),
         ("Upload the SARIF report", "skipped"),
     ]
-    tail = gw.job_log_tail(HAND, lint.id, 3)
+    tail = joblog.tail(gw.job_log(HAND, lint.id), 3).text
     assert tail.split("\n")[0].startswith("TandemKit/Settings/PumpSettingsView.swift:118:1: error")
-    assert tail.endswith("Error: Process completed with exit code 2.")
+    assert tail.endswith("##[error]Process completed with exit code 2.")
     # annotations land on lines the diff shows
     files = {f.path: f for f in gw.pull_files(HAND, HAND_NUMBER).files}
     for note in notes:
-        assert note.start_line in new_lines(files[note.path].patch)
+        if note.path != ".github":
+            assert note.start_line in new_lines(files[note.path].patch)
 
     running = next(r for r in gw.commit_checks(HAND, head.sha).runs if r.status == "in_progress")
     assert (running.conclusion, running.completed_at) == ("", None)
     assert [s.status for s in gw.job_steps(HAND, running.id)][-2:] == ["in_progress", "queued"]
-    assert gw.job_log_tail(HAND, running.id) is not None
+    assert gw.job_log(HAND, running.id) is not None
+
+
+def test_githubs_own_annotations_in_the_hand_written_checks_name_their_line_in_the_step():
+    """A ".github" annotation's line is its line's number within the step that wrote it, the
+    step's "##[group]Run …" line being line 1 (pulls.joblog), as in GitHub's own logs."""
+    rows = tomllib.loads(SHIPPED_PULL_FIXTURES.read_text())["checks"]
+    checked = 0
+    for run in (run for commit in rows for run in commit["runs"]):
+        for note in run.get("annotations", []):
+            if note["path"] != ".github":
+                continue
+            lines = run["log"].strip("\n").split("\n")
+            assert lines[0].startswith("##[group]Run ")
+            assert lines[note["line"] - 1] == f"##[error]{note['message']}"
+            checked += 1
+    assert checked == 2
 
 
 def test_ranges_of_the_hand_written_pull_request(gw):
@@ -532,7 +554,7 @@ def calls(gw):
         "commit_checks": lambda: gw.commit_checks(HAND, sha),
         "check_annotations": lambda: gw.check_annotations(HAND, 73000000101),
         "job_steps": lambda: gw.job_steps(HAND, 73000000101),
-        "job_log_tail": lambda: gw.job_log_tail(HAND, 73000000101),
+        "job_log": lambda: gw.job_log(HAND, 73000000101),
         "row_facts": lambda: gw.row_facts(HAND),
         "fetch_media": lambda: gw.fetch_media(IMAGE),
     }
@@ -565,7 +587,7 @@ def test_a_private_repository_the_app_is_not_installed_on_is_not_found(gw):
         lambda: gw.commit_checks(hidden, sha),
         lambda: gw.check_annotations(hidden, 1),
         lambda: gw.job_steps(hidden, 1),
-        lambda: gw.job_log_tail(hidden, 1),
+        lambda: gw.job_log(hidden, 1),
         lambda: gw.row_facts(hidden),
     ):
         with pytest.raises(NotFound):
@@ -584,7 +606,7 @@ def test_unknown_things_are_not_found(gw):
         lambda: gw.compare_files(HAND, sha, "f" * 40),
         lambda: gw.check_annotations(HAND, 1),
         lambda: gw.job_steps(HAND, 1),
-        lambda: gw.job_log_tail(HAND, 1),
+        lambda: gw.job_log(HAND, 1),
     ):
         with pytest.raises(NotFound):
             call()

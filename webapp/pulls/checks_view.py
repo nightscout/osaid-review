@@ -2,9 +2,12 @@
 
 The list groups checks by the workflow they belong to (commit statuses together under their own
 heading). The open one shows how it went, and for a GitHub Actions job its steps, the annotations
-it left on the code (linked to those lines on the Files changed tab) and, once it has finished,
-the end of its log with the error lines marked. Everything read from GitHub is escaped here; the
-log is the one place markup is built by hand, line by line, from escaped text.
+it left on the code (linked to those lines on the Files changed tab), the errors at the end of its
+log when it failed without an annotation that says why (as the side rail lists them), and once it
+has finished, the end of its log with the error lines marked. Every annotation and error also
+links to the line it was written on in the job's log on GitHub (pulls.joblog). Everything read
+from GitHub is escaped here; the log is the one place markup is built by hand, line by line, from
+escaped text.
 """
 
 import html
@@ -15,10 +18,11 @@ from django.utils.safestring import SafeString, mark_safe
 
 from github.gateway import Annotation, CheckRun, Commit, Step
 
-from . import text
-from .checks import CheckItem, Summary, summarise, took
+from . import failures, joblog, text
+from .checks import FAILED, CheckItem, Summary, summarise, took
 from .commits_view import pr_link, short_shas, title_of
 from .files_view import github_link
+from .joblog import LinkedError, LogLink
 from .models import PullRequest
 from .prdata import PullData
 from .render.tree import file_anchor
@@ -60,8 +64,9 @@ class StepRow:
 @dataclass(frozen=True)
 class AnnotationLink:
     label: str  # "path:line"
-    url: str
+    url: str  # that line on the Files changed tab; "" for GitHub's own (path ".github"): no file
     message: str
+    log: LogLink | None = None  # where it was written in the job's log
 
 
 @dataclass(frozen=True)
@@ -73,6 +78,8 @@ class Detail:
     steps: tuple[StepRow, ...]
     annotations: tuple[AnnotationLink, ...]
     annotations_heading: str
+    errors: tuple[LinkedError, ...]  # from the log, when no annotation says why it failed
+    errors_heading: str
     log_title: str
     log: SafeString  # "" when there is none to show
 
@@ -145,11 +152,17 @@ def _meta(item: CheckItem) -> str:
     return ", ".join(part for part in (item.took, when) if part)
 
 
+def _errors_heading(count: int) -> str:
+    return f"{count} error{'' if count == 1 else 's'} in the log"
+
+
 def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
     link_label = "Details ↗" if item.status else "Log on GitHub ↗"
     steps: tuple[StepRow, ...] = ()
     annotations: list[Annotation] = []
+    errors: tuple[LinkedError, ...] = ()
     log_title, log = "", mark_safe("")
+    where: joblog.Locator | None = None
     run: CheckRun | None = item.run
     if run is not None:
         done = run.status == "completed"
@@ -158,17 +171,30 @@ def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
             steps = step_rows(found or ())
             if run.annotation_count:
                 annotations = data.annotations(run.id, finished=done) or []
-            if done and (tail := data.log_tail(run.id, finished=True)):
+            whole = data.job_log(run.id, finished=True) if done else None
+            end = joblog.tail(whole) if whole is not None else None
+            if end is not None and end.text:
                 failed = next((s for s in found or () if _step_state(s) == "failure"), None)
                 log_title = f"End of the log of “{failed.name if failed else run.name}”"
-                log = log_html(tail)
+                log = log_html(end.text)
+            where = joblog.Locator(joblog.job_page(data.repo, run), found, annotations, whole)
+            # as the side rail does: the log's errors when no annotation says why it failed
+            if (
+                item.outcome == FAILED
+                and end is not None
+                and not failures.from_annotations(annotations)
+            ):
+                errors = where.errors(failures.from_log(end.text, end.start))
         elif run.annotation_count:
             annotations = data.annotations(run.id, finished=done) or []
     links = tuple(
         AnnotationLink(
             f"{a.path}:{a.start_line}",
-            f"{files_url}#{file_anchor(a.path)}-R{a.start_line}",
+            ""
+            if a.path == joblog.RUNNER_PATH
+            else f"{files_url}#{file_anchor(a.path)}-R{a.start_line}",
             a.message,
+            where.link_or_fallback(a) if where else None,
         )
         for a in annotations
     )
@@ -180,6 +206,8 @@ def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
         steps=steps,
         annotations=links,
         annotations_heading=_heading(annotations) if annotations else "",
+        errors=errors,
+        errors_heading=_errors_heading(len(errors)) if errors else "",
         log_title=log_title,
         log=log,
     )

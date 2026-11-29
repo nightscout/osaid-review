@@ -7,6 +7,7 @@ not pass either). Skipped ones are counted on their own, as GitHub's summary doe
 2 skipped, 10 successful").
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -47,12 +48,13 @@ def status_outcome(status: StatusContext) -> str:
     return PASSED
 
 
-def failed_step(steps: list[Step] | None) -> Step | None:
+def is_failed_step(step: Step) -> bool:
+    return step.conclusion in _FAILED_CONCLUSIONS
+
+
+def failed_step(steps: Sequence[Step] | None) -> Step | None:
     """The first step of a job that failed, if any."""
-    return next(
-        (step for step in steps or () if step.conclusion in _FAILED_CONCLUSIONS),
-        None,
-    )
+    return next((step for step in steps or () if is_failed_step(step)), None)
 
 
 def safe_link(url: str) -> str:

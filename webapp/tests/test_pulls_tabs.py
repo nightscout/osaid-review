@@ -510,14 +510,97 @@ def test_a_failed_job_shows_its_steps_annotations_and_the_end_of_its_log(local_c
         ("step-failure", "✕", "Run SwiftLint", "47s"),
         ("step-skipped", "–", "Upload the SARIF report", "skipped"),
     ]
-    assert '<h3 class="m-h2">2 errors</h3>' in html
+    assert '<h3 class="m-h2">3 errors</h3>' in html  # two violations, and GitHub's exit code
     anchor = file_anchor(ROW_FILE)
     assert f'<a class="mono" href="{PR}files/#{anchor}-R22">{ROW_FILE}:22</a>' in html
     assert "End of the log of “Run SwiftLint”" in html
     log = html[html.index('<pre class="log">') : html.index("</pre>")]
     assert log.count('<span class="log-err">') == 3  # two violations, and the exit code
     assert "Done linting! Found 2 violations" in log and 'log-err">Done' not in log
-    assert '<span class="log-err">Error: Process completed with exit code 2.</span>' in log
+    assert '<span class="log-err">##[error]Process completed with exit code 2.</span>' in log
+    assert "errors in the log" not in html  # the annotations say why it failed
+
+
+LINT_JOB = "https://github.com/jwoglom/TandemKit/actions/runs/82000000001/job/73000000101"
+TESTS_JOB = "https://github.com/jwoglom/TandemKit/actions/runs/82000000014/job/73000000204"
+
+
+def annotation_items(html):
+    start = html.index('<ul class="annot-list">', html.index("3 errors</h3>"))
+    return re.findall(r"<li>(.*?)</li>", html[start : html.index("</ul>", start)])
+
+
+def test_each_annotation_on_the_checks_tab_also_links_to_its_line_in_the_job_log(local_client):
+    items = annotation_items(page(local_client, PR + "checks/"))
+    anchor = file_anchor(SETTINGS_FILE)
+    assert items == [
+        # worded otherwise in the log, so not found there: the step that failed
+        f'<a class="mono" href="{PR}files/#{file_anchor(ROW_FILE)}-R22">{ROW_FILE}:22</a>'
+        f'<a class="annot-link" href="{LINT_JOB}#step:4" title="Step 4 “Run SwiftLint” in the job log" target="_blank" rel="noopener noreferrer">'
+        '<span class="annot-msg">Line should be 120 characters or less; currently 137 (line_length)</span>'
+        '<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>',
+        f'<a class="mono" href="{PR}files/#{anchor}-R118">{SETTINGS_FILE}:118</a>'
+        f'<a class="annot-link" href="{LINT_JOB}#step:4:11" title="Line 11 of step 4 “Run SwiftLint” in the job log" target="_blank" rel="noopener noreferrer">'
+        '<span class="annot-msg">Lines should not have trailing whitespace (trailing_whitespace)</span>'
+        '<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>',
+        # GitHub's own names no file, and its line is the one in the step
+        '<span class="mono">.github:13</span>'
+        f'<a class="annot-link" href="{LINT_JOB}#step:4:13" title="Line 13 of step 4 “Run SwiftLint” in the job log" target="_blank" rel="noopener noreferrer">'
+        '<span class="annot-msg">Process completed with exit code 2.</span>'
+        '<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>',
+    ]
+
+
+def test_the_rail_and_the_checks_tab_link_an_error_to_the_same_line(local_client):
+    rail = page(local_client, PR).split('<aside class="pr-rail')[1]
+    tab = page(local_client, PR + "checks/")
+    in_rail = re.findall(r'class="annot-link" href="([^"]+)"', rail)
+    in_tab = re.findall(r'class="annot-link" href="([^"]+)"', tab)
+    assert in_rail == [f"{LINT_JOB}#step:4", f"{LINT_JOB}#step:4:11"]
+    assert in_tab[:2] == in_rail
+
+
+def test_a_job_that_failed_with_errors_in_its_log_only_lists_them_each_linked_to_its_line(
+    local_client,
+):
+    html = page(local_client, PR + f"checks/?sha={MIDDLE}&check=run-73000000204")
+    assert '<h2 class="m-h2" id="check-title">test / unit tests (iOS 18)</h2>' in html
+    start = html.index('<h3 class="m-h2">2 errors in the log</h3>')
+    errors = re.findall(r"<li>(.*?)</li>", html[start : html.index("</ul>", start)])
+    tests = "TandemKitTests/PumpSettingsViewModelTests.swift"
+    assert errors == [
+        f'<a class="annot-link" href="{TESTS_JOB}#step:3:7" title="{tests}:31, line 7 of step 3 “Run tests” in the job log" target="_blank" rel="noopener noreferrer">'
+        f'<span class="mono">{tests}:31</span> <span class="annot-msg">-[TandemKitTests.PumpSettingsViewModelTests testRowOrder] : XCTAssertEqual failed: (&quot;Reservoir&quot;) is not equal to (&quot;Last contact&quot;)</span>'
+        '<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>',
+        f'<a class="annot-link" href="{TESTS_JOB}#step:3:10" title="{tests}:52, line 10 of step 3 “Run tests” in the job log" target="_blank" rel="noopener noreferrer">'
+        f'<span class="mono">{tests}:52</span> <span class="annot-msg">-[TandemKitTests.PumpSettingsViewModelTests testLastContactText] : XCTAssertEqual failed: (&quot;3 min ago&quot;) is not equal to (&quot;3 minutes ago&quot;)</span>'
+        '<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>',
+    ]
+    # the errors come before GitHub's own annotation, which links to its own line
+    assert html.index("2 errors in the log") < html.index('<span class="mono">.github:14</span>')
+    assert f'href="{TESTS_JOB}#step:3:14"' in html
+
+
+def test_text_from_the_log_stays_escaped_and_out_of_the_links(tweak, local_client):
+    def hostile(log, *args):
+        lines = list(log.lines)
+        stamp = lines[6][:29]  # the first error's line, with its timestamp
+        lines[6] = (
+            f'{stamp}/x/work/TandemKit/TandemKit/T/A"><script>x</script>.swift:31: error: '
+            '"><img src=x onerror=alert(1)> #step:9:9 https://evil.example/'
+        )
+        return replace(log, lines=tuple(lines))
+
+    tweak(job_log=hostile)
+    html = page(local_client, PR + f"checks/?sha={MIDDLE}&check=run-73000000204")
+    assert "<script>x" not in html and "<img src=x" not in html
+    assert (
+        '<span class="mono">T/A&quot;&gt;&lt;script&gt;x&lt;/script&gt;.swift:31</span> '
+        '<span class="annot-msg">&quot;&gt;&lt;img src=x onerror=alert(1)&gt; #step:9:9 '
+        "https://evil.example/</span>"
+    ) in html
+    assert f'href="{TESTS_JOB}#step:3:7"' in html  # still its own line, from numbers only
+    assert not re.search(r'href="[^"]*(evil|#step:9)', html)
 
 
 def test_another_check_and_a_running_one(local_client):
@@ -646,18 +729,15 @@ def test_workflows_held_back_for_approval_are_announced(local_client):
 
 
 def test_log_lines_are_escaped_and_errors_marked(tweak, local_client):
-    tweak(
-        job_log_tail=lambda tail, *args: (
-            "all <b>fine</b>\nan ERROR in <i>x</i>\n##[error]boom & bust\nfailed? no"
-        )
-    )
+    lines = ("all <b>fine</b>", "an ERROR in <i>x</i>", "failed? no", "##[error]boom & bust")
+    tweak(job_log=lambda log, *args: replace(log, lines=lines))
     html = page(local_client, PR + "checks/")
     log = html[html.index('<pre class="log">') : html.index("</pre>")]
     assert "<b>" not in log and "<i>" not in log
     assert "all &lt;b&gt;fine&lt;/b&gt;\n" in log
     assert '<span class="log-err">an ERROR in &lt;i&gt;x&lt;/i&gt;</span>' in log
     assert '<span class="log-err">##[error]boom &amp; bust</span>' in log
-    assert "\nfailed? no" in log and 'err">failed' not in log
+    assert "\nfailed? no\n" in log and 'err">failed' not in log
 
 
 def test_names_on_the_checks_tab_are_escaped(tweak, local_client):

@@ -330,6 +330,17 @@ class Step:
     completed_at: datetime | None
 
 
+@dataclass(frozen=True)
+class JobLog:
+    """The end of a GitHub Actions job's log, as GitHub serves it: every step's lines one after
+    the other, each line (but the rare continuation of one) starting with its timestamp. Colour
+    codes and carriage returns are taken out; nothing else is changed, so the lines are counted
+    as GitHub counts them."""
+
+    lines: tuple[str, ...]
+    cut: bool  # the log's first lines were not kept: lines[0] is not its first line
+
+
 # RowFacts.review: GitHub's review decision, lower case
 REVIEW_DECISIONS = ("approved", "changes_requested", "review_required")
 
@@ -431,9 +442,9 @@ class PullReads(Protocol):
 
     def job_steps(self, full_name: str, job_id: int) -> list[Step]: ...
 
-    def job_log_tail(self, full_name: str, job_id: int, max_lines: int = 80) -> str | None:
-        """The last lines of an Actions job's log, timestamps removed. None when there is no log
-        (the job has not started, or the log has expired)."""
+    def job_log(self, full_name: str, job_id: int) -> JobLog | None:
+        """The end of an Actions job's log. None when there is no log (the job has not started,
+        or the log has expired)."""
         ...
 
     def row_facts(self, full_name: str) -> RowFactsPage:

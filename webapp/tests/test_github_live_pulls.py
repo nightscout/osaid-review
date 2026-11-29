@@ -13,6 +13,7 @@ from github import GitHubUnavailable, NotFound
 from github import live_pulls as pulls_module
 from github.gateway import Participant
 from github.live import LiveGateway
+from pulls import joblog
 
 API = "https://api.github.com"
 GRAPHQL = f"{API}/graphql"
@@ -1051,15 +1052,24 @@ def serve_log(mocked, body: bytes, status=200):
     mocked.get(BLOB, body=body, status=status)
 
 
-def test_job_log_tail_strips_timestamps_and_colour_and_keeps_the_last_lines(gw, mocked):
+def tail_of(gw, max_lines=joblog.TAIL_LINES):
+    """The end of the log the Checks tab shows (pulls.joblog), from what the gateway read."""
+    return joblog.tail(gw.job_log(REPO, 9), max_lines).text
+
+
+def test_a_job_log_keeps_every_line_and_its_timestamp_and_takes_out_colour(gw, mocked):
     lines = [f"line {n}" for n in range(200)]
     lines[-2] = "\x1b[31;1merror:\x1b[0m something broke"
-    serve_log(mocked, stamped(lines))
-    tail = gw.job_log_tail(REPO, 9, max_lines=3)
-    assert tail == "line 197\nerror: something broke\nline 199"
+    serve_log(mocked, stamped(lines).replace(b"line 7\n", b"line 7\r\n"))
+    log = gw.job_log(REPO, 9)
+    assert log.cut is False and len(log.lines) == 200  # nothing after the last newline
+    assert log.lines[0] == "2026-11-20T10:11:00.0000000Z line 0"
+    assert log.lines[7] == "2026-11-20T10:11:07.0000007Z line 7"
+    assert log.lines[-2] == "2026-11-20T10:11:18.0000198Z error: something broke"
+    assert tail_of(gw, 3) == "line 197\nerror: something broke\nline 199"
 
 
-def test_job_log_tail_ends_at_the_last_error_not_the_clean_up(gw, mocked):
+def test_the_end_of_a_log_ends_at_the_last_error_not_the_clean_up(gw, mocked):
     lines = [
         "##[group]Run swiftlint",
         "Linting 3 files",
@@ -1067,60 +1077,62 @@ def test_job_log_tail_ends_at_the_last_error_not_the_clean_up(gw, mocked):
     ]
     lines += ["Post job cleanup.", "[command]/usr/bin/git version", "Cleaning up orphan processes"]
     serve_log(mocked, stamped(lines))
-    tail = gw.job_log_tail(REPO, 9, max_lines=2)
-    assert tail == "Linting 3 files\n##[error]Process completed with exit code 2."
+    assert tail_of(gw, 2) == "Linting 3 files\n##[error]Process completed with exit code 2."
+    assert joblog.tail(gw.job_log(REPO, 9), 2).start == 1  # where that is in the whole log
 
 
-def test_job_log_tail_without_an_error_ends_before_the_clean_up(gw, mocked):
+def test_the_end_of_a_log_without_an_error_ends_before_the_clean_up(gw, mocked):
     lines = ["Run tests", "All 12 passed", "", "Post job cleanup.", "Cleaning up orphan processes"]
     serve_log(mocked, stamped(lines))
-    assert gw.job_log_tail(REPO, 9, max_lines=5) == "Run tests\nAll 12 passed"
+    assert tail_of(gw, 5) == "Run tests\nAll 12 passed"
 
 
-def test_job_log_tail_default_is_eighty_lines(gw, mocked):
+def test_the_end_of_a_log_is_eighty_lines(gw, mocked):
     serve_log(mocked, stamped([f"l{n}" for n in range(100)]))
-    tail = gw.job_log_tail(REPO, 9)
+    tail = tail_of(gw)
     assert tail.split("\n")[0] == "l20"
     assert len(tail.split("\n")) == 80
 
 
-def test_job_log_tail_sends_the_token_to_the_api_only(gw, mocked):
+def test_a_job_log_sends_the_token_to_the_api_only(gw, mocked):
     serve_log(mocked, stamped(["a"]))
-    gw.job_log_tail(REPO, 9)
+    gw.job_log(REPO, 9)
     assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
     assert "Authorization" not in mocked.calls[1].request.headers
 
 
-def test_job_log_tail_keeps_only_the_end_of_a_big_log(gw, mocked):
+def test_a_job_log_keeps_only_the_end_of_a_big_log(gw, mocked):
     with mock.patch.object(pulls_module, "LOG_KEEP_BYTES", 200):
         serve_log(mocked, stamped([f"row number {n}" for n in range(500)]))
-        tail = gw.job_log_tail(REPO, 9, max_lines=1000)
-    lines = tail.split("\n")
-    assert lines[-1] == "row number 499"
-    assert 1 < len(lines) < 20
-    assert all(line.startswith("row number ") for line in lines)  # no half line at the start
+        log = gw.job_log(REPO, 9)
+    assert log.cut is True
+    assert log.lines[-1].endswith("Z row number 499")
+    assert 1 < len(log.lines) < 20
+    assert all(line[:2] == "20" for line in log.lines)  # no half line at the start
+    lines = joblog.tail(log, 1000).text.split("\n")
+    assert all(line.startswith("row number ") for line in lines)
 
 
-def test_job_log_tail_stops_reading_a_huge_log(gw, mocked):
+def test_a_job_log_stops_reading_a_huge_log(gw, mocked):
     with (
         mock.patch.object(pulls_module, "LOG_READ_LIMIT", 300),
         mock.patch("github.client.CHUNK", 100),
     ):
         serve_log(mocked, stamped([f"row {n}" for n in range(500)]))
-        tail = gw.job_log_tail(REPO, 9, max_lines=1000)
-    assert tail is not None
-    assert "row 499" not in tail  # only what was read before it stopped
+        log = gw.job_log(REPO, 9)
+    assert log is not None
+    assert not any("row 499" in line for line in log.lines)  # only what was read before it stopped
 
 
 @pytest.mark.parametrize("status", [404, 410])
 def test_a_job_with_no_log_is_none(gw, mocked, status):
     mocked.get(f"{BASE}/actions/jobs/9/logs", status=status)
-    assert gw.job_log_tail(REPO, 9) is None
+    assert gw.job_log(REPO, 9) is None
 
 
 def test_a_log_that_has_expired_after_the_redirect_is_none(gw, mocked):
     serve_log(mocked, b"", status=404)
-    assert gw.job_log_tail(REPO, 9) is None
+    assert gw.job_log(REPO, 9) is None
 
 
 def test_a_log_redirect_to_an_ip_address_is_refused(gw, mocked):
@@ -1128,19 +1140,19 @@ def test_a_log_redirect_to_an_ip_address_is_refused(gw, mocked):
         f"{BASE}/actions/jobs/9/logs", status=302, headers={"Location": "https://10.0.0.1/log"}
     )
     with pytest.raises(GitHubUnavailable):
-        gw.job_log_tail(REPO, 9)
+        gw.job_log(REPO, 9)
 
 
 def test_a_log_download_that_fails_is_unavailable(gw, mocked):
     serve_log(mocked, b"", status=500)
     with pytest.raises(GitHubUnavailable):
-        gw.job_log_tail(REPO, 9)
+        gw.job_log(REPO, 9)
 
 
 def test_the_signed_log_address_stays_out_of_the_logs(gw, mocked, caplog):
     caplog.set_level("DEBUG")
     serve_log(mocked, stamped(["a"]))
-    gw.job_log_tail(REPO, 9)
+    gw.job_log(REPO, 9)
     assert "SIGNED-SECRET" not in caplog.text
     assert TOKEN not in caplog.text
     assert "[blob.example.net]" in caplog.text
@@ -1149,7 +1161,7 @@ def test_the_signed_log_address_stays_out_of_the_logs(gw, mocked, caplog):
 def test_no_token_means_no_log(settings, mocked):
     settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = ""
-    assert LiveGateway().job_log_tail(REPO, 9) is None
+    assert LiveGateway().job_log(REPO, 9) is None
     assert len(mocked.calls) == 0
 
 
@@ -1278,7 +1290,7 @@ def every_read(gw, name=REPO, number=7, sha=SHA, other=SHA2, ident=9):
         lambda: gw.commit_checks(name, sha),
         lambda: gw.check_annotations(name, ident),
         lambda: gw.job_steps(name, ident),
-        lambda: gw.job_log_tail(name, ident),
+        lambda: gw.job_log(name, ident),
         lambda: gw.row_facts(name),
     ]
 
@@ -1300,7 +1312,7 @@ def test_a_bad_number_or_id_is_refused_before_any_request(gw, mocked, bad):
         lambda: gw.review_threads(REPO, bad),
         lambda: gw.check_annotations(REPO, bad),
         lambda: gw.job_steps(REPO, bad),
-        lambda: gw.job_log_tail(REPO, bad),
+        lambda: gw.job_log(REPO, bad),
     ]
     refused(gw, mocked, calls)
 
@@ -1324,7 +1336,8 @@ def test_a_bad_repository_name_is_refused_before_any_request(gw, mocked, bad):
 
 def test_a_max_lines_that_is_not_a_number_still_reads_a_sane_tail(gw, mocked):
     serve_log(mocked, stamped([f"l{n}" for n in range(5)]))
-    assert gw.job_log_tail(REPO, 9, max_lines=0) == "l4"
+    assert tail_of(gw, 0) == "l4"
+    assert tail_of(gw, "80") == "l4"
 
 
 # ---------------------------------------------------------------- media

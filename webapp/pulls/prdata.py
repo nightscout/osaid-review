@@ -29,6 +29,7 @@ from github.gateway import (
     CommitDiff,
     FileList,
     Gateway,
+    JobLog,
     PullDetail,
     PullInfo,
     ReviewThread,
@@ -185,13 +186,10 @@ class PullData:
     def steps(self, job_id: int) -> list[Step] | None:
         return self._read("steps", CHANGING, self._gateway.job_steps, self.repo, job_id)
 
-    def log_tail(self, job_id: int, max_lines: int = 80, *, finished: bool = False) -> str | None:
-        """A finished job's log does not change (a re-run is another job), so it is kept longer."""
+    def job_log(self, job_id: int, *, finished: bool = False) -> JobLog | None:
+        """The end of the job's log (at most the last 256 KiB of it, github.live_pulls). A
+        finished job's log does not change (a re-run is another job), so it is kept longer. The
+        end of the log shown and the links to its lines are both made from this one read."""
         return self._read(
-            "log",
-            FIXED if finished else CHANGING,
-            self._gateway.job_log_tail,
-            self.repo,
-            job_id,
-            max_lines,
+            "log", FIXED if finished else CHANGING, self._gateway.job_log, self.repo, job_id
         )

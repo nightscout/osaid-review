@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from django.contrib.auth import get_user_model
 
+from github.fixture_pulls import stamped_log
 from github.fixtures import simulate_outage
 from github.gateway import (
     COMMENT,
@@ -256,11 +257,36 @@ def test_the_rail_says_where_a_failed_check_broke_and_lists_its_errors(local_cli
     assert '<span class="check-took">1m 12s</span>' in rail  # beside the name, never split
     assert "<summary>2 errors</summary>" in rail
     assert (
-        '<span class="annot-file">LastContactRow.swift</span><span>:22</span></span>'
-        "Line should be 120"
+        '<span class="annot-file">LastContactRow.swift</span><span>:22</span></span> '
+        '<span class="annot-msg">Line should be 120'
     ) in rail
     assert '<span class="check-meta">Running</span>' in rail and "4 passed" in rail
     assert "Not tested yet." in rail
+
+
+LINT_JOB = "https://github.com/jwoglom/TandemKit/actions/runs/82000000001/job/73000000101"
+
+
+def test_each_error_in_the_rail_links_to_its_line_in_the_job_log(local_client, spy):
+    errors = page(local_client, HAND).split('<details class="annots">')[1].split("</details>")[0]
+    links = re.findall(r'<a class="annot-link" href="([^"]+)" title="([^"]+)"', errors)
+    assert links == [
+        # its message is worded otherwise in the log: the step that failed
+        (
+            f"{LINT_JOB}#step:4",
+            "TandemKit/Settings/LastContactRow.swift:22, step 4 “Run SwiftLint” in the job log",
+        ),
+        # found on line 11 of that step, as GitHub's exit-code annotation (line 13) places it
+        (
+            f"{LINT_JOB}#step:4:11",
+            "TandemKit/Settings/PumpSettingsView.swift:118, line 11 of step 4 “Run SwiftLint” in"
+            " the job log",
+        ),
+    ]
+    assert errors.count('target="_blank" rel="noopener noreferrer">') == 2
+    # what a screen reader says: the error, and that it opens the log
+    assert errors.count('<span class="sr-only"> in the job log</span></a></li>') == 2
+    assert errors.count('<span class="annot-go" aria-hidden="true">↗</span>') == 2
 
 
 def test_workflows_waiting_for_approval_are_the_first_thing_in_the_rail(local_client, spy):
@@ -308,37 +334,48 @@ SWIFT_LOG = [
     " property: 'zone' setter is inaccessible",
     "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Pump/Pump.swift:2172:42: error: value of type"
     " 'Pump' has no member 'reading'",
-    "##[error]Process completed with exit code 1.",
 ]
+BUILD_JOB = "https://github.com/jwoglom/TandemKit/actions/runs/91000/job/81000"
 
 
 class FailedBuild(Spy):
     """The invented GitHub, except that every commit's one check is a failed build whose errors
-    are only in its log."""
+    are only in its log: the log of step 7, from its "Run" line to the runner's exit-code line,
+    which GitHub's one annotation places."""
 
-    def __init__(self, inner, log=SWIFT_LOG):
+    def __init__(self, inner, log=SWIFT_LOG, exit_line=None):
         super().__init__(inner)
-        self.log = "\n".join(log)
-        self.now = datetime.now(tz=UTC)
+        self.lines = [
+            "##[group]Run swift build --build-tests",
+            "swift build --build-tests",
+            "##[endgroup]",
+            *log,
+            "##[error]Process completed with exit code 1.",
+        ]
+        self.exit_line = exit_line or len(self.lines)
+        self.now = datetime.now(tz=UTC).replace(microsecond=0)
 
     def commit_checks(self, full_name, sha):
         run = CheckRun(
             81000, "Linux / plain build + tests", "CI", "completed", "failure",
-            self.now - timedelta(seconds=70), self.now, "", True, 1,
+            self.now - timedelta(seconds=70), self.now, BUILD_JOB, True, 1,
         )  # fmt: skip
         return CommitChecks(sha, (run,), ())
 
     def check_annotations(self, full_name, check_id):
-        return [Annotation(".github", 1472, 1472, "failure", "Process completed with exit code 1.")]
+        line = self.exit_line
+        return [Annotation(".github", line, line, "failure", "Process completed with exit code 1.")]
 
     def job_steps(self, full_name, job_id):
+        begun = self.now - timedelta(seconds=40)
         return [
-            Step(7, "Build, including test targets", "completed", "failure", self.now, self.now)
+            Step(6, "Cache the build", "completed", "success", begun - timedelta(seconds=5), begun),
+            Step(7, "Build, including test targets", "completed", "failure", begun, self.now),
         ]
 
-    def job_log_tail(self, full_name, job_id, max_lines=80):
-        self.calls.append(("job_log_tail", full_name, job_id))
-        return self.log
+    def job_log(self, full_name, job_id):
+        self.calls.append(("job_log", full_name, job_id))
+        return stamped_log("\n".join(self.lines), self.job_steps(full_name, job_id))
 
 
 def test_errors_only_in_the_log_are_read_from_it_and_githubs_exit_code_note_is_left_out(
@@ -350,15 +387,66 @@ def test_errors_only_in_the_log_are_read_from_it_and_githubs_exit_code_note_is_l
     assert '<span class="check-took">1m 10s</span>' in rail
     assert "<summary>2 errors</summary>" in rail  # the repeated one counted once
     assert (
-        'title="Sources/ExampleKit/Clock.swift:12"><span class="annot-file">Clock.swift</span>'
-        "<span>:12</span></span>cannot assign to property: &#x27;zone&#x27; setter is inaccessible"
+        '<span class="mono annot-where"><span class="annot-file">Clock.swift</span>'
+        '<span>:12</span></span> <span class="annot-msg">cannot assign to property: &#x27;zone'
+        "&#x27; setter is inaccessible</span>"
     ) in rail
     assert (
-        'title="Sources/ExampleKit/Pump/Pump.swift:2172"><span class="annot-file">Pump.swift</span>'
-        "<span>:2172</span></span>value of type &#x27;Pump&#x27; has no member &#x27;reading&#x27;"
+        '<span class="mono annot-where"><span class="annot-file">Pump.swift</span>'
+        '<span>:2172</span></span> <span class="annot-msg">value of type &#x27;Pump&#x27; has no'
+        " member &#x27;reading&#x27;</span>"
     ) in rail
     assert "exit code" not in rail and ".github" not in rail
     assert "more on the Checks tab" not in rail
+
+
+def test_errors_from_the_log_link_to_the_line_that_first_says_them(local_client, use_gateway):
+    use_gateway(FailedBuild(hand_gateway()))
+    rail = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    links = re.findall(r'<a class="annot-link" href="([^"]+)" title="([^"]+)"', rail)
+    assert links == [
+        (
+            f"{BUILD_JOB}#step:7:5",  # the first of the two lines that say it
+            "Sources/ExampleKit/Clock.swift:12, line 5 of step 7 “Build, including test targets”"
+            " in the job log",
+        ),
+        (
+            f"{BUILD_JOB}#step:7:10",
+            "Sources/ExampleKit/Pump/Pump.swift:2172, line 10 of step 7 “Build, including test"
+            " targets” in the job log",
+        ),
+    ]
+
+
+def test_an_exit_code_note_that_does_not_fit_the_log_links_to_the_step_only(
+    local_client, use_gateway
+):
+    # it says the exit-code line is line 99 of its step: the step would start above the log's
+    # first line, which is all of the log there is, so nothing is placed by it
+    gateway = FailedBuild(hand_gateway(), exit_line=99)
+    gateway.job_log = lambda full_name, job_id: replace(
+        FailedBuild.job_log(gateway, full_name, job_id), cut=False
+    )
+    use_gateway(gateway)
+    rail = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    links = re.findall(r'<a class="annot-link" href="([^"]+)"', rail)
+    assert links == [f"{BUILD_JOB}#step:7", f"{BUILD_JOB}#step:7"]
+
+
+def test_a_check_whose_address_is_not_its_job_page_lists_its_errors_without_links(
+    local_client, use_gateway
+):
+    class Elsewhere(FailedBuild):
+        def commit_checks(self, full_name, sha):
+            checks = super().commit_checks(full_name, sha)
+            run = replace(checks.runs[0], html_url=BUILD_JOB.replace("TandemKit", "OtherKit"))
+            return replace(checks, runs=(run,))
+
+    use_gateway(Elsewhere(hand_gateway()))
+    rail = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    assert "<summary>2 errors</summary>" in rail
+    assert "annot-link" not in rail and "in the job log" not in rail
+    assert 'title="Sources/ExampleKit/Clock.swift:12"><span class="annot-file">' in rail
 
 
 def test_beyond_three_errors_the_rail_says_how_many_more_are_on_the_checks_tab(
@@ -374,7 +462,8 @@ def test_beyond_three_errors_the_rail_says_how_many_more_are_on_the_checks_tab(
     assert "<summary>5 errors</summary>" in errors
     assert errors.count("<li>") == rail.SHOWN
     assert (
-        "File0.swift</span><span>:0</span></span>problem 0" in errors and "problem 3" not in errors
+        'File0.swift</span><span>:0</span></span> <span class="annot-msg">problem 0' in errors
+        and "problem 3" not in errors
     )
     assert "2 more on the Checks tab</a>" in errors and "check=" in errors
 
@@ -389,7 +478,7 @@ def test_only_the_first_three_failures_have_their_log_read(local_client, spy):
     )
     spy.reset()
     rail.build(PullData(pr, spy), summarise(CommitChecks("a" * 40, runs, ())))
-    assert spy.count("job_log_tail") == rail.LOG_LIMIT
+    assert spy.count("job_log") == rail.LOG_LIMIT
 
 
 # ---------------------------------------------------------------- old addresses and tabs

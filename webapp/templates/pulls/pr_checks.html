@@ -45,11 +45,19 @@
 {% for step in detail.steps %}        <li class="step {{ step.css }}"><span class="step-mark">{{ step.mark }}</span><span class="step-name">{{ step.name }}</span><span class="muted">{{ step.note }}</span></li>
 {% endfor %}      </ol>
 {% endif %}
+{% if detail.errors %}
+      <div class="stack-s">
+        <h3 class="m-h2">{{ detail.errors_heading }}</h3>
+        <ul class="annot-list">
+{% for error in detail.errors %}          <li>{% if error.link %}<a class="annot-link" href="{{ error.link.url }}" title="{{ error.title }}" target="_blank" rel="noopener noreferrer">{% endif %}{% if error.failure.where %}<span class="mono">{{ error.failure.full_where }}</span> {% endif %}<span class="annot-msg">{{ error.failure.message }}</span>{% if error.link %}<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>{% endif %}</li>
+{% endfor %}        </ul>
+      </div>
+{% endif %}
 {% if detail.annotations %}
       <div class="stack-s">
         <h3 class="m-h2">{{ detail.annotations_heading }}</h3>
         <ul class="annot-list">
-{% for note in detail.annotations %}          <li><a class="mono" href="{{ note.url }}">{{ note.label }}</a><span>{{ note.message }}</span></li>
+{% for note in detail.annotations %}          <li>{% if note.url %}<a class="mono" href="{{ note.url }}">{{ note.label }}</a>{% else %}<span class="mono">{{ note.label }}</span>{% endif %}{% if note.log %}<a class="annot-link" href="{{ note.log.url }}" title="{{ note.log.title }}" target="_blank" rel="noopener noreferrer"><span class="annot-msg">{{ note.message }}</span><span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>{% else %}<span>{{ note.message }}</span>{% endif %}</li>
 {% endfor %}        </ul>
       </div>
 {% endif %}

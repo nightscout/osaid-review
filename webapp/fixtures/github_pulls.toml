@@ -201,6 +201,13 @@ body_html = '''
 # ---------------------------------------------------------------- checks
 # a17c3d0 has none. e02d6b1: two failed, three passed. 4d2e8f6 (the head): one failed, one still
 # running, four passed, the DCO status among them.
+#
+# A log is the end of a job's log, written by its failed step (else the running one, else the
+# last): the gateway stamps each line with a time within that step, as GitHub does. Two are
+# written as GitHub serves them, from the step's "##[group]Run …" line to the runner's own
+# "##[error]Process completed …" line, with the ".github" annotation GitHub leaves for that line,
+# whose `line` is its number within the step (1 being the "Run" line): the head's SwiftLint, and
+# e02d6b1's unit tests, whose errors are in the log only (as Swift on Linux leaves them).
 
 [[checks]]
 pull = "jwoglom/TandemKit#9004"
@@ -283,7 +290,7 @@ conclusion = "failure"
 started_hours_ago = 120.9
 seconds = 242
 annotations = [
-  { path = "TandemKitTests/PumpSettingsViewModelTests.swift", line = 31, message = "XCTAssertEqual failed: (\"Reservoir\") is not equal to (\"Last contact\")", title = "testRowOrder" },
+  { path = ".github", line = 14, message = "Process completed with exit code 65." },
 ]
 steps = [
   { name = "Set up job", conclusion = "success", seconds = 2 },
@@ -292,12 +299,20 @@ steps = [
   { name = "Upload test results", conclusion = "skipped" },
 ]
 log = '''
+##[group]Run xcodebuild test -scheme TandemKit -destination 'platform=iOS Simulator,name=iPhone 16'
+xcodebuild test -scheme TandemKit -destination 'platform=iOS Simulator,name=iPhone 16'
+shell: /bin/bash -e {0}
+##[endgroup]
 Test Suite 'All tests' started
 Test Case '-[TandemKitTests.PumpSettingsViewModelTests testRowOrder]' started.
-TandemKitTests/PumpSettingsViewModelTests.swift:31: error: -[TandemKitTests.PumpSettingsViewModelTests testRowOrder] : XCTAssertEqual failed: ("Reservoir") is not equal to ("Last contact")
+/Users/runner/work/TandemKit/TandemKit/TandemKitTests/PumpSettingsViewModelTests.swift:31: error: -[TandemKitTests.PumpSettingsViewModelTests testRowOrder] : XCTAssertEqual failed: ("Reservoir") is not equal to ("Last contact")
+Test Case '-[TandemKitTests.PumpSettingsViewModelTests testRowOrder]' failed (0.012 seconds).
+Test Case '-[TandemKitTests.PumpSettingsViewModelTests testLastContactText]' started.
+/Users/runner/work/TandemKit/TandemKit/TandemKitTests/PumpSettingsViewModelTests.swift:52: error: -[TandemKitTests.PumpSettingsViewModelTests testLastContactText] : XCTAssertEqual failed: ("3 min ago") is not equal to ("3 minutes ago")
+Test Case '-[TandemKitTests.PumpSettingsViewModelTests testLastContactText]' failed (0.004 seconds).
 Test Suite 'All tests' failed.
-Executed 38 tests, with 1 failure.
-Error: Process completed with exit code 65.
+Executed 38 tests, with 2 failures.
+##[error]Process completed with exit code 65.
 '''
 
 [[checks.runs]]
@@ -332,9 +347,12 @@ name = "SwiftLint"
 conclusion = "failure"
 started_hours_ago = 73.9
 seconds = 72
+# The line-length annotation is worded otherwise than its line in the log, so it cannot be found
+# there and its link falls back to the step; the trailing-whitespace one is found (line 11).
 annotations = [
   { path = "TandemKit/Settings/LastContactRow.swift", line = 22, message = "Line should be 120 characters or less; currently 137 (line_length)", title = "Line Length Violation" },
   { path = "TandemKit/Settings/PumpSettingsView.swift", line = 118, message = "Lines should not have trailing whitespace (trailing_whitespace)", title = "Trailing Whitespace Violation" },
+  { path = ".github", line = 13, message = "Process completed with exit code 2." },
 ]
 steps = [
   { name = "Set up job", conclusion = "success", seconds = 2 },
@@ -344,6 +362,10 @@ steps = [
   { name = "Upload the SARIF report", conclusion = "skipped" },
 ]
 log = '''
+##[group]Run swiftlint lint --strict
+swiftlint lint --strict
+shell: /bin/bash -e {0}
+##[endgroup]
 Linting Swift files in current working directory
 Linting 'TandemPumpManager+Status.swift' (41/44)
 Linting 'LastContactRow.swift' (42/44)
@@ -352,7 +374,7 @@ Linting 'LastContactRowTests.swift' (44/44)
 TandemKit/Settings/LastContactRow.swift:22:1: error: Line Length Violation: Line should be 120 characters or less; currently it has 137 characters (line_length)
 TandemKit/Settings/PumpSettingsView.swift:118:1: error: Trailing Whitespace Violation: Lines should not have trailing whitespace (trailing_whitespace)
 Done linting! Found 2 violations, 2 serious in 44 files.
-Error: Process completed with exit code 2.
+##[error]Process completed with exit code 2.
 '''
 
 [[checks.runs]]

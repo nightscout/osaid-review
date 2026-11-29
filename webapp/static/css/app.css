@@ -326,6 +326,13 @@ label { font-weight: 600; }
 .annot-where > :last-child { flex: none; }
 .annots li { overflow-wrap: anywhere; }
 .annots-more { display: inline-block; margin: 6px 0 0 12px; font-size: 12.5px; }
+/* An error that opens its line in the job's log on GitHub (rail and Checks tab): the whole error
+   is the link, in the text's own colours until it is pointed at or focused */
+.annot-link { display: block; color: inherit; text-decoration: none; border-radius: 2px; }
+.annot-link:hover .annot-msg, .annot-link:focus-visible .annot-msg { text-decoration: underline; }
+.annot-link:hover .mono, .annot-link:focus-visible .mono,
+.annot-link:hover .annot-go, .annot-link:focus-visible .annot-go { color: var(--accent); }
+.annot-go { margin-left: 4px; color: var(--muted); font-size: 0.9em; }
 details.passed > .checks { margin-top: 10px; }
 
 /* A post: the description, a comment, a review's text */
@@ -506,6 +513,7 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .annot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .annot-list li { display: flex; flex-direction: column; gap: 1px; padding-left: 12px; border-left: 3px solid var(--bad); }
 .annot-list .mono { font-size: 13px; }
+.annot-list .annot-link > .mono { display: block; }
 .log { margin: 0; padding: 12px 14px; border-radius: 6px; background: #0d1218; color: #d6dde5; font: 12.5px/1.55 var(--mono);
   white-space: pre; overflow-x: auto; }
 .log-err { color: #ff9a8f; }

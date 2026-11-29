@@ -1,18 +1,22 @@
 """What the side rail says about the head's failing checks: the step each broke at, and why
-(pulls.failures: the errors it left, or else the ones at the end of its log). Read in the view, so
-the template only draws; the reads are few (at most `LIMIT` checks, and `LOG_LIMIT` logs) and
-every one goes through `PullData`, which keeps them briefly.
+(pulls.failures: the errors it left, or else the ones at the end of its log), each error linked
+to its line in the job's log (pulls.joblog). Read in the view, so the template only draws; the
+reads are few (at most `LIMIT` checks, and `LOG_LIMIT` logs) and every one goes through
+`PullData`, which keeps them briefly.
 """
 
 from dataclasses import dataclass
 
-from . import failures
+from . import failures, joblog
 from .checks import FAILED, RUNNING, SKIPPED, CheckItem, Summary, failed_step
 from .failures import Failure
+from .joblog import LinkedError
 from .prdata import PullData
 
 LIMIT = 5  # failing checks looked into; the others are listed without detail
-LOG_LIMIT = 3  # of those, the ones whose log is read when they left no errors worth showing
+# Of those, the ones whose log is read: for its errors when it left no annotation worth showing,
+# and for the lines its errors are on. The others' errors link to the step that failed.
+LOG_LIMIT = 3
 SHOWN = 3  # errors listed under a check; the rest are on the Checks tab
 
 
@@ -20,7 +24,7 @@ SHOWN = 3  # errors listed under a check; the rest are on the Checks tab
 class RailRow:
     item: CheckItem
     word: str  # "Failed at “Run SwiftLint”"; how long it took is item.took
-    errors: tuple[Failure, ...]  # the first SHOWN
+    errors: tuple[LinkedError, ...]  # the first SHOWN
     found: int  # errors found in all
 
     @property
@@ -45,16 +49,22 @@ class Rail:
 def _row(data: PullData, item: CheckItem, detailed: bool, may_read_log: bool) -> RailRow:
     word = item.word
     found: tuple[Failure, ...] = ()
+    errors: tuple[LinkedError, ...] = ()
     run = item.run
     if item.outcome == FAILED and detailed and run is not None and run.is_actions:
-        step = failed_step(data.steps(run.id))
+        steps = data.steps(run.id)
+        step = failed_step(steps)
         if step is not None:
             word = f"Failed at “{step.name}”"
-        if run.annotation_count:
-            found = failures.from_annotations(data.annotations(run.id, finished=True) or [])
-        if not found and may_read_log:
-            found = failures.from_log(data.log_tail(run.id, finished=True) or "")
-    return RailRow(item, word, found[:SHOWN], len(found))
+        notes = (data.annotations(run.id, finished=True) or []) if run.annotation_count else []
+        found = failures.from_annotations(notes)
+        log = data.job_log(run.id, finished=True) if may_read_log else None
+        if not found and log is not None:
+            end = joblog.tail(log)
+            found = failures.from_log(end.text, end.start)
+        where = joblog.Locator(joblog.job_page(data.repo, run), steps, notes, log)
+        errors = where.errors(found[:SHOWN])
+    return RailRow(item, word, errors, len(found))
 
 
 def build(data: PullData, summary: Summary | None) -> Rail | None:

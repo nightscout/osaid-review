@@ -133,8 +133,8 @@ class CompositeGateway:
     def job_steps(self, full_name, job_id):
         return self._data.job_steps(full_name, job_id)
 
-    def job_log_tail(self, full_name, job_id, max_lines=80):
-        return self._data.job_log_tail(full_name, job_id, max_lines)
+    def job_log(self, full_name, job_id):
+        return self._data.job_log(full_name, job_id)
 
     def row_facts(self, full_name):
         return self._data.row_facts(full_name)

@@ -57,6 +57,7 @@ from .gateway import (
     FileChange,
     FileList,
     GitHubUnavailable,
+    JobLog,
     Media,
     NotFound,
     Participant,
@@ -94,10 +95,11 @@ THREAD_PAGES = 5
 # A response of this many files is what GitHub cuts a commit or a comparison to
 FILE_CUT = 300
 
-# A job log: only the end is wanted
+# A job log: only the end is wanted. Its last LOG_KEEP_BYTES are kept, and reading stops after
+# LOG_READ_LIMIT bytes, when what was read by then stands for the end (pulls.joblog says what
+# that costs the links to its lines).
 LOG_KEEP_BYTES = 256 * 1024
 LOG_READ_LIMIT = 32 * 1024 * 1024
-MAX_LOG_LINES = 1000
 
 MEDIA_CAP_IMAGE = 15 * 1024 * 1024
 MEDIA_CAP_VIDEO = 100 * 1024 * 1024
@@ -106,8 +108,6 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 _RANGE = re.compile(r"bytes=\d*-\d*")
 _CONTENT_RANGE = re.compile(r"bytes \d+-\d+/(\d+|\*)")
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-_CLEANUP = "Post job cleanup."  # where GitHub's clean-up after a job's steps starts
-_STAMP = re.compile(r"^﻿?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?")
 
 _ROLLUP = {
     "SUCCESS": "success",
@@ -533,28 +533,15 @@ def _row_facts(node: dict[str, Any]) -> RowFacts:
     )
 
 
-def _clean_log(raw: bytes, cut: bool, max_lines: int) -> str:
-    """The last `max_lines` lines of a log that matter, without colour codes or the timestamp
-    GitHub puts at the start of each line. `cut` says the start of `raw` is mid-line and not the
-    log's.
-
-    A job's log ends with its clean-up (the checkout's "Post job cleanup.", orphan processes), so
-    its very end rarely says why the job failed. It is ended after its last error line instead,
-    or else just before the clean-up starts."""
+def _job_log(raw: bytes, cut: bool) -> JobLog:
+    """`raw` as lines, without colour codes. `cut` says the start of `raw` is mid-line and not
+    the log's: that half line is dropped."""
     lines = raw.decode("utf-8", errors="replace").replace("\r", "").split("\n")
     if cut and len(lines) > 1:
         lines = lines[1:]
-    lines = [_STAMP.sub("", _ANSI.sub("", line)) for line in lines]
-    errors = [n for n, line in enumerate(lines) if line.startswith("##[error]")]
-    if errors:
-        lines = lines[: errors[-1] + 1]
-    else:
-        cleanup = next((n for n, line in enumerate(lines) if line == _CLEANUP), None)
-        if cleanup:
-            lines = lines[:cleanup]
-    while lines and lines[-1] == "":
-        lines.pop()
-    return "\n".join(lines[-max_lines:])
+    if lines and lines[-1] == "":
+        lines.pop()  # what the newline ending the last line leaves
+    return JobLog(tuple(_ANSI.sub("", line) for line in lines), cut)
 
 
 def _no_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
@@ -974,10 +961,9 @@ class PullReadsMixin(GitHubClient):
                 for step in map(_dict, _list(_dict(job).get("steps") or []))
             ]
 
-    def job_log_tail(self, full_name: str, job_id: int, max_lines: int = 80) -> str | None:
+    def job_log(self, full_name: str, job_id: int) -> JobLog | None:
         owner, repo = _split(full_name)
         job_id = _number(job_id)
-        lines = min(max(_count(max_lines), 1), MAX_LOG_LINES)
         token = self._read_token(full_name)
         if not token:
             return None  # GitHub gives logs to no one without a credential
@@ -989,8 +975,7 @@ class PullReadsMixin(GitHubClient):
         )
         if tail is None:
             return None
-        raw, cut = tail
-        return _clean_log(raw, cut, lines)
+        return _job_log(*tail)
 
     # ---- images and videos
 
