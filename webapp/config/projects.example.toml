@@ -45,26 +45,80 @@ test_paths = ["tests/*", "*/tests/*", "*Spec.rb"]
 access = [{ team = "example-org/maintainers" }, { permission = "admin", repo = "example-org/library" }]
 
 # A project may have no strategies. Its pull requests are listed and tests cannot be started.
+# A strategy is a test: what it is, which pull requests it applies to, the inputs it takes, and how
+# its result is read. How it is run is its runners' business (below).
 [projects.example-project.strategies.nightly-check]
 label = "Nightly check"             # the strategy's name
 summary = "One sentence on what this test does, in plain words."
-runs_on = "Whose machines it runs on"
-typical_minutes = [10, 30]          # [least, most], whole minutes
-max_active = 2                      # runs of this strategy at once, 1 or more
-max_per_user_per_day = 5            # runs one person may start in 24 hours, 1 or more
-can_read_private = []               # private repositories its machines can clone (default [])
 only_repos = []                     # offered only for these repositories (default: all)
 only_roles = ["root", "other"]      # offered only for these roles (default: both)
-driver = "github_workflow"          # a registered driver: fake, github_workflow
 result = "osaid_review_result"      # a registered result adapter
-connection = "runner"               # a connection above; required by drivers that call GitHub
 
-# Keys only the driver understands (these are github_workflow's; fake takes none):
+# The ways to run it, in the order the page offers them; at least one. Each is a table under
+# `runners` with a key of its own (lowercase letters, digits, hyphens) and a registered driver:
+#   github_workflow  dispatches a workflow_dispatch GitHub Actions workflow and follows its run
+#   local_process    runs a command on the computer osaid-review itself runs on, and follows it
+#                    (offered only where LOCAL_RUNS is on: local mode, unless LOCAL_RUNS=0)
+#   command          runs nothing: hands the person a command for their own terminal
+#   fake             local mode's stand-in, which walks a run through its states
+# A strategy with one way to run may instead write its runner's keys in its own table (`driver`,
+# `runs_on`, ...); that runner's key is then "default" and its label its driver's.
+[projects.example-project.strategies.nightly-check.runners.actions]
+driver = "github_workflow"
+label = "GitHub Actions"            # optional; default: the driver's own name
+help = "Optional: anything more a person should know before choosing it."
+runs_on = "Whose machines it runs on"
+typical_minutes = [10, 30]          # [least, most], whole minutes (not for `command`)
+max_active = 2                      # runs this way at once, 1 or more (not for `command`)
+max_per_user_per_day = 5            # runs one person may start this way in 24 hours (likewise)
+can_read_private = []               # private repositories its machines can clone (default [])
+connection = "runner"               # a connection above; required by drivers that call GitHub
+# github_workflow's own keys:
 repo = "example-org/test-runner"    # repository that holds the workflow
 workflow = "check.yml"              # the workflow file (it needs a workflow_dispatch trigger)
 ref = "main"                        # branch or tag to run it from
-job = "check"                       # the job whose steps are shown as progress
-match_run_name = "check: {inputs.target}"   # optional, a fallback for finding the run by name
+job = "check"                       # the job whose steps are shown as progress (a reusable
+                                    # workflow's called job, "caller / check", matches too)
+match_run_name = "check: {inputs.target}"   # optional, a fallback for finding the run by name;
+                                    # a list of templates when the run name varies
+inputs = ["target", "notes", "device"]      # optional: send only these (GitHub refuses an input
+                                    # a workflow does not declare); default: every input
+rename = { target = "app_ref" }     # optional: send an input under the workflow's name for it
+# Instead of `workflow`, a workflow per value of one choice field (or fixed input): every value
+# needs one, and each may add `inputs` of its own and its own `match_run_name`. A field left at
+# its default chooses by its default.
+#   workflow_input = "device"
+#   [projects.example-project.strategies.nightly-check.runners.actions.workflows.phone]
+#   file = "check-phone.yml"
+#   [projects.example-project.strategies.nightly-check.runners.actions.workflows.watch]
+#   file = "check-watch.yml"
+#   inputs = ["watch_size"]
+
+[projects.example-project.strategies.nightly-check.runners.local]
+driver = "local_process"
+runs_on = "This computer"
+typical_minutes = [10, 30]
+max_active = 1
+max_per_user_per_day = 5
+# local_process's own keys. The command runs in `directory` with a small environment (never
+# this app's secrets), gets each input as `input_flag` name=value, then `output_flag` and a
+# folder of the run's own: it leaves its results there as a workflow would upload them (a file
+# per artifact, or a folder holding one), and keeps `steps.json` current while it runs:
+# {"steps": [{"name", "status", "conclusion"}]}. Exit code 0 is success.
+directory = "~/repos/test-runner"   # `~` is the home folder
+directory_env = "TEST_RUNNER_DIR"   # optional: an environment variable that names it instead
+command = ["./run-check"]           # the program and its first arguments
+input_flag = "-f"                   # optional
+output_flag = "--output"            # optional
+pass_env = []                       # optional: more environment variables it may see
+
+[projects.example-project.strategies.nightly-check.runners.command]
+driver = "command"
+runs_on = "What the person's computer needs"
+# command's own keys: shell lines run first, then the command with each input (quoted)
+setup = ["git clone https://github.com/example-org/test-runner.git", "cd test-runner"]
+command = ["./run-check"]
+input_flag = "-f"                   # optional
 
 # {placeholders} may be used in match_run_name, pr_inputs and fixed_inputs. Allowed:
 # {pr.url} {pr.repo} {pr.number} {pr.head_sha} {pr.head_ref} {project.key} {run.id}, and

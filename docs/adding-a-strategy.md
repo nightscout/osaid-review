@@ -1,13 +1,15 @@
 # Adding a strategy
 
-A strategy is one way of testing a pull request in a project: a name, a description, whose
-machines run it, its own form and limits, and how its result is read. It goes in
-`webapp/config/projects.toml` under its project. No screen changes: the picker, the form, the run page
-and the Test strategies page are drawn from the block.
+A strategy is one way of testing a pull request in a project: a name, a description, its own
+form, and how its result is read. Its runners say how it can be run, each with whose machines
+run it and its own limits: on GitHub Actions, on the computer osaid-review runs on, or as a
+command the person copies into their own terminal. It goes in `webapp/config/projects.toml` under
+its project. No screen changes: the picker, the form, the run page and the Test strategies page
+are drawn from the block.
 
 ## 1. The risk review, before anything else
 
-Starting a test builds and runs a pull request's code on the strategy's machines. The access rule
+Starting a test builds and runs a pull request's code on the runner's machines. The access rule
 is the only control: the app makes forks and first-time authors obvious and keeps an audit log,
 but cannot make an untrusted pull request safe to build. Whoever approves the change decides:
 
@@ -15,14 +17,18 @@ but cannot make an untrusted pull request safe to build. Whoever approves the ch
 - Which secrets the job has in its environment (tokens, API keys). Build the pull request in a
   step that has none, if it can be arranged.
 - Who may start it (the project's `access`), for pull requests from any fork.
-- Whether it may read private repositories (`can_read_private`).
+- Whether it may read private repositories (`can_read_private`, per runner).
+- Whether it may run on the computer osaid-review runs on (a `local_process` runner). Such a
+  runner is offered only where `LOCAL_RUNS` is on: off when deployed unless it is set, on in
+  local mode unless `LOCAL_RUNS=0`. The command gets a small environment, never the app's
+  secrets, and the person's own logins on that computer do the rest.
 - That it uses simulated or demo data only. Nothing here is medical advice, and no strategy may
   touch therapy settings.
 
 ## 2. The connection
 
-A strategy that starts GitHub Actions runs (`driver = "github_workflow"`) does so through a
-named GitHub App connection, so the app never uses a person's own access:
+A runner that starts GitHub Actions runs (`driver = "github_workflow"`) does so through a named
+GitHub App connection, so the app never uses a person's own access:
 
 1. The runner's owner creates a GitHub App with only Actions: read and write and Metadata: read,
    no callback, no webhook, and installs it on the repository that holds the workflow.
@@ -36,34 +42,54 @@ named GitHub App connection, so the app never uses a person's own access:
 [projects.example.strategies.check]
 label = "Nightly check"
 summary = "One sentence, in plain words."
-runs_on = "Whose machines it runs on"
-typical_minutes = [10, 30]
-max_active = 2                  # at once
-max_per_user_per_day = 5
-can_read_private = []           # private repositories its machines can clone
-driver = "github_workflow"
-connection = "runner"
 result = "osaid_review_result"
-repo = "example-org/test-runner"
-workflow = "check.yml"          # needs a workflow_dispatch trigger
-ref = "main"
-job = "check"                   # the job whose steps show as progress
 
 [projects.example.strategies.check.pr_inputs]
-root = { target = "{pr.url}" }  # how the pull request becomes workflow inputs, by role
+root = { target = "{pr.url}" }  # how the pull request becomes inputs, by role
 
 [[projects.example.strategies.check.fields]]
 input = "notes"
 label = "What to test"
 type = "text"
 max_length = 500
+
+[projects.example.strategies.check.runners.actions]
+driver = "github_workflow"
+runs_on = "Whose machines it runs on"
+typical_minutes = [10, 30]
+max_active = 2                  # at once
+max_per_user_per_day = 5
+can_read_private = []           # private repositories its machines can clone
+connection = "runner"
+repo = "example-org/test-runner"
+workflow = "check.yml"          # needs a workflow_dispatch trigger
+ref = "main"
+job = "check"                   # the job whose steps show as progress
+
+[projects.example.strategies.check.runners.command]
+driver = "command"              # runs nothing: hands the person a command
+runs_on = "What their computer needs"
+setup = ["git clone https://github.com/example-org/test-runner.git", "cd test-runner"]
+command = ["./run-check"]
+input_flag = "-f"
 ```
 
-`webapp/config/projects.example.toml` has every key, the field types, `show_if`, `only_repos`,
-`only_roles` and `except_repos` (a choice not offered for some repositories: Trio's pump is always
-the emulated Tandem one for TandemKit this way), and the `{placeholders}`. `can_read_private` is a statement by the strategy's owner
-that their machines hold a credential for each repository listed. The app never forwards its own
-or the person's credential to a test machine.
+With one way to run, the runner's keys may go in the strategy's own table instead (`driver`,
+`runs_on`, ...), as the demo strategies do.
+
+`webapp/config/projects.example.toml` has every key: each driver's (a workflow chosen by a
+field's value, the inputs a workflow takes, a command on this computer and the contract it keeps),
+the field types, `show_if`, `only_repos`, `only_roles` and `except_repos` (a choice not offered
+for some repositories: Trio's pump is always the emulated Tandem one for TandemKit this way), and
+the `{placeholders}`. `can_read_private` is a statement by the runner's owner that their machines
+hold a credential for each repository listed. The app never forwards its own or the person's
+credential to a test machine.
+
+Trio's and Loop's strategy shows all three: GitHub Actions on the harness's workflow for the app
+and pump (`trio-e2e-tandemkit.yml`, ...), each sent only the inputs it declares; this computer,
+through its trio-test-harness checkout's `job run` command; and that same command to copy. The
+`job run` command is still waiting to be merged into the harness, so until it is, those two need
+a harness that has it.
 
 ## 4. The result
 
@@ -77,6 +103,7 @@ cannot do that needs a result adapter, which is code and reviewed as code.
 .venv/bin/python manage.py check_config
 ```
 
-Then `./run_local_testdata.sh`: a stand-in driver runs the strategy offline, so its form and pages
-can be looked at before anything real runs. A real run is `LOCAL_REAL_RUNS=1` (see
-`local-development.md`).
+Then `./run_local_testdata.sh`: a stand-in driver runs the strategy offline (a run on this
+computer too), so its form and pages can be looked at before anything real runs. A real run on
+someone's machines is `LOCAL_REAL_RUNS=1`; with `./run_local_gh.sh`, a run on this computer is
+real (see `local-development.md`).

@@ -17,8 +17,19 @@ do deployed, with a strip only when starting a test starts a real run.
 | Mode | Run | GitHub data | Starting a test |
 |---|---|---|---|
 | Offline | `./run_local_testdata.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
-| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | The stand-in |
-| Live runs | `LOCAL_REAL_RUNS=1 ./run_local_gh.sh` | Real | **The strategy's real backend, on real machines, as your GitHub CLI account.** The confirm page says so. Only for someone who owns the harness; it works only where that account has write access to the strategy's repository |
+| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | The stand-in, except "This computer", which runs for real (below) |
+| Live runs | `LOCAL_REAL_RUNS=1 ./run_local_gh.sh` | Real | **The runner's real backend, on real machines, as your GitHub CLI account.** The confirm page says so. Only for someone who owns the harness; it works only where that account has write access to the strategy's repository |
+
+**This computer.** A test can also run here, on the computer the app runs on (a `local_process`
+runner: for Trio and Loop, `./trio-test-harness job run` in your trio-test-harness checkout,
+`~/repos/trio-test-harness` or the folder `TRIO_TEST_HARNESS_DIR` names). It is offered in every
+local mode unless `LOCAL_RUNS=0`, and when deployed only with `LOCAL_RUNS=1`. Offline the stand-in
+runs it, as everything else; in live read and live runs it is real: it checks out and builds the
+pull request on this machine, with your own git, GitHub CLI and Claude logins, and the confirm page
+says so in red. Each run's log, exit code and results are in `local-runs/<run id>/` in the mode's data folder.
+It needs the harness's `job run` command, which is still waiting to be merged into
+trio-test-harness. "Command to copy" gives the same command to run yourself, in any mode, to
+anyone who can see the pull request.
 
 Real GitHub sign-in is phase 2 and is not described here.
 
@@ -106,10 +117,11 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] The rail beside it: Reviews first ("Approved" and ✓ another-example, read from the conversation, as the list's Reviews cell shows it but naming everyone), then Checks: a failed check with "Failed at “Run SwiftLint”" and "2 errors" to open, one still running, the passing ones folded, and "Not tested yet." until a test is started (start one on the Agentic testing tab and it joins the conversation and the rail).
 - [ ] Workflows held for approval: `/pr/nightscout/nocturne/9020/`. A banner at the top of the rail, and "No checks on this commit."
 - [ ] Any other pull request has a conversation and checks invented from its name, so every tab has something to show. "Simulate GitHub outage" (page footer, from a second window as above): the saved description appears as plain text, the heading says GitHub could not be reached, and a pull request never opened before gives the "could not be reached" page.
-- [ ] Agentic testing: the form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. Choose "Emulated Tandem pump": Pump setup and Pump history appear.
-- [ ] Loop's dashed "No test is set up for Loop yet" beside Trio's option: the same page.
+- [ ] Agentic testing: the form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. TandemKit's only pump is the emulated Tandem one, so Pump setup and Pump history are there; on `/pr/nightscout/Trio/9001/testing/`, choose an emulated Omnipod and Pump setup appears.
+- [ ] Run with: "GitHub Actions", "This computer" and "Command to copy" on the same form; each shows where it runs and its own limit, and the button reads "Show the command" for the last. "Show the command" opens a page with the command and a Copy button, and starts nothing.
+- [ ] Loop's option beside Trio's, view only for `example-dev` (who still gets its command): the same page.
 - [ ] Earlier tests, with "newer commits": the same page.
-- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`.
+- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`. The form offers only "Command to copy".
 - [ ] Loop's test, the harness in its Loop mode: `another-example`, `/pr/LoopKit/Loop/9010/testing/` ("LoopWorkspace branch"), and `/pr/jwoglom/TandemKit/9004/testing/?project=loop` (the emulated Tandem pump, as for Trio).
 - [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/testing/`.
 - [ ] Closed: `/pr/nightscout/Trio/8990/testing/`.
