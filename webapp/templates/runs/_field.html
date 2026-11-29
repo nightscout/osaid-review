@@ -1,18 +1,23 @@
-{# One field of a strategy's form. Takes `row` (runs.forms.Row). The page hides a field whose show_if is not met. #}
+{# One field of a strategy's form. Takes `row` (runs.forms.Row). The page hides a field whose show_if is not met. A choice is a row of buttons (radios underneath); a choice with one option for this repository is shown as that value. #}
 <div class="field field-{{ row.kind }}" id="{{ row.dom_id }}"{% if row.show_if %} data-show-if="{{ row.show_if }}"{% endif %}>
 {% if row.kind == "choice" %}
   <fieldset class="field-set"{% if row.field.help %} aria-describedby="{{ row.hint_id }}"{% endif %}>
     <legend>{{ row.field.label }}</legend>
-    <div class="radios">
+{% if row.fixed %}
+    <input type="hidden" name="{{ row.bound.html_name }}" value="{{ row.fixed.0 }}">
+    <p class="field-fixed"><span class="field-fixed-value">{{ row.fixed.1 }}</span> <span class="muted">the only choice for this repository</span></p>
+{% else %}
+    <div class="pick">
 {% for radio in row.bound %}
-      <label class="radio" for="{{ radio.id_for_label }}">{{ radio.tag }} <span>{{ radio.choice_label }}</span></label>
+      <label class="pick-opt" for="{{ radio.id_for_label }}">{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>
 {% endfor %}
     </div>
+{% endif %}
   </fieldset>
 {% elif row.kind == "bool" %}
   <label class="check" for="{{ row.bound.id_for_label }}">{{ row.bound }} <span>{{ row.field.label }}</span></label>
 {% else %}
-  <label for="{{ row.bound.id_for_label }}">{{ row.field.label }}</label>
+  <label class="field-label" for="{{ row.bound.id_for_label }}">{{ row.field.label }}</label>
   {{ row.bound }}
 {% endif %}
 {% if row.field.help %}

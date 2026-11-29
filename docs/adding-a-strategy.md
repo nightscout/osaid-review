@@ -59,8 +59,9 @@ type = "text"
 max_length = 500
 ```
 
-`webapp/config/projects.example.toml` has every key, the field types, `show_if`, `only_repos` and
-`only_roles`, and the `{placeholders}`. `can_read_private` is a statement by the strategy's owner
+`webapp/config/projects.example.toml` has every key, the field types, `show_if`, `only_repos`,
+`only_roles` and `except_repos` (a choice not offered for some repositories: Trio's pump is always
+the emulated Tandem one for TandemKit this way), and the `{placeholders}`. `can_read_private` is a statement by the strategy's owner
 that their machines hold a credential for each repository listed. The app never forwards its own
 or the person's credential to a test machine.
 

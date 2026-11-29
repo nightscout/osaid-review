@@ -98,9 +98,12 @@ label = "Device"
 type = "choice"
 default = "phone"                   # must be one of the values below
 choices = [                         # at least one; each has value and label, and may have
-  { value = "phone", label = "Phone" },   # only_repos / only_roles of its own
+  { value = "phone", label = "Phone" },   # only_repos / only_roles / except_repos of its own
   { value = "watch", label = "Phone and watch", only_repos = ["example-org/library"] },
 ]
+# A choice with except_repos is not offered for those repositories. Where the default is not
+# offered, the first choice that is becomes the default (and is sent); a field left with one
+# choice is shown as that value, not as a choice.
 
 [[projects.example-project.strategies.nightly-check.fields]]
 input = "watch_size"

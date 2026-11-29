@@ -204,15 +204,37 @@ label { font-weight: 600; }
 .opt-name { font-weight: 700; }
 
 /* The strategy's form and the confirm page */
-.strategy-form { gap: 16px; }
-.field { display: flex; flex-direction: column; gap: 5px; }
-.field textarea, .field input[type="number"], .field input[type="text"] { width: 100%; max-width: 600px; }
-.field textarea { resize: vertical; line-height: 1.5; }
-.field-set { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.field-set legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
-.radios { display: flex; flex-wrap: wrap; gap: 6px 20px; }
-.radio, .check { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
-.radio input, .check input { accent-color: var(--accent); }
+/* A strategy's form: one card, the strategy on top when it is the only one, the fields, then
+   the start button in a footer */
+.run-card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.run-card-head { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.run-card-head p { margin: 0; }
+.run-card-title { font-weight: 700; font-size: 15px; }
+.run-card-meta { color: var(--muted); font-size: var(--t-meta); }
+.run-card-body { display: flex; flex-direction: column; gap: 18px; padding: 18px 20px 20px; }
+.run-card-banner { margin: 0 20px 16px; }
+.run-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--sunken); border-radius: 0 0 8px 8px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field[hidden] { display: none; }
+.field-label, .field-set legend { padding: 0; font-weight: 650; font-size: 14px; }
+.field textarea, .field input[type="number"], .field input[type="text"] { width: 100%; }
+.field input[type="text"] { max-width: 360px; }
+.field textarea { resize: vertical; line-height: 1.5; min-height: 7.5em; }
+.field .hint { margin: 0; }
+.field-set { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.field-set legend { margin-bottom: 8px; }
+/* A choice: a row of buttons, the radios underneath for the keyboard and screen readers */
+.pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-opt { position: relative; display: inline-flex; align-items: center; padding: 5px 13px; border: 1px solid var(--line-strong); border-radius: 999px;
+  color: var(--ink); font: 500 13.5px/1.4 var(--sans); cursor: pointer; }
+.pick-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.pick-opt:hover { border-color: var(--accent); }
+.pick-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+.pick-opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.field-fixed { margin: 0; font-size: 14px; }
+.field-fixed-value { font-weight: 650; margin-right: 6px; }
+.check { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
+.check input { accent-color: var(--accent); }
 .field-error { color: var(--bad); font-size: var(--t-meta); font-weight: 600; }
 
 /* Tables: runs, and the tests of one pull request */

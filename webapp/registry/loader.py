@@ -81,7 +81,7 @@ FIELD_TYPE_KEYS = {
     "bool": set(),
     "branch": set(),
 }
-CHOICE_KEYS = {"value", "label", "only_repos", "only_roles"}
+CHOICE_KEYS = {"value", "label", "only_repos", "only_roles", "except_repos"}
 
 
 def display_path(path: Path) -> str:
@@ -618,6 +618,7 @@ def _choices(p: _Problems, raw: object, location: str) -> tuple[Choice, ...]:
                 _get_str(p, table, where, "label"),
                 _repo_list(p, table, where, "only_repos"),
                 _str_list(p, table, where, "only_roles", choices=ROLES),
+                _repo_list(p, table, where, "except_repos"),
             )
         )
     return tuple(found)

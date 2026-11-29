@@ -70,7 +70,11 @@ def test_a_crafted_post_cannot_add_an_input_or_choose_the_backend(local_client):
         state="completed",
     )
     run = TestRun.objects.get()
-    assert run.inputs == {"submodules": "jwoglom/TandemKit#9004", "agent_minutes": "15"}
+    assert run.inputs == {
+        "submodules": "jwoglom/TandemKit#9004",
+        "agent_minutes": "15",
+        "pump": "faketandem",  # TandemKit's only pump
+    }
     assert (run.repo, run.number) == ("jwoglom/TandemKit", 9004)  # the saved pull request's
     assert run.state == "queued" and run.driver_used == "fake"
     config = run.strategy_snapshot["driver_config"]

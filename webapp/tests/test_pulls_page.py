@@ -186,11 +186,14 @@ def test_the_context_project_is_listed_first_and_its_first_startable_option_sele
         assert [o[0] for o in options(html)] == ["trio/simulator", "loop/check"]
 
 
-def test_a_project_with_no_strategy_gets_a_dashed_line_that_cannot_be_chosen(local_client, spy):
+def test_the_only_strategy_heads_its_form_and_a_project_with_none_is_a_line(local_client, spy):
     html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
-    assert options(html) == [("trio/simulator", True, False)]
-    dashed = html.split('<div class="opt off">')[1].split("</fieldset>")[0]
-    assert "No test is set up for Loop yet." in dashed and "<input" not in dashed
+    assert options(html) == []  # nothing to choose between
+    card = html.split('class="strategy-form run-card"')[1].split("</form>")[0]
+    assert '<p class="run-card-title">Trio · Simulator test</p>' in card
+    assert "You can start this: you are in nightscout/trio-codeowners" in card
+    assert '<p class="hint">No test is set up for Loop yet.</p>' in html
+    assert 'class="opt off"' not in html
 
 
 def test_no_strategy_at_all_replaces_the_picker_with_one_sentence(local_client, spy):
@@ -255,7 +258,7 @@ def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     # the owner of a fork of a project they may test in is let through, on the original's rule
     switch(local_client, "example-dev")
     html = page(local_client, "/pr/example-dev/Trio/12/testing/?project=trio")
-    assert options(html) == [("trio/simulator", True, False)]
+    assert options(html) == [] and '<p class="run-card-title">Trio · Simulator test</p>' in html
     assert "You can start this: you are in nightscout/trio-codeowners" in html
     assert "Owning this fork" not in html
 

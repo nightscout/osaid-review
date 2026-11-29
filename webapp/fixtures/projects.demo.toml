@@ -63,8 +63,8 @@ input = "pump"
 label = "Pump"
 type = "choice"
 default = "simulator"
-choices = [
-  { value = "simulator",  label = "Pump Simulator" },
+choices = [   # TandemKit's pull requests always run on the emulated Tandem pump: its only choice
+  { value = "simulator",  label = "Pump Simulator", except_repos = ["jwoglom/TandemKit"] },
   { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
 ]
 

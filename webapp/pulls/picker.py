@@ -71,6 +71,18 @@ class Picker:
         return any(e.is_option for e in self.entries)
 
     @property
+    def single(self) -> bool:
+        """One strategy, which the person can start: nothing to choose, so the page shows it at
+        the top of its form instead of as a choice."""
+        options = [e for e in self.entries if e.is_option]
+        return len(options) == 1 and options[0].enabled
+
+    @property
+    def unset(self) -> tuple[Entry, ...]:
+        """The projects listing the repository that have no strategy yet."""
+        return tuple(e for e in self.entries if not e.is_option)
+
+    @property
     def selected(self) -> Entry | None:
         return next((e for e in self.entries if e.selected), None)
 

@@ -117,15 +117,15 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     assert "<span>Trio</span>" in html
     assert "Loop</span>" not in html  # not the root of the fork network
     assert '<span class="tag">fork of loopandlearn/LoopKit</span>' in html
-    assert radios(html) == [("trio/simulator", True, False)]
-    assert "Trio · Simulator test" in html
+    assert radios(html) == []  # the only strategy: it heads its form
+    assert '<p class="run-card-title">Trio · Simulator test</p>' in html
     saved = PullRequest.objects.get(repo="example-dev/LoopKit", number=5)
     assert saved.title == "A change to the library"
     # the second fork: counts as the repository forked, in the role it has there
     opened = go(local_client, "https://github.com/example-dev/Trio/pull/12")
     html = page(local_client, opened["Location"] + "testing/")
     assert "<span>Trio</span>" in html
-    assert radios(html) == [("trio/simulator", True, False)]
+    assert radios(html) == [] and '<p class="run-card-title">Trio · Simulator test</p>' in html
 
 
 def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_read_it(

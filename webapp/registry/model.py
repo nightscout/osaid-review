@@ -90,9 +90,12 @@ class Choice:
     label: str
     only_repos: tuple[str, ...] = ()
     only_roles: tuple[str, ...] = ()
+    except_repos: tuple[str, ...] = ()  # repositories it is not offered for
 
     def applies_to(self, repo: str, role: str) -> bool:
-        return _applies(self.only_repos, self.only_roles, repo, role)
+        return _applies(self.only_repos, self.only_roles, repo, role) and not _listed(
+            repo, self.except_repos
+        )
 
 
 @dataclass(frozen=True)
@@ -117,6 +120,16 @@ class Field:
 
     def visible_choices(self, repo: str, role: str) -> tuple[Choice, ...]:
         return tuple(c for c in self.choices if c.applies_to(repo, role))
+
+    def default_for(self, repo: str, role: str) -> str | bool | int | float | None:
+        """The default as a repository sees it: the declared one, except for a choice whose
+        declared default is not offered there, where it is the first choice that is."""
+        if self.type != "choice":
+            return self.default
+        offered = self.visible_choices(repo, role)
+        if not offered or any(c.value == self.default for c in offered):
+            return self.default
+        return offered[0].value
 
 
 @dataclass(frozen=True)

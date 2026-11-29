@@ -15,7 +15,10 @@ whatever the request says. Nothing the form does lets a request name an input th
 not declare: only the declared fields are read.
 
 What goes to the backend (`inputs`) leaves out every value equal to its field's default, and
-every text or branch field left blank, so the backend's own defaults stay the source of truth.
+every text or branch field left blank, so the backend's own defaults stay the source of truth. A
+choice whose declared default is not offered for the repository (`except_repos`, `only_repos`)
+defaults to the first one that is, and that is sent. A choice field with one choice left is shown
+as that value, not as a choice.
 """
 
 import json
@@ -128,6 +131,15 @@ class Row:
     def hint_id(self) -> str:
         return f"{self.bound.auto_id}-hint"
 
+    @property
+    def fixed(self) -> tuple[str, str] | None:
+        """(value, label) of a choice field with only one choice for this repository: shown as
+        that value, not as a choice."""
+        if self.kind != "choice":
+            return None
+        choices = list(self.bound.field.choices)
+        return (str(choices[0][0]), str(choices[0][1])) if len(choices) == 1 else None
+
 
 class StrategyForm(forms.Form):
     """The form of `strategy` for a repository in `role`. Bind it to POST data to validate."""
@@ -144,6 +156,7 @@ class StrategyForm(forms.Form):
         kwargs.setdefault("auto_id", f"id_{strategy.project_key}_{strategy.key}_%s")
         super().__init__(*args, **kwargs)
         self.strategy = strategy
+        self.repo, self.role = repo, role
         self.show_errors = show_errors
         self.declared = tuple(f for f in strategy.fields if f.applies_to(repo, role))
         self.by_input = {f.input: f for f in self.declared}
@@ -168,7 +181,7 @@ class StrategyForm(forms.Form):
                 built = forms.ChoiceField(
                     choices=[(c.value, c.label) for c in field.visible_choices(repo, role)],
                     widget=forms.RadioSelect,
-                    initial=field.default,
+                    initial=field.default_for(repo, role),
                     **common,
                 )
             case "bool":
@@ -202,12 +215,11 @@ class StrategyForm(forms.Form):
 
     # ---------------------------------------------------------------- values
 
-    @staticmethod
-    def _effective(field: Field, value: Any) -> Any:
-        """A field's value, or its default when it was left blank."""
+    def _effective(self, field: Field, value: Any) -> Any:
+        """A field's value, or its default (for this repository) when it was left blank."""
         if field.type == "bool":
             return bool(value) if value is not None else bool(field.default)
-        return field.default if value in _BLANK else value
+        return field.default_for(self.repo, self.role) if value in _BLANK else value
 
     def _raw(self, field: Field) -> Any:
         return self[input_name(field)].value()
@@ -259,6 +271,9 @@ class StrategyForm(forms.Form):
             if not self.visible.get(declared.input):
                 continue
             value = self._provided(declared)
+            if declared.type == "choice":
+                # this repository's default may not be the declared one the backend assumes
+                value = self._effective(declared, value)
             if declared.type != "bool" and value in _BLANK:
                 continue
             if declared.default is not None and self._effective(declared, value) == (

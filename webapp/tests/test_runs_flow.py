@@ -166,7 +166,7 @@ def test_back_returns_to_the_form_with_every_choice_intact(local_client):
     html = body(response)
     assert "Review and start" in html and "Start this test?" not in html
     assert "check the row</textarea>" in html
-    assert re.search(r'name="f_pump" value="faketandem"[^>]* checked', html)
+    assert '<input type="hidden" name="f_pump" value="faketandem">' in html  # TandemKit's only
     assert re.search(r'name="f_pump_setup" value="walk"[^>]* checked', html)
     assert re.search(r'name="f_agent_minutes" value="45"[^>]* checked', html)
     assert 'value="feature/x"' in html
@@ -205,10 +205,20 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     assert (run.repo, run.number, run.role) == ("jwoglom/TandemKit", 9004, "other")
     assert run.requested_login == "example-dev" and run.requested_by.username == "example-dev"
     assert run.head_sha_at_request == PullRequest.objects.get().head_sha
-    assert run.inputs == {"submodules": "jwoglom/TandemKit#9004", "agent_instructions": "look"}
+    # TandemKit's pump is always the emulated Tandem one, which is not the field's default: sent
+    assert run.inputs == {
+        "submodules": "jwoglom/TandemKit#9004",
+        "agent_instructions": "look",
+        "pump": "faketandem",
+    }
     assert run.instructions == "look"
-    assert [o["label"] for o in run.options][:2] == ["Pump", "Devices"]
-    assert run.field_values["pump"] == "simulator"
+    assert [o["label"] for o in run.options][:4] == [
+        "Pump",
+        "Pump setup",
+        "Pump history",
+        "Devices",
+    ]
+    assert run.field_values["pump"] == "faketandem"
     assert run.driver_state["outcome"] == "broken"
     # the strategy as it was, driver and capabilities of the strategy itself
     snap = run.strategy_snapshot
@@ -228,7 +238,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
         'href="/pr/jwoglom/TandemKit/9004/?project=trio"',
         "What was asked",
         "Commit at start",
-        "<dt>Pump</dt><dd>Pump Simulator</dd>",
+        "<dt>Pump</dt><dd>Emulated Tandem pump</dd>",
         '<div class="pre">look</div>',
         "Started from local mode (offline fixtures)",
     ):
@@ -482,7 +492,18 @@ def test_the_same_pull_request_with_the_same_options_is_not_started_twice(
 
 def test_a_value_left_at_its_default_is_the_same_option_as_one_not_given(local_client):
     start(local_client)
-    assert start(local_client, f_pump="simulator", f_agent_minutes="30").status_code == 409
+    # TandemKit's one pump, given or not, and the time limit's default
+    assert start(local_client, f_pump="faketandem", f_agent_minutes="30").status_code == 409
+
+
+def test_tandemkit_cannot_be_tested_on_the_pump_simulator(local_client):
+    html = body(local_client.get(PR + "testing/?project=trio"))
+    assert '<input type="hidden" name="f_pump" value="faketandem">' in html
+    assert 'name="f_pump" value="simulator"' not in html
+    assert "the only choice for this repository" in html
+    response = start(local_client, f_pump="simulator")  # a crafted post
+    assert response.status_code == 200 and "Select a valid choice" in body(response)
+    assert not TestRun.objects.exists()
 
 
 # ---------------------------------------------------------------- the lists of tests

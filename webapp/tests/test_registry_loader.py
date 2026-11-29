@@ -378,6 +378,11 @@ def test_placeholders_outside_the_allowed_set_are_refused(old, new, expected):
         ),
         ('only_roles = ["other"]', 'only_roles = ["leaf"]', "must be one of: root, other"),
         (
+            '{ value = "b", label = "B", only_roles = ["other"] }',
+            '{ value = "b", label = "B", except_repos = ["not a repo"] }',
+            'except_repos[0]: "not a repo" must be a repository, owner/name',
+        ),
+        (
             "typical_minutes = [1, 5]",
             "typical_minutes = [5, 1]",
             "typical_minutes: must be [least, most]",
@@ -430,3 +435,16 @@ def test_all_the_errors_are_collected_together():
     lines = message.splitlines()
     assert len(lines) >= 4
     assert all(line.startswith("config/projects.toml: ") for line in lines)
+
+
+def test_a_choice_left_out_for_a_repository_moves_its_default_to_the_first_one_offered():
+    text = BASE.replace(
+        '{ value = "a", label = "A" }',
+        '{ value = "a", label = "A", except_repos = ["Example-Org/Extra"] }',
+    )
+    pump = load_text(text).project("demo").strategy("quick").field("pump")
+    assert [c.value for c in pump.visible_choices("example-org/extra", "other")] == ["b"]
+    assert pump.default_for("example-org/extra", "other") == "b"  # the only one offered there
+    assert [c.value for c in pump.visible_choices("example-org/demo", "root")] == ["a"]
+    assert pump.default_for("example-org/demo", "root") == "a"
+    assert pump.default == "a"  # what the backend assumes when nothing is sent
