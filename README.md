@@ -83,8 +83,9 @@ Each is one branch in the code, so either answer needs a setting at most:
 - The follow-ups for the test harness (plan section 11): emit `osaid-review-result`, pin the
   commit, build pull requests that live in a fork, attribution, no secrets in the build step.
 - Trio has `forks = false` until the harness is confirmed to build a pull request in a fork.
-- The limit check (slots, per-person per-day) is not atomic: two simultaneous starts can both
-  pass. It becomes so with `select_for_update` on Postgres.
+- The limit check (one test at a time on this computer, per-person per-day) is not atomic: two
+  simultaneous starts can both pass. It becomes so with `select_for_update` on Postgres. GitHub
+  Actions runs have no limit on how many go at once: GitHub queues them.
 - Results are collected when a run is first opened after it finishes; there is no background job,
   so a run nobody opens before the strategy's files expire loses its report.
 

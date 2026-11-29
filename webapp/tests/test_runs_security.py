@@ -117,7 +117,6 @@ label = "Root only"
 summary = "Only the main repository."
 runs_on = "Elsewhere"
 typical_minutes = [1, 2]
-max_active = 1
 max_per_user_per_day = 1
 driver = "fake"
 result = "osaid_review_result"

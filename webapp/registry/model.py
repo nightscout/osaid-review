@@ -135,8 +135,9 @@ class Field:
 @dataclass(frozen=True)
 class Runner:
     """One way to run a strategy's test: a driver and its settings, with what a person is told
-    about it (where it runs, how long it takes) and its own limits. A runner whose driver runs
-    nothing itself (one that hands the person a command) has no minutes and no limits."""
+    about it (where it runs, how long it takes) and how many runs one person may start with it a
+    day. How many run at once is not the runner's to say (runs/limits.py). A runner whose driver
+    runs nothing itself (one that hands the person a command) has no minutes and no limits."""
 
     key: str
     label: str  # "GitHub Actions", "This computer", "Command to copy"
@@ -144,7 +145,6 @@ class Runner:
     runs_on: str = ""
     help: str = ""  # anything more a person should know before using it
     typical_minutes: tuple[int, int] | None = None
-    max_active: int = 0
     max_per_user_per_day: int = 0
     connection: str | None = None
     can_read_private: tuple[str, ...] = ()

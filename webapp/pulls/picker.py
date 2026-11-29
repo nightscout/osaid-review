@@ -16,8 +16,8 @@ from dataclasses import dataclass, replace
 from accounts.access import Decision
 from registry.describe import minutes_words
 from registry.model import Registry, Runner, Strategy
-from runs.execution import executes, offered
-from runs.limits import active_count
+from runs.execution import executes, offered, runs_here
+from runs.limits import HERE_BUSY, HERE_FREE, on_this_computer
 
 from .access import applicable, view_only_reason
 from .membership import Member, Resolution
@@ -27,18 +27,15 @@ SHOW_COMMAND = "Show the command"
 CANNOT_START = "You cannot start these tests."
 
 
-def slots_in_use(project_key: str, strategy_key: str, runner_key: str) -> int:
-    """How many runs of the strategy, run this way, are active (starting, queued or running)."""
-    return active_count(project_key, strategy_key, runner_key)
-
-
 @dataclass(frozen=True)
 class RunnerOption:
     key: str
     label: str  # "GitHub Actions"
     runs_on: str
     takes: str  # "usually 30 to 90 minutes", "" when it says nothing
-    slots: str  # "1 of 2 slots in use", "" for a runner that starts nothing
+    # For a runner on this computer, which runs one test at a time: "This computer is free" or
+    # "Busy: a test is already running on this computer". "" for any other.
+    here: str
     usable: bool
     note: str  # why it cannot be used, "" when it can
     starts: bool  # False for one that hands out a command
@@ -50,9 +47,19 @@ class RunnerOption:
         return START if self.starts else SHOW_COMMAND
 
     @property
+    def busy(self) -> bool:
+        return self.here == HERE_BUSY
+
+    @property
     def meta(self) -> str:
-        """ "Self-hosted macOS workers · usually 30 to 90 minutes · 0 of 2 slots in use" """
-        return " · ".join(part for part in (self.runs_on, self.takes, self.slots) if part)
+        """ "Your Mac · usually 30 to 90 minutes · This computer is free" """
+        return " · ".join(part for part in (self.runs_on, self.takes, self.here) if part)
+
+    @property
+    def details(self) -> str:
+        """The same less the busy words, which the form says in a banner that links to the run."""
+        here = "" if self.busy else self.here
+        return " · ".join(part for part in (self.runs_on, self.takes, here) if part)
 
 
 @dataclass(frozen=True)
@@ -142,7 +149,6 @@ class Picker:
 
 
 def _runner_option(
-    project_key: str,
     strategy: Strategy,
     runner: Runner,
     resolution: Resolution,
@@ -160,16 +166,15 @@ def _runner_option(
         )
     elif starts and not can_start:
         note = CANNOT_START
-    slots = ""
-    if starts:
-        used = slots_in_use(project_key, strategy.key, runner.key)
-        slots = f"{used} of {runner.max_active} slots in use"
+    here = ""
+    if starts and runs_here(runner.driver):
+        here = HERE_BUSY if on_this_computer() else HERE_FREE
     return RunnerOption(
         key=runner.key,
         label=runner.label,
         runs_on=runner.runs_on,
         takes=f"usually {minutes_words(*runner.typical_minutes)}" if runner.typical_minutes else "",
-        slots=slots,
+        here=here,
         usable=not note,
         note=note,
         starts=starts,
@@ -195,7 +200,7 @@ def _entry(
         access = f"View only. {view_only_reason(decision, member, resolution.repo, login)}"
     on_offer = [runner for runner in strategy.runners if offered(runner)]
     runners = [
-        _runner_option(project.key, strategy, runner, resolution, can_start, len(on_offer) == 1)
+        _runner_option(strategy, runner, resolution, can_start, len(on_offer) == 1)
         for runner in on_offer
     ]
     chosen = next((r for r in runners if r.usable and r.key == runner_key), None)

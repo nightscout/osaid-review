@@ -54,7 +54,6 @@ label = "Cloud"
 runs_on = "Somebody's machines"
 help = "Needs nothing more."
 typical_minutes = [1, 2]
-max_active = 2
 max_per_user_per_day = 3
 can_read_private = ["o/demo"]
 
@@ -75,10 +74,10 @@ def test_a_strategy_lists_its_runners_in_order_with_their_own_settings():
         "fake",
         "Needs nothing more.",
     )
-    assert (cloud.typical_minutes, cloud.max_active, cloud.max_per_user_per_day) == ((1, 2), 2, 3)
+    assert (cloud.typical_minutes, cloud.max_per_user_per_day) == ((1, 2), 3)
     assert cloud.reads_private("O/Demo") and not cloud.reads_private("o/other")
     # a runner that starts nothing: its driver's name, and no minutes or limits
-    assert (paste.key, paste.label, paste.typical_minutes, paste.max_active) == (
+    assert (paste.key, paste.label, paste.typical_minutes, paste.max_per_user_per_day) == (
         "paste",
         "Command to copy",
         None,
@@ -91,7 +90,7 @@ def test_a_strategy_with_one_way_to_run_may_say_it_in_its_own_table():
     text = RUNNERS.split("[projects.demo.strategies.s.runners.cloud]")[0].replace(
         'result = "osaid_review_result"',
         'result = "osaid_review_result"\ndriver = "fake"\nruns_on = "Here"\n'
-        "typical_minutes = [1, 2]\nmax_active = 1\nmax_per_user_per_day = 1",
+        "typical_minutes = [1, 2]\nmax_per_user_per_day = 1",
     )
     (runner,) = load_text(text).project("demo").strategy("s").runners
     assert (runner.key, runner.label, runner.runs_on) == ("default", "Stand-in", "Here")
@@ -102,8 +101,13 @@ def test_a_strategy_with_one_way_to_run_may_say_it_in_its_own_table():
     [
         (
             'result = "osaid_review_result"',
-            'result = "osaid_review_result"\nmax_active = 2',
+            'result = "osaid_review_result"\nmax_per_user_per_day = 2',
             "belongs",
+        ),
+        (
+            'result = "osaid_review_result"',
+            'result = "osaid_review_result"\nmax_active = 2',
+            "max_active: not a setting: GitHub Actions queues its runs itself, and this computer",
         ),
         ('runs_on = "Your own computer"', 'runs_on = "Yours"\nmax_active = 1', "starts nothing"),
         ('runs_on = "Somebody\'s machines"\n', "", 'missing "runs_on"'),
@@ -148,7 +152,7 @@ def test_the_shipped_harness_strategies_run_three_ways():
             "pump_scenario",
         ]
         assert actions.options["workflows"]["pod-dash"]["inputs"] == ["pump_setup"]
-        assert (local.driver, local.max_active) == ("local_process", 1)
+        assert (local.driver, local.max_per_user_per_day) == ("local_process", 6)
         assert local.options["command"] == ["./trio-test-harness", "job", "run"]
         assert local.options["directory_env"] == "TRIO_TEST_HARNESS_DIR"
         assert command.driver == "command"
@@ -310,5 +314,12 @@ def test_the_strategies_page_lists_each_way_to_run(local_client, settings):
     trio = html.split(">Trio</h2>")[1].split(">Loop</h2>")[0]
     names = re.findall(r'<p class="strat-runner-name">([^<]*)', trio)
     assert [n.strip() for n in names] == ["GitHub Actions", "This computer", "Command to copy"]
-    assert "1 at once · 6 per person per day" in trio
+    limits = re.findall(r"<dt>Limits</dt><dd>([^<]*)</dd>", trio)
+    # GitHub Actions: the daily limit only (GitHub queues its runs); this computer: one at a
+    # time as well; the command: none, as it starts nothing
+    assert limits == [
+        "6 per person per day",
+        "One at a time on this computer · 6 per person per day",
+    ]
+    assert "no limit applies" in trio
     assert "job run command" in trio

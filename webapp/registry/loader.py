@@ -74,15 +74,20 @@ RUNNER_KEYS = {
     "help",
     "runs_on",
     "typical_minutes",
-    "max_active",
     "max_per_user_per_day",
     "can_read_private",
     "driver",
     "connection",
+    "max_active",  # not a setting: known only so that it is refused with the reason
 }
 SHORTHAND_RUNNER_KEY = "default"
 # Only a runner that runs something itself has a duration and limits
 EXECUTING_KEYS = {"typical_minutes", "max_active", "max_per_user_per_day"}
+# How many runs go at once is not configured (runs/limits.py)
+NO_MAX_ACTIVE = (
+    "not a setting: GitHub Actions queues its runs itself, and this computer runs one test at "
+    "a time"
+)
 FIELD_KEYS = {"input", "label", "type", "help", "default", "required", "show_if"}
 FIELD_KEYS |= {"only_repos", "only_roles"}
 FIELD_TYPE_KEYS = {
@@ -374,6 +379,20 @@ def _input_table(p: _Problems, raw: object, location: str) -> dict[str, str]:
     return found
 
 
+def _no_max_active(driver: drivers.Driver) -> str:
+    """Why a runner that runs something has no `max_active`: its driver's runs are queued by the
+    machines that run them, or run on this computer, which runs one test at a time."""
+    if getattr(driver, "runs_here", False):
+        return (
+            "not a setting: this computer runs one test at a time, counted across every project "
+            "and strategy"
+        )
+    return (
+        f"not a setting: {driver.label} queues its runs itself, so the app does not limit how "
+        "many run at once"
+    )
+
+
 def _runner(
     p: _Problems,
     location: str,
@@ -417,7 +436,7 @@ def _runner(
         p.add(location, f'missing "connection" (needed by the "{driver_key}" driver)')
 
     typical: tuple[int, int] | None = None
-    max_active = max_per_user = 0
+    max_per_user = 0
     if driver.executes:
         minutes = table.get("typical_minutes")
         typical = (1, 1)
@@ -434,7 +453,8 @@ def _runner(
             )
         else:
             typical = (minutes[0], minutes[1])
-        max_active = _get_int(p, table, location, "max_active")
+        if "max_active" in table:
+            p.add(f"{location}.max_active", _no_max_active(driver))
         max_per_user = _get_int(p, table, location, "max_per_user_per_day")
     else:
         for name in sorted(EXECUTING_KEYS & set(table)):
@@ -454,7 +474,6 @@ def _runner(
         runs_on=_get_str(p, table, location, "runs_on", required=driver.executes),
         help=_get_str(p, table, location, "help", required=False) if not shorthand else "",
         typical_minutes=typical,
-        max_active=max_active,
         max_per_user_per_day=max_per_user,
         connection=connection,
         can_read_private=_repo_list(p, table, location, "can_read_private"),
@@ -472,7 +491,9 @@ def _runners(
         for name in sorted(shorthand):
             p.add(
                 f"{location}.{name}",
-                'belongs to a runner: with "runners", each runner has its own',
+                NO_MAX_ACTIVE
+                if name == "max_active"
+                else 'belongs to a runner: with "runners", each runner has its own',
             )
         raw = _table(p, table["runners"], f"{location}.runners") or {}
         if not raw:

@@ -47,7 +47,8 @@ class TestRun(models.Model):
     runner_key = models.CharField(max_length=64, blank=True, default="")
     # The strategy and its runner as they were when the run began: project name, label, summary,
     # runner_key, runner_label, runs_on, typical_minutes, driver, result (the adapter's key),
-    # capabilities, provides, driver_config, connection, max_active, max_per_user_per_day.
+    # capabilities, provides, driver_config, connection, max_per_user_per_day. An older run's may
+    # also carry max_active, which is no longer a setting and is never read.
     # Drivers read only this, never the registry.
     strategy_snapshot = models.JSONField(default=dict)
 

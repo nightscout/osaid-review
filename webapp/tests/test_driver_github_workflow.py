@@ -897,7 +897,6 @@ label = "Check"
 summary = "Runs a workflow."
 runs_on = "Somewhere"
 typical_minutes = [1, 5]
-max_active = 1
 max_per_user_per_day = 3
 driver = "github_workflow"
 connection = "main"

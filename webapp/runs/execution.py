@@ -18,7 +18,7 @@ runs nothing (it hands out a command) is always offered and never executed.
 from django.conf import settings
 from django.core.management.base import CommandError
 
-from drivers import get_driver
+from drivers import driver_keys, get_driver
 from github import GitHubError, get_gateway
 from osaid_review.localmode import LIVE_READ, LIVE_RUNS, OFFLINE, REAL_SIGN_IN
 
@@ -104,6 +104,11 @@ def runs_for_real(runner_driver: str | None = None) -> bool:
 
 def runs_here(runner_driver: str) -> bool:
     return bool(getattr(get_driver(runner_driver), "runs_here", False))
+
+
+def here_driver_keys() -> list[str]:
+    """The keys of the drivers whose runs execute on this machine."""
+    return [key for key in driver_keys() if runs_here(key)]
 
 
 def token_account() -> str | None:

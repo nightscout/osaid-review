@@ -1,5 +1,5 @@
 """A run stuck in "starting" (the process died while sending the request) is given up on after
-RUN_START_TIMEOUT_SECONDS, so it stops using up its strategy's slots."""
+RUN_START_TIMEOUT_SECONDS, so it stops keeping this computer busy."""
 
 import json
 
@@ -8,7 +8,7 @@ import pytest
 from registry import get_registry
 from runs import limits, stale
 from runs.models import START_FAILED, START_UNFINISHED, STARTING, TestRun
-from tests.follow_helpers import make_pull, make_run, scripted
+from tests.follow_helpers import make_pull, make_run, scripted, snapshot
 from tests.runs_helpers import age
 
 
@@ -80,11 +80,17 @@ def test_the_runs_list_gives_up_on_it_too(client, me, fake_pair):
     assert run.state == START_FAILED
 
 
-def test_a_stuck_run_stops_counting_against_the_strategys_slots(me, fake_pair):
+def test_a_stuck_run_stops_keeping_this_computer_busy(me, fake_pair):
     for number in (9101, 9102):
-        stuck = make_run(me, make_pull(number=number), state=STARTING)
+        stuck = make_run(
+            me,
+            make_pull(number=number),
+            state=STARTING,
+            runner_key="local",
+            strategy_snapshot=snapshot(driver="local_process"),
+        )
         age(stuck, minutes=15)
-    assert limits.active_count("trio", "simulator", "actions") == 0
+    assert limits.on_this_computer() == ()
     assert stale.expire_all() == 0  # nothing left to do
     assert TestRun.objects.filter(state=START_FAILED).count() == 2
 
@@ -98,8 +104,11 @@ def test_a_run_that_moved_on_meanwhile_is_not_overwritten(me, fake_pair):
     assert run.state == "queued"
 
 
-def test_the_shipped_slots_are_freed_by_the_same_rule(me):
+def test_the_shipped_runner_on_this_computer_is_freed_by_the_same_rule(me):
     strategy = get_registry().project("trio").strategy("simulator")
-    stuck = make_run(me, state=STARTING)
+    stuck = make_run(
+        me, state=STARTING, runner_key="local", strategy_snapshot=snapshot(driver="local_process")
+    )
     age(stuck, minutes=15)
-    assert limits.status(me, strategy, strategy.runner("actions")).active == ()
+    status = limits.status(me, strategy, strategy.runner("local"))
+    assert status.active == () and not status.busy

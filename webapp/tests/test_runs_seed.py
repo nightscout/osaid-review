@@ -121,11 +121,15 @@ def test_the_retired_runs_say_so_on_the_list(seeded, local_client):
     assert html.count('<span class="tag">retired</span>') == 6
 
 
-def test_the_demo_leaves_room_to_start_a_test(seeded, local_client):
-    """Runs still going must not use up the slots of the real strategy, or nothing could be
-    started from the demo."""
+def test_the_demo_leaves_room_to_start_a_test(seeded, local_client, settings):
+    """No run still going may use this computer, which takes one test at a time, or nothing
+    could be started on it from the demo."""
     from runs import limits
 
-    assert len(limits.active_runs("trio", "simulator", "actions")) < 2
-    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
-    assert "Review and start" in html and 'btn" disabled' not in html
+    settings.LOCAL_RUNS = True
+    assert limits.on_this_computer() == ()
+    for runner in ("actions", "local"):
+        url = f"/pr/nightscout/Trio/9001/testing/?project=trio&runner={runner}"
+        html = body(local_client.get(url))
+        assert "Review and start" in html and 'btn" disabled' not in html
+        assert "This computer is free" in html and "Busy:" not in html

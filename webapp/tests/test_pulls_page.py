@@ -170,14 +170,16 @@ def test_one_option_per_strategy_across_projects_with_the_access_line(
     # more than one way to run it (a run on this computer is off in tests): named here, and
     # each one's details are in the form
     assert "Run with GitHub Actions or Command to copy" in first
+    # GitHub queues Actions runs itself, so there is nothing to say about how many run at once
     assert (
-        "Self-hosted macOS workers, through jwoglom/trio-test-harness · usually 30 to 90 minutes "
-        "· 0 of 2 slots in use"
+        "Self-hosted macOS workers, through jwoglom/trio-test-harness · usually 30 to 90 "
+        "minutes</p>"
     ) in html
+    assert "slots in use" not in html
     assert first.endswith("You can start this: you are in nightscout/trio-codeowners")
     second = option_text(html, "loop/check")
     assert second.startswith("Loop · Build check Builds the pull request and starts it.")
-    assert "Some machines · usually 5 to 10 minutes · 0 of 3 slots in use" in second
+    assert "Some machines · usually 5 to 10 minutes View only." in second
     assert "View only. Starting Loop tests needs write access to LoopKit/LoopWorkspace." in second
     assert 'role="radiogroup"' in html
 
@@ -234,7 +236,6 @@ label = "Root only"
 summary = "Only the main repository."
 runs_on = "Elsewhere"
 typical_minutes = [1, 2]
-max_active = 1
 max_per_user_per_day = 1
 driver = "fake"
 result = "osaid_review_result"

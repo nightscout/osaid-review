@@ -1,62 +1,55 @@
-"""How many runs a way of running a test takes at once, and how many one person may start in a
-day.
+"""How many runs may go at once, and how many one person may start in a day.
 
-Both limits belong to a strategy's runner (GitHub Actions has machines of its own; this computer
-is one machine) and are counted from the saved runs of that strategy and runner. `max_active`
-counts runs that are starting, queued or in progress, across everybody. `max_per_user_per_day`
-counts what one person started in the last 24 hours, not counting runs that could not start
-(nothing ran). An active run of the same pull request, run the same way with the same form
-values, is not started twice.
+How many run at once depends on where they run, not on the runner's settings:
+
+- GitHub Actions (and any driver whose machines are elsewhere): no limit here. GitHub queues the
+  runs itself.
+- This computer (a driver that `runs_here`): one test at a time, counted across every project and
+  strategy, because they all share one machine. Any active run of a runner whose driver runs
+  here blocks starting another. A run the local stand-in executed in its place (offline mode)
+  counts too: its snapshot keeps the runner's own driver, so offline mode shows the rule working.
+
+"Active" is starting, queued or in progress. `max_per_user_per_day` belongs to a strategy's runner
+and counts what one person started that way in the last 24 hours, not counting runs that could
+not start (nothing ran). An active run of the same pull request, run the same way with the same
+form values, is not started twice.
 """
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 from pulls.text import clock_time
 from registry.model import Runner, Strategy
 
 from . import stale
+from .execution import here_driver_keys, runs_here
 from .models import ACTIVE_STATES, START_FAILED, TestRun
 
 WINDOW = timedelta(hours=24)
-_NUMBER_WORDS = (
-    "No",
-    "One",
-    "Two",
-    "Three",
-    "Four",
-    "Five",
-    "Six",
-    "Seven",
-    "Eight",
-    "Nine",
-    "Ten",
-)
+HERE_FREE = "This computer is free"
+HERE_BUSY = "Busy: a test is already running on this computer"
 
 
-def active_runs(project_key: str, strategy_key: str, runner_key: str) -> list[TestRun]:
-    stale.expire_all()  # a run stuck in "starting" must not hold a slot for good
-    return list(
-        TestRun.objects.filter(
-            project_key=project_key,
-            strategy_key=strategy_key,
-            runner_key=runner_key,
-            state__in=ACTIVE_STATES,
-        ).order_by("created_at", "id")
+def on_this_computer() -> tuple[TestRun, ...]:
+    """The active runs that use this computer, oldest first: those executed by a driver that runs
+    here, and those its runner meant to run here that the stand-in executed instead."""
+    stale.expire_all()  # a run stuck in "starting" must not keep the computer busy for good
+    return _active_here()
+
+
+def _active_here() -> tuple[TestRun, ...]:
+    keys = here_driver_keys()
+    if not keys:
+        return ()
+    return tuple(
+        TestRun.objects.filter(state__in=ACTIVE_STATES)
+        .filter(Q(driver_used__in=keys) | Q(strategy_snapshot__driver__in=keys))
+        .order_by("created_at", "id")
     )
-
-
-def active_count(project_key: str, strategy_key: str, runner_key: str) -> int:
-    stale.expire_all()
-    return TestRun.objects.filter(
-        project_key=project_key,
-        strategy_key=strategy_key,
-        runner_key=runner_key,
-        state__in=ACTIVE_STATES,
-    ).count()
 
 
 def _counted_today(user: Any, project_key: str, strategy_key: str, runner_key: str):
@@ -78,21 +71,17 @@ def _plural(noun: str, count: int) -> str:
     return noun if count == 1 else f"{noun}s"
 
 
-def _number(count: int) -> str:
-    return _NUMBER_WORDS[count] if count < len(_NUMBER_WORDS) else str(count)
-
-
 @dataclass(frozen=True)
 class LimitStatus:
     label: str
-    max_active: int
     max_per_user: int
-    active: tuple[TestRun, ...] = field(default=())
+    here: bool = False  # the runner runs on this computer, so one test at a time
+    active: tuple[TestRun, ...] = field(default=())  # for a runner here: the runs using it
     counted: tuple[TestRun, ...] = field(default=())
 
     @property
     def busy(self) -> bool:
-        return len(self.active) >= self.max_active
+        return self.here and bool(self.active)
 
     @property
     def used_up(self) -> bool:
@@ -117,11 +106,7 @@ class LimitStatus:
 
     @property
     def busy_message(self) -> str:
-        count = len(self.active)
-        return (
-            f"{_number(count)} {_plural(self.label, count)} "
-            f"{'is' if count == 1 else 'are'} running, which is the most its machines take at once."
-        )
+        return f"{HERE_BUSY}."
 
     @property
     def used_up_message(self) -> str:
@@ -141,13 +126,14 @@ class LimitStatus:
 
 
 def status(user: Any, strategy: Strategy, runner: Runner) -> LimitStatus:
-    keys = (strategy.project_key, strategy.key, runner.key)
+    stale.expire_all()  # a run stuck in "starting" is given up on before anything is counted
+    here = runs_here(runner.driver)
     return LimitStatus(
         label=strategy.label,
-        max_active=runner.max_active,
         max_per_user=runner.max_per_user_per_day,
-        active=tuple(active_runs(*keys)),
-        counted=tuple(_counted_today(user, *keys)),
+        here=here,
+        active=_active_here() if here else (),
+        counted=tuple(_counted_today(user, strategy.project_key, strategy.key, runner.key)),
     )
 
 

@@ -1,5 +1,6 @@
-# `python manage.py demo_limits busy`: a second run of the Simulator test that is going. The
-# seeded demo already has one, and the strategy takes two at once, so its slots are all busy.
+# `python manage.py demo_limits busy`: a run of Trio's Simulator test on this computer that is
+# going. This computer runs one test at a time, across every project and strategy, so every
+# "This computer" option (Loop's too) reads busy and links to it. GitHub Actions stays open.
 # Keys start with "pressure-": `demo_limits clear` removes exactly those. Invented data.
 # See fixtures/seed_runs.toml for how a run is described.
 
@@ -8,6 +9,7 @@ key = "pressure-busy"
 pull = "nightscout/Trio#9001"
 project = "trio"
 strategy = "simulator"
+runner = "local"
 user = "sample-contributor"
 hours_ago = 0.3
 state = "running"

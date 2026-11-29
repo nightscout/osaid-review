@@ -18,7 +18,6 @@ PR = "/pr/jwoglom/TandemKit/9004/"
 TEST = PR + "test/"
 START = PR + "test/start/"
 BASE = {"project": "trio", "strategy": "simulator"}
-ROOMY = FORKS_ON.replace("max_active = 2", "max_active = 50")
 
 
 def ask(client, path=TEST, **values):
@@ -43,7 +42,7 @@ def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client
     assert 'name="f_pump" value="faketandem"' in html  # TandemKit offers the emulated pump
     assert "Review and start" in html
     assert "You have 6 of 6 Simulator tests left today" in html
-    assert "0 of 2 slots in use" in html
+    assert "slots in use" not in html and "at once" not in html  # GitHub queues Actions runs
     assert 'data-show-if="{&quot;pump&quot;:[&quot;faketandem&quot;]}"' in html
     assert 'name="f_trio"' in html  # an "other" repository takes the Trio branch
     assert "hidden>" not in html.split('id="form-s-trio-simulator"')[1].split(">")[0] + ">"
@@ -94,7 +93,6 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_active = 1
 max_per_user_per_day = 2
 driver = "fake"
 result = "osaid_review_result"
@@ -284,7 +282,6 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert f'href="/runs/{run.pk}/"' in html and "Queued" in html
     assert "You have 5 of 6 Simulator tests left today" in html
-    assert "1 of 2 slots in use" in html
 
 
 def test_a_run_moves_through_its_states_and_the_page_follows(local_client):
@@ -324,9 +321,9 @@ def test_a_refused_start_is_kept_as_could_not_start_and_does_not_count(local_cli
     page = body(local_client.get(run.path))
     assert "Could not start." in page and page.count("Nothing ran.") == 1
     assert 'href="/pr/jwoglom/TandemKit/9004/?project=trio"' in page
-    # it takes no slot and uses none of the day's starts
+    # it uses none of the day's starts
     html = body(local_client.get(PR + "testing/?project=trio"))
-    assert "You have 6 of 6 Simulator tests left today" in html and "0 of 2 slots in use" in html
+    assert "You have 6 of 6 Simulator tests left today" in html
     assert ">Could not start<" in html  # in the table of tests of this pull request
 
 
@@ -430,38 +427,31 @@ def test_live_runs_banner_copes_with_a_token_that_cannot_be_looked_up(
 # ---------------------------------------------------------------- limits
 
 
-def test_all_slots_busy_refuses_with_links_to_the_runs(local_client):
-    start(local_client, f_agent_minutes="15")
-    start(local_client, f_agent_minutes="45")
-    first, second = TestRun.objects.order_by("id")
-    response = start(local_client, f_agent_minutes="60")
-    assert response.status_code == 429
-    html = body(response)
-    assert "Two Simulator tests are running, which is the most its machines take at once." in html
-    assert f'href="{first.path}"' in html and f'href="{second.path}"' in html
-    assert TestRun.objects.count() == 2
-    # the form is drawn with its button off
-    assert re.search(r'data-blocked="actions" disabled>Review and start', html)
-    # the confirm step stops there too, back at the form
-    assert ask(local_client, f_agent_minutes="60").status_code == 429
-    refused = AuditEvent.objects.filter(action="start_refused")
-    assert refused.count() == 1  # the start; the confirm step is not a start
-    assert "Two Simulator tests are running" in refused.get().detail
-    assert refused.get().pull == first.pull  # linked to the pull request it refused
+def test_github_actions_has_no_limit_on_how_many_run_at_once(local_client):
+    """GitHub queues Actions runs itself: three going, a fourth still starts."""
+    for minutes in ("15", "30", "45"):
+        assert start(local_client, f_agent_minutes=minutes).status_code == 302
+    assert TestRun.objects.filter(state="queued").count() == 3
+    html = body(local_client.get(PR + "testing/?project=trio"))
+    assert "Busy:" not in html and "slots in use" not in html
+    assert not re.search(r'data-blocked="[^"]*actions[^"]*"', html)
+    assert start(local_client, f_agent_minutes="60").status_code == 302
+    assert TestRun.objects.count() == 4
 
 
-def test_a_finished_run_gives_its_slot_back(local_client):
-    start(local_client, f_agent_minutes="15")
-    start(local_client, f_agent_minutes="45")
-    run = TestRun.objects.order_by("id").first()
+def test_a_finished_run_on_this_computer_frees_it(local_client, settings):
+    settings.LOCAL_RUNS = True
+    start(local_client, runner="local", f_agent_minutes="15")
+    assert start(local_client, runner="local", f_agent_minutes="45").status_code == 429
+    run = TestRun.objects.get()
     while run.is_active:
         execution.advance(run)
         run.refresh_from_db()
-    assert start(local_client, f_agent_minutes="60").status_code == 302
+    assert start(local_client, runner="local", f_agent_minutes="45").status_code == 302
 
 
 def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, use_registry):
-    use_registry(ROOMY.replace("max_per_user_per_day = 6", "max_per_user_per_day = 2"))
+    use_registry(FORKS_ON.replace("max_per_user_per_day = 6", "max_per_user_per_day = 2"))
     start(local_client, f_agent_minutes="15")
     start(local_client, f_agent_minutes="45")
     first = TestRun.objects.order_by("id").first()
@@ -486,7 +476,7 @@ def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, us
 def test_the_personal_limit_is_per_person_and_per_strategy_and_ignores_starts_that_failed(
     local_client, use_registry
 ):
-    use_registry(ROOMY.replace("max_per_user_per_day = 6", "max_per_user_per_day = 1"))
+    use_registry(FORKS_ON.replace("max_per_user_per_day = 6", "max_per_user_per_day = 1"))
     start(local_client, outcome="could-not-start")
     assert start(local_client, f_agent_minutes="15").status_code == 302  # the failed one is free
     assert start(local_client, f_agent_minutes="45").status_code == 429
@@ -497,7 +487,7 @@ def test_the_personal_limit_is_per_person_and_per_strategy_and_ignores_starts_th
 def test_the_same_pull_request_with_the_same_options_is_not_started_twice(
     local_client, use_registry
 ):
-    use_registry(ROOMY)
+    use_registry(FORKS_ON)
     start(local_client, f_agent_instructions="look", f_agent_minutes="15")
     run = only_run()
     for path in (TEST, START):
@@ -554,7 +544,6 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_active = 3
 max_per_user_per_day = 5
 driver = "fake"
 result = "osaid_review_result"

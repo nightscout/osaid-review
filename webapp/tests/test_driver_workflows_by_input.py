@@ -73,7 +73,6 @@ max_length = 100
 driver = "github_workflow"
 runs_on = "Somewhere"
 typical_minutes = [1, 5]
-max_active = 1
 max_per_user_per_day = 3
 connection = "main"
 repo = "example-org/runner"

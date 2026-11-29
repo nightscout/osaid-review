@@ -63,13 +63,15 @@ result = "osaid_review_result"      # a registered result adapter
 #   fake             local mode's stand-in, which walks a run through its states
 # A strategy with one way to run may instead write its runner's keys in its own table (`driver`,
 # `runs_on`, ...); that runner's key is then "default" and its label its driver's.
+# How many runs go at once is not a setting (a `max_active` is refused): GitHub queues Actions
+# runs itself, and local_process runs one test at a time on this computer, counted across every
+# project and strategy. Only how many one person may start in a day is set, per runner.
 [projects.example-project.strategies.nightly-check.runners.actions]
 driver = "github_workflow"
 label = "GitHub Actions"            # optional; default: the driver's own name
 help = "Optional: anything more a person should know before choosing it."
 runs_on = "Whose machines it runs on"
 typical_minutes = [10, 30]          # [least, most], whole minutes (not for `command`)
-max_active = 2                      # runs this way at once, 1 or more (not for `command`)
 max_per_user_per_day = 5            # runs one person may start this way in 24 hours (likewise)
 can_read_private = []               # private repositories its machines can clone (default [])
 connection = "runner"               # a connection above; required by drivers that call GitHub
@@ -98,7 +100,6 @@ rename = { target = "app_ref" }     # optional: send an input under the workflow
 driver = "local_process"
 runs_on = "This computer"
 typical_minutes = [10, 30]
-max_active = 1
 max_per_user_per_day = 5
 # local_process's own keys. The command runs in `directory` with a small environment (never
 # this app's secrets), gets each input as `input_flag` name=value, then `output_flag` and a

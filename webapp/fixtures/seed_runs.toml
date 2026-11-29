@@ -84,9 +84,10 @@ failure_reason = "GitHub answered 422. Nothing ran."
 options = [{ label = "Devices", value_label = "iPhone" }]
 field_values = { devices = "phone" }
 
-# The runs that are still going and the invented strategy below share a project that has no
-# strategy of its own, so they do not use up the slots of the real one (a demo that blocked
-# starting a test would be no demo).
+# None of the runs that are still going ran on this computer, which takes one test at a time, so
+# none of them stops a test from being started (a demo that blocked starting a test would be no
+# demo). Most of them, and the invented strategy below, share a project that has no strategy of
+# its own, so they are not the same run as one started on a real strategy either.
 [[runs]]
 key = "starting"
 pull = "nightscout/nocturne#9020"

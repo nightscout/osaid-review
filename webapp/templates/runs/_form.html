@@ -1,6 +1,7 @@
 {% comment %}
 The form of one strategy, as a card: the strategy (when it is the only one, so the picker is not drawn), how to run it, its fields, and the button.
 Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. Shown when its picker entry is selected.
+A runner on this computer says whether it is free, beside where it runs; when it is busy, a banner there says so and links to the run using it. A day's starts used up is said above the button.
 Each runner's details, help and limits carry data-for-runner; the page shows the selected runner's and sets the one button's words and whether it is disabled (static/js/app.js). Without JavaScript the selected runner's are shown and the server goes by the radio sent.
 {% endcomment %}
 {% load repo_tags %}
@@ -36,11 +37,21 @@ Each runner's details, help and limits carry data-for-runner; the page shows the
     </fieldset>
 {% for choice in option.runners %}
     <div class="runner-info" data-for-runner="{{ choice.option.key }}"{% if not choice.selected %} hidden{% endif %}>
-{% if choice.option.meta %}
-      <p class="run-card-meta">{{ choice.option.meta }}</p>
+{% if choice.option.details %}
+      <p class="run-card-meta">{{ choice.option.details }}</p>
 {% endif %}
 {% if not choice.option.starts %}
       <p class="run-card-meta">Gives you a command to run on your own computer, with your own access. Nothing runs here.</p>
+{% endif %}
+{% if choice.limits.busy %}
+      <div class="banner warn" role="status">
+        <p>{{ choice.limits.busy_message }}</p>
+        <ul class="plain">
+{% for active in choice.limits.active %}
+          <li><a href="{{ active.path }}">{{ active.project_name }} · {{ active.label }} on {% repo_label active.repo %} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
+{% endfor %}
+        </ul>
+      </div>
 {% endif %}
 {% if choice.option.help %}
       <p class="hint">{{ choice.option.help }}</p>
@@ -53,16 +64,9 @@ Each runner's details, help and limits carry data-for-runner; the page shows the
 {% include "runs/_field.html" %}
 {% endfor %}
   </div>
-{% for choice in option.runners %}{% if choice.blocked %}
+{% for choice in option.runners %}{% if choice.limits.used_up %}
   <div class="banner warn run-card-banner" role="status" data-for-runner="{{ choice.option.key }}"{% if not choice.selected %} hidden{% endif %}>
-    <p>{{ choice.blocked }}</p>
-{% if choice.limits.busy %}
-    <ul class="plain">
-{% for active in choice.limits.active %}
-      <li><a href="{{ active.path }}">{% repo_label active.repo %} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
-{% endfor %}
-    </ul>
-{% endif %}
+    <p>{{ choice.limits.used_up_message }}</p>
   </div>
 {% endif %}{% endfor %}
   <div class="run-card-foot">

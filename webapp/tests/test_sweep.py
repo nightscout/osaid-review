@@ -41,6 +41,11 @@ def runner():
     return strategy().runner("actions")
 
 
+def here():
+    """The runner on this computer, which `demo_limits busy` keeps busy."""
+    return strategy().runner("local")
+
+
 # ---------------------------------------------------------------- the demo configuration
 
 
@@ -91,14 +96,20 @@ def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
 # ---------------------------------------------------------------- demo_limits
 
 
-def test_busy_fills_the_strategys_slots_and_clear_empties_them(seeded):
-    assert not limits.status(user("example-dev"), strategy(), runner()).busy
+def test_busy_keeps_this_computer_busy_for_every_project_and_clear_frees_it(seeded):
+    from registry import get_registry
+
+    loop = get_registry().project("loop").strategy("simulator")
+    assert not limits.status(user("example-dev"), strategy(), here()).busy
     call_command("demo_limits", "busy")
     call_command("demo_limits", "busy")  # idempotent
-    status = limits.status(user("example-dev"), strategy(), runner())
-    assert status.busy and len(status.active) == 2 and "most its machines take" in status.blocked
+    status = limits.status(user("example-dev"), strategy(), here())
+    assert status.busy and len(status.active) == 1
+    assert status.blocked == "Busy: a test is already running on this computer."
+    assert limits.status(user("example-dev"), loop, loop.runner("local")).busy  # the same Mac
+    assert not limits.status(user("example-dev"), strategy(), runner()).busy  # GitHub queues
     call_command("demo_limits", "clear")
-    assert not limits.status(user("example-dev"), strategy(), runner()).busy
+    assert not limits.status(user("example-dev"), strategy(), here()).busy
 
 
 def test_used_up_uses_up_example_devs_day_and_only_theirs(seeded):
@@ -120,7 +131,8 @@ def test_clear_leaves_the_seeded_demo_alone(seeded):
     assert TestRun.objects.count() == before
 
 
-def test_the_pages_say_it_and_the_button_is_off(seeded, local_client):
+def test_the_pages_say_it_and_the_button_is_off(seeded, local_client, settings):
+    settings.LOCAL_RUNS = True
     call_command("demo_limits", "used-up")
     html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert "You have started 6 Simulator tests in the last 24 hours." in html
@@ -128,8 +140,11 @@ def test_the_pages_say_it_and_the_button_is_off(seeded, local_client):
     assert 'data-blocked="actions" disabled>Review and start</button>' in html
     call_command("demo_limits", "clear")
     call_command("demo_limits", "busy")
-    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
-    assert "Two Simulator tests are running, which is the most its machines take at once." in html
+    busy = TestRun.objects.get(driver_state__seeded="pressure-busy")
+    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio&runner=local"))
+    assert "Busy: a test is already running on this computer." in html
+    assert f'href="{busy.path}"' in html
+    assert 'data-blocked="local" disabled>Review and start</button>' in html
 
 
 def test_it_works_in_local_mode_only(db):

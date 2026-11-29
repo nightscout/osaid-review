@@ -41,7 +41,6 @@ label = "Workflow test"
 summary = "Runs a workflow."
 runs_on = "A hosted runner"
 typical_minutes = [5, 10]
-max_active = 2
 max_per_user_per_day = 4
 driver = "github_workflow"
 connection = "main"
@@ -112,7 +111,6 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_active = 1
 max_per_user_per_day = 1
 driver = "fake"
 result = "osaid_review_result"
@@ -152,7 +150,7 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     assert "You have 5 of 6 Simulator tests left today" in simulator_form
     assert re.search(r"data-runner-button[^>]* disabled>Review and start", quick_form)
     assert "disabled" not in simulator_form
-    assert "1 of 1 slots in use" in html and "1 of 2 slots in use" in html
+    assert "slots in use" not in html  # neither runs on this computer: no limit at once
     # the table names the strategy that ran each, and the next start is refused for quick only
     table = html.split("Tests of this pull request")[1]
     assert "Trio · Quick check" in table and "Trio · Simulator test" in table

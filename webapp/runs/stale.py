@@ -1,8 +1,9 @@
 """A run that stayed "starting": the process that was sending the request died before it could
-say whether GitHub accepted it. Nothing else would ever move such a run, and it would use up its
-strategy's slots for good, so after START_TIMEOUT_SECONDS (RUN_START_TIMEOUT_SECONDS in the
-settings) it becomes "could not start". The text does not claim that nothing ran: the request may
-have gone through, so it sends the person to the strategy's own page.
+say whether GitHub accepted it. Nothing else would ever move such a run, and it would count as
+active for good (a run on this computer would keep it busy), so after START_TIMEOUT_SECONDS
+(RUN_START_TIMEOUT_SECONDS in the settings) it becomes "could not start". The text does not
+claim that nothing ran: the request may have gone through, so it sends the person to the
+strategy's own page.
 
 Held demo runs (driver_state["hold"]) are left as they are.
 """

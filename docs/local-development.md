@@ -120,7 +120,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Workflows held for approval: `/pr/nightscout/nocturne/9020/`. A banner at the top of the rail, and "No checks on this commit."
 - [ ] Any other pull request has a conversation and checks invented from its name, so every tab has something to show. "Simulate GitHub outage" (page footer, from a second window as above): the saved description appears as plain text, the heading says GitHub could not be reached, and a pull request never opened before gives the "could not be reached" page.
 - [ ] Agentic testing: the form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. TandemKit's only pump is the emulated Tandem one, so Pump setup and Pump history are there; on `/pr/nightscout/Trio/9001/testing/`, choose an emulated Omnipod and Pump setup appears.
-- [ ] Run with: "GitHub Actions", "This computer" and "Command to copy" on the same form; each shows where it runs and its own limit, and the button reads "Show the command" for the last. "Show the command" opens a page with the command and a Copy button, and starts nothing.
+- [ ] Run with: "GitHub Actions", "This computer" and "Command to copy" on the same form; each shows where it runs, "This computer" whether it is free, and the two that start something how many tests you have left today; the button reads "Show the command" for the last. GitHub Actions has no limit on how many run at once: GitHub queues them. "Show the command" opens a page with the command and a Copy button, and starts nothing.
 - [ ] Loop's option beside Trio's, view only for `example-dev` (who still gets its command): the same page.
 - [ ] Earlier tests, with "newer commits": the same page.
 - [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`. The form offers only "Command to copy".
@@ -130,8 +130,8 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.
 - [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/testing/`.
 - [ ] A private repository the strategy's machines cannot read (demo configuration; `example-org/private-kit` is invented): `another-example`, `/pr/example-org/private-kit/3/testing/?project=loop`. Trio's test lists it and can read it: `/pr/example-org/private-kit/3/testing/?project=trio`.
-- [ ] All slots busy: `manage.py demo_limits busy`, then any Trio pull request as `example-dev`. The button is off and the two runs are linked.
-- [ ] Personal limit used up: `manage.py demo_limits used-up` (without `busy`), as `example-dev`. It says when the next one is available.
+- [ ] This computer busy: `manage.py demo_limits busy` (a Trio test running on this computer), then any Trio pull request as `example-dev`, or Loop's test as `another-example`, with "This computer" chosen. It reads "Busy: a test is already running on this computer" with a link to that run, and the button is off. One test at a time is counted across every project and strategy; GitHub Actions stays open. Starting a "This computer" test by hand does the same: offline, the stand-in that runs it in its place counts too.
+- [ ] Personal limit used up: `manage.py demo_limits used-up`, as `example-dev`, with GitHub Actions chosen. It says when the next one is available.
   `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.
 
 **Confirm**

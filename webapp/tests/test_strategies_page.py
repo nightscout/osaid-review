@@ -39,7 +39,10 @@ def test_the_three_shipped_projects_are_described(local_client):
     assert "Pull requests in forks of these repositories are not offered for testing." in html
     assert "Simulator test" in html
     assert "Usually takes</dt><dd>30 to 90 minutes" in html
-    assert "2 at once · 6 per person per day" in html
+    # GitHub queues Actions runs itself: only the daily limit; this computer, one at a time
+    assert "<dt>Limits</dt><dd>6 per person per day</dd>" in html
+    assert "<dt>Limits</dt><dd>One at a time on this computer · 6 per person per day</dd>" in html
+    assert "at once" not in html
     assert "Every Trio repository" in html
     assert "Gives you</dt><dd>Verdict · summary · report · comment text" in html
     assert "While it runs</dt><dd>Live steps · cancel" in html
@@ -55,7 +58,8 @@ def test_the_three_shipped_projects_are_described(local_client):
     loop = html.split(">Loop</h2>")[1].split(">Nocturne</h2>")[0]
     assert "Simulator test" in loop and "Builds Loop with the pull request" in loop
     assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in loop
-    assert "2 at once · 6 per person per day" in loop
+    assert "<dt>Limits</dt><dd>6 per person per day</dd>" in loop
+    assert "One at a time on this computer · 6 per person per day" in loop
     assert "Pull requests in forks of these repositories are not offered for testing." in loop
     # Nocturne: one repository only
     assert (

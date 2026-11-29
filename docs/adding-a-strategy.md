@@ -2,10 +2,10 @@
 
 A strategy is one way of testing a pull request in a project: a name, a description, its own
 form, and how its result is read. Its runners say how it can be run, each with whose machines
-run it and its own limits: on GitHub Actions, on the computer osaid-review runs on, or as a
-command the person copies into their own terminal. It goes in `webapp/config/projects.toml` under
-its project. No screen changes: the picker, the form, the run page and the Test strategies page
-are drawn from the block.
+run it and how many runs one person may start that way in a day: on GitHub Actions, on the
+computer osaid-review runs on, or as a command the person copies into their own terminal. It goes
+in `webapp/config/projects.toml` under its project. No screen changes: the picker, the form, the
+run page and the Test strategies page are drawn from the block.
 
 ## 1. The risk review, before anything else
 
@@ -57,8 +57,7 @@ max_length = 500
 driver = "github_workflow"
 runs_on = "Whose machines it runs on"
 typical_minutes = [10, 30]
-max_active = 2                  # at once
-max_per_user_per_day = 5
+max_per_user_per_day = 5        # runs one person may start this way in 24 hours
 can_read_private = []           # private repositories its machines can clone
 connection = "runner"
 repo = "example-org/test-runner"
@@ -76,6 +75,13 @@ input_flag = "-f"
 
 With one way to run, the runner's keys may go in the strategy's own table instead (`driver`,
 `runs_on`, ...), as the demo strategies do.
+
+How many runs go at once is not configured, and `check_config` refuses a `max_active`. GitHub
+queues Actions runs itself, so the app sets no limit on them. This computer runs one test at a
+time, counted across every project and strategy (Trio's and Loop's share one Mac): while any test
+runs on it, the form says it is busy, links to that run, and refuses to start another. A runner
+that hands out a command has no limits at all. An active run of the same pull request, run the
+same way with the same options, is never started twice.
 
 `webapp/config/projects.example.toml` has every key: each driver's (a workflow chosen by a
 field's value, the inputs a workflow takes, a command on this computer and the contract it keeps),
