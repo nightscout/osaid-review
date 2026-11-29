@@ -12,7 +12,7 @@
   </div>
 {% endif %}
 {% if saved_copy %}
-  <p class="banner warn" role="status">GitHub could not be reached just now, so this is the pull request as it was saved {{ saved_ago }}. Start test asks GitHub again, and starts nothing if GitHub cannot confirm the pull request is still open.</p>
+  <p class="banner warn" role="status">GitHub could not be reached, so this is the pull request as last saved ({{ saved_ago }}). Start test asks GitHub again, and starts nothing if GitHub cannot confirm the pull request is still open.</p>
 {% endif %}
 {% if warning %}
   <p class="banner warn caution" role="alert"><strong>{{ warning.0 }}</strong> {{ warning.1 }}</p>

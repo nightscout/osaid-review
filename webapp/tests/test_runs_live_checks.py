@@ -307,7 +307,7 @@ def test_local_mode_with_the_outage_switch_refuses_the_start(local_client):
 
 # ---------------------------------------------------------------- the confirm page
 
-SAVED_NOTE = "GitHub could not be reached just now, so this is the pull request as it was saved"
+SAVED_NOTE = "GitHub could not be reached, so this is the pull request as last saved ("
 
 
 def test_the_confirm_page_says_when_it_shows_the_saved_copy(client, gw, opened):
@@ -317,7 +317,7 @@ def test_the_confirm_page_says_when_it_shows_the_saved_copy(client, gw, opened):
     response = client.post(PR + "test/", START)
     assert response.status_code == 200
     page = body(response)
-    assert f"{SAVED_NOTE} just now." in page
+    assert f"{SAVED_NOTE}just now)." in page
     assert "Start test asks GitHub again, and starts nothing if GitHub cannot confirm" in page
     assert ">Start test</button>" in page  # the start decides
 
@@ -326,7 +326,7 @@ def test_the_confirm_page_says_how_old_the_saved_copy_is(client, gw, opened, clo
     clock.advance(600)
     simulate_outage(True)
     page = body(client.post(PR + "test/", START))
-    assert f"{SAVED_NOTE} 10 minutes ago." in page
+    assert f"{SAVED_NOTE}10 minutes ago)." in page
 
 
 # ---------------------------------------------------------------- cancel
