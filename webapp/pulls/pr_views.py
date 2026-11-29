@@ -6,14 +6,20 @@ shows through `PullData`, which keeps GitHub's answers briefly so moving between
 A view reads everything before the template is drawn, so the heading's notice that GitHub could
 not be reached covers the whole page. Starting a test lives on the Agentic testing tab; the
 runs views draw it again (with the person's choices) through `render_pull`.
+
+The address names the repository as it is called now. One that names it by a name it had before
+a rename or a transfer is sent on to the same tab under the name now (`follows_renames`).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import wraps
 from typing import Any
 from urllib.parse import urlencode
 
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
+from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_safe
 
 from accounts.access import project_decisions
@@ -60,6 +66,24 @@ def _unavailable(request: HttpRequest) -> HttpResponse:
     return render(request, "pulls/unavailable.html", {"title": "Pull request"}, status=503)
 
 
+def follows_renames(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """A tab whose address names the repository by a name it had redirects to the same tab,
+    with the same query, under the repository's name now."""
+
+    @wraps(view)
+    def wrapped(request: HttpRequest, owner: str, repo: str, number: str, **kwargs: Any):
+        try:
+            return view(request, owner, repo, number, **kwargs)
+        except lookup.Renamed as moved:
+            prefix = f"/pr/{owner}/{repo}/"
+            rest = request.path[len(prefix) :] if request.path.startswith(prefix) else ""
+            query = request.META.get("QUERY_STRING", "")
+            path = escape_uri_path(f"/pr/{moved.full_name}/{rest}")
+            return HttpResponseRedirect(f"{path}?{query}" if query else path)
+
+    return wrapped
+
+
 def _context_project(request: HttpRequest, resolution: Resolution, given: str | None = None) -> str:
     key = request.GET.get("project", "") if given is None else given
     return key if key in resolution.project_keys else ""
@@ -101,7 +125,7 @@ def _find(owner: str, repo: str, number: str) -> tuple[Resolution, PullRequest, 
     says it is now before anything else, so a push since the saved copy moves the head every
     later read keys on."""
     gateway = get_gateway()
-    resolution, pr = lookup.find(owner, repo, int(number), gateway)
+    resolution, pr = lookup.find(owner, repo, int(number), gateway, follow_renames=True)
     data = PullData(pr, gateway)
     data.detail()
     return resolution, pr, data
@@ -118,6 +142,7 @@ def _runs_of(pr: PullRequest, request: HttpRequest) -> list[TestRun]:
 
 
 @require_safe
+@follows_renames
 def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """The description, the conversation, and the head's checks."""
     if "rerun" in request.GET or "strategy" in request.GET:
@@ -145,6 +170,7 @@ def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRe
 
 
 @require_safe
+@follows_renames
 def commits(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """The pull request's commits, by day."""
     try:
@@ -168,6 +194,7 @@ def _diff_for(
 
 
 @require_safe
+@follows_renames
 def commit(request: HttpRequest, owner: str, repo: str, number: str, sha: str) -> HttpResponse:
     """One of the pull request's commits: its message and its diff."""
     try:
@@ -201,6 +228,7 @@ def commit(request: HttpRequest, owner: str, repo: str, number: str, sha: str) -
 
 
 @require_safe
+@follows_renames
 def checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """The checks of one commit (the head unless ?sha= names another), one of them opened."""
     try:
@@ -225,6 +253,7 @@ def checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResp
 
 
 @require_safe
+@follows_renames
 def files(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """The files the pull request changes: all commits, one (?commits=<sha>) or a range
     (?commits=<a>..<b>)."""
@@ -337,11 +366,12 @@ def render_pull(
 
 
 @require_safe
+@follows_renames
 def testing(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """`?strategy=` preselects a strategy and `?runner=` one of its runners; `?rerun=<run id>`
     fills its form from an earlier run."""
     try:
-        resolution, pr = lookup.find(owner, repo, int(number), get_gateway())
+        resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), follow_renames=True)
     except GitHubUnavailable:
         return _unavailable(request)
     selected = request.GET.get("strategy", "")

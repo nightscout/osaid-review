@@ -10,7 +10,7 @@ from django.utils.html import escape
 
 from github import GitHubUnavailable, NotFound
 from github.fixtures import FixtureGateway, Identity, simulate_outage
-from pulls.models import KnownRepo, PullRequest
+from pulls.models import PullRequest, Repository
 from runs.models import AuditEvent, TestRun
 from runs.views import CANCEL_NO_ACCESS, CANCEL_UNCONFIRMED
 from runs.views import UNCONFIRMED as PULL_UNCONFIRMED
@@ -216,7 +216,7 @@ def opened(client, me, use_registry):
     its repository are saved (and fresh)."""
     use_registry(DEPLOYED)
     assert client.get(PR + "testing/").status_code == 200
-    assert KnownRepo.objects.filter(full_name="jwoglom/TandemKit", private=False).exists()
+    assert Repository.objects.filter(full_name="jwoglom/TandemKit", private=False).exists()
 
 
 def test_a_start_reads_the_pull_request_and_its_repository_however_fresh_the_copy(
@@ -287,7 +287,7 @@ def test_a_repository_made_private_since_it_was_saved_is_seen_at_the_start(clien
     assert response.status_code == 403
     assert "cannot read this private repository" in body(response)
     assert not TestRun.objects.exists()
-    assert KnownRepo.objects.get(full_name="jwoglom/TandemKit").private is True
+    assert Repository.objects.get(full_name="jwoglom/TandemKit").private is True
 
 
 def test_local_mode_with_the_outage_switch_refuses_the_start(local_client):

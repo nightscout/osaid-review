@@ -6,7 +6,7 @@ from html import unescape
 import pytest
 
 from github.fixtures import FixtureGateway, simulate_outage
-from pulls.models import KnownRepo
+from pulls.models import Repository
 from tests.pulls_helpers import (
     NO_FORKS,
     PRIVATE_WITH_ALL_STRATEGIES,
@@ -234,7 +234,7 @@ def test_with_no_project_taking_forks_no_fork_is_looked_up(local_client, use_reg
     assert "None of your repositories is a fork of a project's repository." in html
     assert spy.count("user_forks") == 1
     assert [c[0] for c in spy.calls if c[0] in ("get_repo", "list_open_pulls")] == []
-    assert not KnownRepo.objects.exists()
+    assert not Repository.objects.filter(resolved_at__isnull=False).exists()
 
 
 def test_a_fork_a_project_lists_itself_is_shown_when_no_project_takes_forks(
@@ -248,7 +248,9 @@ def test_a_fork_a_project_lists_itself_is_shown_when_no_project_takes_forks(
     assert chips(html) == [("example-dev/Trio", "nightscout/Trio")]
     assert "Try a compact layout for the bolus sheet" in row(html, 12)
     assert spy.count("get_repo") == 0
-    assert list(KnownRepo.objects.values_list("full_name", flat=True)) == ["example-dev/Trio"]
+    assert list(
+        Repository.objects.filter(resolved_at__isnull=False).values_list("full_name", flat=True)
+    ) == ["example-dev/Trio"]
 
 
 def fork_of_a_fork_gateway():
@@ -271,19 +273,21 @@ def test_each_forks_parents_come_with_the_one_forks_query(local_client, use_regi
         ("example-dev/Trio-twice", "another-org/Trio"),
     ]
     assert spy.count("user_forks") == 1 and spy.count("get_repo") == 0  # no parent asked about
-    twice = KnownRepo.objects.get(full_name="example-dev/Trio-twice")
+    twice = Repository.objects.get(full_name="example-dev/Trio-twice")
     assert (twice.chain, twice.ancestor) == (
         ["another-org/Trio", "nightscout/Trio"],
         "nightscout/Trio",
     )
     # forks that cannot belong to any project are not looked up at all
-    assert sorted(KnownRepo.objects.values_list("full_name", flat=True)) == [
+    assert sorted(
+        Repository.objects.filter(resolved_at__isnull=False).values_list("full_name", flat=True)
+    ) == [
         "example-dev/Trio",
         "example-dev/Trio-twice",
         "example-dev/nocturne",
     ]
     # the forks kept in the session still carry their parents
-    KnownRepo.objects.all().delete()
+    Repository.objects.update(resolved_at=None)
     spy.reset()
     assert chips(mine(local_client)) == chips(html)
     assert spy.count("user_forks") == 0 and spy.count("get_repo") == 0

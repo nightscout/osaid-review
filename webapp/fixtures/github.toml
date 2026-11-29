@@ -4,8 +4,11 @@
 # the one private repository, which exists to exercise the private-repository paths. Bodies
 # describe interface behaviour only.
 #
-# Repositories: `installed` says whether osaid-review is installed on it. It defaults to true
-# for any repository under an organisation listed in `installed_orgs`, false otherwise.
+# Repositories: `id` is GitHub's numeric repository id, invented here (each one different).
+# `former_names` would make a repository answer to the names it had before a rename or a
+# transfer, as GitHub does. `installed` says whether osaid-review is installed on it. It
+# defaults to true for any repository under an organisation listed in `installed_orgs`, false
+# otherwise.
 # `parent` makes a repository a fork. A private repository the app is not installed on answers
 # 404, like GitHub does. Who a person is (teams, permissions) is in config/local_users.toml.
 # `updated_hours_ago` keeps the pull requests looking recent.
@@ -14,45 +17,46 @@
 # cannot be checked.
 installed_orgs = ["nightscout"]
 
-# Public repositories with nothing special about them (default branch main)
+# Public repositories with nothing special about them (default branch main), and their ids
 public_repos = [
-  "loopandlearn/CGMBLEKit",
-  "loopandlearn/dexcom-share-client-swift",
-  "loopandlearn/RileyLinkKit",
-  "loopandlearn/G7SensorKit",
-  "loopandlearn/MinimedKit",
-  "loopandlearn/LibreTransmitter",
-  "loopandlearn/TidepoolService",
-  "loopandlearn/DanaKit",
-  "loopandlearn/MedtrumKit",
-  "loopandlearn/OmnipodKit",
-  "loopandlearn/AccuChekKit",
-  "loopandlearn/EversenseKit",
-  "loopandlearn/RoundWhiteDiscKit",
-  "loopandlearn/LibreLoop",
-  "nightscout/SyaiKit",
-  "LoopKit/Loop",
-  "LoopKit/LoopKit",
-  "LoopKit/CGMBLEKit",
-  "LoopKit/dexcom-share-client-swift",
-  "LoopKit/RileyLinkKit",
-  "LoopKit/NightscoutService",
-  "LoopKit/G7SensorKit",
-  "LoopKit/TidepoolService",
-  "LoopKit/MinimedKit",
-  "LoopKit/LibreTransmitter",
-  "jbr7rr/MedtrumKit",
+  { full_name = "loopandlearn/CGMBLEKit", id = 1000001 },
+  { full_name = "loopandlearn/dexcom-share-client-swift", id = 1000002 },
+  { full_name = "loopandlearn/RileyLinkKit", id = 1000003 },
+  { full_name = "loopandlearn/G7SensorKit", id = 1000004 },
+  { full_name = "loopandlearn/MinimedKit", id = 1000005 },
+  { full_name = "loopandlearn/LibreTransmitter", id = 1000006 },
+  { full_name = "loopandlearn/TidepoolService", id = 1000007 },
+  { full_name = "loopandlearn/DanaKit", id = 1000008 },
+  { full_name = "loopandlearn/MedtrumKit", id = 1000009 },
+  { full_name = "loopandlearn/OmnipodKit", id = 1000010 },
+  { full_name = "loopandlearn/AccuChekKit", id = 1000011 },
+  { full_name = "loopandlearn/EversenseKit", id = 1000012 },
+  { full_name = "loopandlearn/RoundWhiteDiscKit", id = 1000013 },
+  { full_name = "loopandlearn/LibreLoop", id = 1000014 },
+  { full_name = "nightscout/SyaiKit", id = 1000015 },
+  { full_name = "LoopKit/Loop", id = 1000016 },
+  { full_name = "LoopKit/LoopKit", id = 1000017 },
+  { full_name = "LoopKit/CGMBLEKit", id = 1000018 },
+  { full_name = "LoopKit/dexcom-share-client-swift", id = 1000019 },
+  { full_name = "LoopKit/RileyLinkKit", id = 1000020 },
+  { full_name = "LoopKit/NightscoutService", id = 1000021 },
+  { full_name = "LoopKit/G7SensorKit", id = 1000022 },
+  { full_name = "LoopKit/TidepoolService", id = 1000023 },
+  { full_name = "LoopKit/MinimedKit", id = 1000024 },
+  { full_name = "LoopKit/LibreTransmitter", id = 1000025 },
+  { full_name = "jbr7rr/MedtrumKit", id = 1000026 },
   # Upstreams of forks that belong to no project
-  "example-org/sample-chart-lib",
-  "example-org/sample-cli-tool",
-  "example-org/sample-docs-site",
-  "example-org/sample-theme-pack",
+  { full_name = "example-org/sample-chart-lib", id = 1000027 },
+  { full_name = "example-org/sample-cli-tool", id = 1000028 },
+  { full_name = "example-org/sample-docs-site", id = 1000029 },
+  { full_name = "example-org/sample-theme-pack", id = 1000030 },
 ]
 
 # ---------------------------------------------------------------- the projects' repositories
 
 [[repos]]
 full_name = "nightscout/Trio"
+id = 1000031
 default_branch = "main"
 
 # At the project's base branch (dev), not the default one
@@ -110,6 +114,7 @@ dev = """
 
 [[repos]]
 full_name = "LoopKit/LoopWorkspace"
+id = 1000032
 default_branch = "main"
 
 [repos.gitmodules]
@@ -154,17 +159,20 @@ dev = """
 
 [[repos]]
 full_name = "nightscout/nocturne"
+id = 1000033
 default_branch = "main"
 
 # Trio's copy of a library that Loop's copy was forked from: the nearest listed ancestor wins
 [[repos]]
 full_name = "loopandlearn/LoopKit"
+id = 1000034
 default_branch = "main"
 parent = "LoopKit/LoopKit"
 
 # A pump driver the projects list by name (their `extra_repos`): public, like the rest
 [[repos]]
 full_name = "jwoglom/TandemKit"
+id = 1000035
 default_branch = "main"
 
 # Invented, and private: readable only because osaid-review is installed on it. The projects
@@ -172,6 +180,7 @@ default_branch = "main"
 # strategies there differ in whether their machines can read it
 [[repos]]
 full_name = "example-org/private-kit"
+id = 1000036
 default_branch = "main"
 private = true
 installed = true
@@ -180,17 +189,20 @@ installed = true
 
 [[repos]]
 full_name = "example-dev/Trio"
+id = 1000037
 default_branch = "main"
 parent = "nightscout/Trio"
 
 [[repos]]
 full_name = "example-dev/nocturne"
+id = 1000038
 default_branch = "main"
 parent = "nightscout/nocturne"
 
 # Private, osaid-review not installed: GitHub answers 404 and it is not listed
 [[repos]]
 full_name = "example-dev/private-kit"
+id = 1000039
 default_branch = "main"
 parent = "example-org/private-kit"
 private = true
@@ -199,31 +211,38 @@ installed = false
 # Four more forks that are not forks of anything in a project
 [[repos]]
 full_name = "example-dev/sample-chart-lib"
+id = 1000040
 parent = "example-org/sample-chart-lib"
 
 [[repos]]
 full_name = "example-dev/sample-cli-tool"
+id = 1000041
 parent = "example-org/sample-cli-tool"
 
 [[repos]]
 full_name = "example-dev/sample-docs-site"
+id = 1000042
 parent = "example-org/sample-docs-site"
 
 [[repos]]
 full_name = "example-dev/sample-theme-pack"
+id = 1000043
 parent = "example-org/sample-theme-pack"
 
 [[repos]]
 full_name = "sample-contributor/Trio"
+id = 1000044
 parent = "nightscout/Trio"
 
 [[repos]]
 full_name = "sample-contributor/nocturne"
+id = 1000045
 parent = "nightscout/nocturne"
 
 # Private, osaid-review installed
 [[repos]]
 full_name = "sample-contributor/private-kit"
+id = 1000046
 parent = "example-org/private-kit"
 private = true
 installed = true

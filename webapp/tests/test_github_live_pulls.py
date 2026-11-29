@@ -580,6 +580,22 @@ def rows_reply(nodes, has_next=False):
     }
 
 
+def test_row_facts_say_the_repositorys_name_and_id_at_no_extra_cost(gw, mocked):
+    reply = rows_reply([row_node(7)])
+    reply["data"]["repository"].update(nameWithOwner="nightscout/Trio", databaseId=1234567)
+    mocked.post(GRAPHQL, json=reply)
+    page = gw.row_facts(REPO, 1)
+    assert (page.full_name, page.repo_id) == ("nightscout/Trio", 1234567)
+    assert list(page.facts) == [7]
+    assert len(mocked.calls) == 1
+    query = json.loads(mocked.calls[0].request.body)["query"]
+    assert "nameWithOwner databaseId" in query
+    # an answer without them names nothing
+    mocked.replace(responses.POST, GRAPHQL, json=rows_reply([row_node(7)]))
+    page = gw.row_facts(REPO, 1)
+    assert (page.full_name, page.repo_id) == ("", None)
+
+
 def test_row_facts_count_checks_the_way_the_rows_show_them(gw, mocked):
     bare = row_node(
         8,

@@ -18,8 +18,14 @@ not a failure of the repository: the old facts stay, and the head commit they we
 whether they still apply.
 
 The lists' Refresh button forces a repository at most once per
-settings.PULLS_REFRESH_COOLDOWN_SECONDS, whoever presses it: the time is saved on RepoSync, so
-every worker and every person shares it.
+settings.PULLS_REFRESH_COOLDOWN_SECONDS, whoever presses it: the time is saved on the Repository
+row, so every worker and every person shares it.
+
+Repositories are asked for by name (the config's, `.gitmodules`', a link's), but read and saved
+by row: a name a repository had before a rename finds the row, the list is read under the name
+the row has now (so a renamed repository is not redirected every time), and what GitHub answers
+(its name and id beside each pull request, and with the facts) is recorded by
+`repositories.learn`.
 """
 
 from collections.abc import Iterable
@@ -29,13 +35,12 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models.functions import Lower
 
 from github import GitHubError, PullInfo, PullPage, get_gateway
 from github.gateway import Gateway, RowFactsPage
 
-from . import clock
-from .models import PullRequest, RepoSync
+from . import clock, repositories
+from .models import PullRequest, Repository
 
 MAX_WORKERS = 8
 
@@ -66,10 +71,6 @@ def _unique(repos: Iterable[str]) -> list[str]:
     return list(seen.values())
 
 
-def _sync_row(repo: str) -> RepoSync | None:
-    return RepoSync.objects.filter(repo__iexact=repo).first()
-
-
 def is_stale_at(moment: datetime | None) -> bool:
     """Whether something read at `moment` is older than a copy is trusted for."""
     if moment is None:
@@ -77,12 +78,18 @@ def is_stale_at(moment: datetime | None) -> bool:
     return clock.now() - moment >= timedelta(seconds=settings.PULLS_FRESH_SECONDS)
 
 
-def is_stale(row: RepoSync | None) -> bool:
+def is_stale(row: Repository | None) -> bool:
     return row is None or is_stale_at(row.fetched_at)
 
 
-def store_pull(info: PullInfo) -> PullRequest:
-    """Save one pull request as GitHub described it (a new one or an update)."""
+def store_pull(
+    info: PullInfo, *, asked: str = "", repository: Repository | None = None
+) -> PullRequest:
+    """Save one pull request as GitHub described it (a new one or an update), in `repository`,
+    else in the repository GitHub named with it (which was asked for as `asked`: see
+    `repositories.learn`)."""
+    if repository is None:
+        repository = repositories.learn(info.repo, info.repo_id, asked=asked or info.repo)
     head = info.head_repo or ""
     values = {
         "title": info.title,
@@ -102,42 +109,52 @@ def store_pull(info: PullInfo) -> PullRequest:
         "merged": info.merged,
         "seen_at": clock.now(),
     }
-    existing = PullRequest.objects.filter(repo__iexact=info.repo, number=info.number).first()
+    existing = PullRequest.objects.filter(repository=repository, number=info.number).first()
     if existing is None:
-        return PullRequest.objects.create(repo=info.repo, number=info.number, **values)
+        return PullRequest.objects.create(repository=repository, number=info.number, **values)
+    existing.repository = repository
     for field, value in values.items():
         setattr(existing, field, value)
     existing.save()
     return existing
 
 
-def _apply(repo: str, page: PullPage) -> None:
-    sync = _sync_row(repo) or RepoSync(repo=repo)
+def _apply(row: Repository, page: PullPage) -> Repository:
+    """Save the list GitHub gave for `row`, and when it was read. Returns the row it belongs
+    to: `row`, renamed if GitHub named it otherwise, or the row `row` turned out to be."""
     now = clock.now()
     with transaction.atomic():
+        if page.pulls:
+            first = page.pulls[0]  # every pull request of a list names the same repository
+            row = repositories.learn(first.repo, first.repo_id, asked=row.full_name)
         if page.pulls is not None:
             for info in page.pulls:
-                store_pull(info)
+                store_pull(info, repository=row)
             if page.complete:
                 # Only a whole list can say a pull request is gone; a cut-off one cannot
                 listed = {info.number for info in page.pulls}
-                gone = PullRequest.objects.filter(repo__iexact=repo, state="open").exclude(
+                gone = PullRequest.objects.filter(repository=row, state="open").exclude(
                     number__in=listed
                 )
                 gone.update(state="closed")
-        sync.etag = page.etag or ""
-        sync.fetched_at = now
-        sync.last_error_at = None
-        sync.save()
+        row.etag = page.etag or ""
+        row.fetched_at = now
+        row.last_error_at = None
+        Repository.objects.filter(pk=row.pk).update(
+            etag=row.etag, fetched_at=now, last_error_at=None
+        )
+    return row
 
 
-def _save_facts(repo: str, page: RowFactsPage) -> None:
+def _save_facts(row: Repository, page: RowFactsPage) -> None:
     """Keep what GitHub said about each open pull request it knows. A pull request it did not
     mention keeps its old facts."""
     now = clock.now()
     with transaction.atomic():
+        if page.full_name:
+            row = repositories.learn(page.full_name, page.repo_id, asked=row.full_name)
         for number, facts in page.facts.items():
-            PullRequest.objects.filter(repo__iexact=repo, number=number, state="open").update(
+            PullRequest.objects.filter(repository=row, number=number, state="open").update(
                 checks_state=facts.checks,
                 checks_failed=facts.failed,
                 checks_running=facts.running,
@@ -152,22 +169,20 @@ def _save_facts(repo: str, page: RowFactsPage) -> None:
             )
 
 
-def _saved(repos: Iterable[str]) -> dict[str, _Saved]:
-    """What is saved of each repository's open pull requests, in one query."""
-    names = {repo.lower(): repo for repo in repos}
-    pulls: dict[str, dict[int, tuple[str, datetime]]] = {key: {} for key in names}
-    due = dict.fromkeys(names, False)
+def _saved(ids: Iterable[int]) -> dict[int, _Saved]:
+    """What is saved of each repository's open pull requests (by row id), in one query."""
+    ids = list(ids)
+    pulls: dict[int, dict[int, tuple[str, datetime]]] = {pk: {} for pk in ids}
+    due = dict.fromkeys(ids, False)
     oldest = clock.now() - timedelta(seconds=settings.PULLS_FACTS_SECONDS)
-    rows = (
-        PullRequest.objects.annotate(lowered=Lower("repo"))
-        .filter(lowered__in=list(names), state="open")
-        .values_list("lowered", "number", "head_sha", "updated_at", "facts_sha", "facts_at")
+    rows = PullRequest.objects.filter(repository_id__in=ids, state="open").values_list(
+        "repository_id", "number", "head_sha", "updated_at", "facts_sha", "facts_at"
     )
-    for key, number, head, updated, facts_sha, facts_at in rows:
-        pulls[key][number] = (head, updated)
+    for pk, number, head, updated, facts_sha, facts_at in rows:
+        pulls[pk][number] = (head, updated)
         if facts_at is None or facts_sha != head or updated > facts_at or facts_at <= oldest:
-            due[key] = True
-    return {repo: _Saved(pulls[key], due[key]) for key, repo in names.items()}
+            due[pk] = True
+    return {pk: _Saved(pulls[pk], due[pk]) for pk in ids}
 
 
 def _facts_count(page: PullPage, saved: _Saved, force: bool) -> int:
@@ -188,18 +203,17 @@ def _facts_count(page: PullPage, saved: _Saved, force: bool) -> int:
     return 0
 
 
-def _record_failure(repo: str) -> None:
-    sync = _sync_row(repo) or RepoSync(repo=repo)
-    sync.last_error_at = clock.now()
-    sync.save()
+def _record_failure(row: Repository) -> None:
+    row.last_error_at = clock.now()
+    Repository.objects.filter(pk=row.pk).update(last_error_at=row.last_error_at)
 
 
 def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | None = None) -> None:
     """Read the open pull requests of each repository whose copy is stale (all of them, and
     their facts whatever their age, when `force`), in parallel, and save them. Never raises for
     a GitHub failure."""
-    wanted = _unique(repos)
-    _read(wanted, set(wanted) if force else set(), gateway)
+    rows = _rows(_unique(repos))
+    _read(rows, set(rows) if force else set(), gateway)
 
 
 def press_refresh(repos: Iterable[str], *, gateway: Gateway | None = None) -> datetime | None:
@@ -208,61 +222,67 @@ def press_refresh(repos: Iterable[str], *, gateway: Gateway | None = None) -> da
     as a page view leaves them (read only if stale), so a press within the cooldown asks GitHub
     nothing about them. Returns the oldest of those recent presses, for the page to say when
     they were refreshed, or None when no repository was held back."""
-    wanted = _unique(repos)
+    rows = _rows(_unique(repos))
     since = clock.now() - timedelta(seconds=settings.PULLS_REFRESH_COOLDOWN_SECONDS)
     held: list[datetime] = []
-    forced: set[str] = set()
-    for repo in wanted:
-        row = _sync_row(repo)
-        if row is not None and row.refreshed_at is not None and row.refreshed_at > since:
+    forced: set[int] = set()
+    for row in rows.values():
+        if row.refreshed_at is not None and row.refreshed_at > since:
             held.append(row.refreshed_at)
         else:
-            forced.add(repo)
-    _read(wanted, forced, gateway)
+            forced.add(row.pk)
+    _read(rows, forced, gateway)
     return min(held) if held else None
 
 
-def _read(wanted: list[str], forced: set[str], gateway: Gateway | None) -> None:
-    """Read the repositories that are stale or `forced`, and save what came back. A forced one
-    is marked refreshed before it is read, so that a press meanwhile is held back."""
-    etags: dict[str, str | None] = {}
-    for repo in wanted:
-        row = _sync_row(repo)
-        if repo in forced:
-            if row is None:
-                row = RepoSync.objects.create(repo=repo, refreshed_at=clock.now())
-            else:
-                row.refreshed_at = clock.now()
-                row.save(update_fields=["refreshed_at"])
-        if repo in forced or is_stale(row):
-            etags[repo] = (row.etag or None) if row else None
+def _rows(names: list[str]) -> dict[int, Repository]:
+    """The rows of the repositories called `names` (made for names never seen), each once
+    however many of its names were given."""
+    return {row.pk: row for row in repositories.for_names(names).values()}
+
+
+def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None) -> None:
+    """Read the repositories that are stale or `forced` (row ids), each under the name it has
+    now, and save what came back. A forced one is marked refreshed before it is read, so that a
+    press meanwhile is held back."""
+    etags: dict[int, str | None] = {}
+    for pk, row in rows.items():
+        if pk in forced:
+            row.refreshed_at = clock.now()
+            row.save(update_fields=["refreshed_at"])
+        if pk in forced or is_stale(row):
+            etags[pk] = row.etag or None
     if not etags:
         return
     gateway = gateway or get_gateway()
     saved = _saved(etags)
+    names = {pk: rows[pk].full_name for pk in etags}  # the reads touch no database
 
-    def fetch(repo: str) -> _Read:
+    def fetch(pk: int) -> _Read:
         try:
-            page = gateway.list_open_pulls(repo, etags[repo])
+            page = gateway.list_open_pulls(names[pk], etags[pk])
         except GitHubError as error:
             return _Read(error=error)
-        count = _facts_count(page, saved[repo], repo in forced)
+        count = _facts_count(page, saved[pk], pk in forced)
         if not count:
             return _Read(page=page)
         try:
-            return _Read(page=page, facts=gateway.row_facts(repo, count))
+            return _Read(page=page, facts=gateway.row_facts(names[pk], count))
         except GitHubError:
             return _Read(page=page)
 
     with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(etags))) as pool:
         results = list(zip(etags, pool.map(fetch, etags), strict=True))
-    for repo, result in results:
+    for pk, result in results:
+        # (an earlier answer may have shown this row to be another: then it is gone, and its
+        # list was that one's, saved under it by `learn`, or goes unsaved until the next read)
+        row = rows[pk]
         if result.page is None:
-            _record_failure(repo)
+            _record_failure(row)
             continue
-        _apply(repo, result.page)
+        row = _apply(row, result.page)
         if result.facts is not None:
-            _save_facts(repo, result.facts)
+            _save_facts(row, result.facts)
 
 
 @dataclass(frozen=True)
@@ -275,12 +295,7 @@ class SyncStatus:
 
 
 def status(repos: Iterable[str]) -> SyncStatus:
-    wanted = {r.lower() for r in repos}
-    rows = (
-        RepoSync.objects.annotate(lowered=Lower("repo")).filter(lowered__in=wanted)
-        if wanted
-        else []
-    )
+    rows = list({row.pk: row for row in repositories.named_many(repos).values()}.values())
     fetched = [r.fetched_at for r in rows if r.fetched_at]
     failing = [r for r in rows if r.last_error_at]
     failed_times = [r.fetched_at for r in failing if r.fetched_at]

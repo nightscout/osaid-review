@@ -4,6 +4,7 @@ import pytest
 from django.utils import timezone
 
 from pulls.models import PullRequest
+from pulls.repositories import for_name
 from registry.loader import load_path, load_text
 from registry.testing import CONNECTIONS
 from runs.inputs import build_inputs, template_values
@@ -24,7 +25,9 @@ def make_pr(repo="nightscout/Trio", number=9001, **values):
         "html_url": f"https://github.com/{repo}/pull/{number}",
     }
     fields.update(values)
-    return PullRequest.objects.update_or_create(repo=repo, number=number, defaults=fields)[0]
+    return PullRequest.objects.update_or_create(
+        repository=for_name(repo), number=number, defaults=fields
+    )[0]
 
 
 @pytest.fixture(scope="module")

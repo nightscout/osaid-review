@@ -7,7 +7,7 @@ import pytest
 from github import GitHubUnavailable
 from github.fixtures import simulate_outage
 from pulls.membership import Listings, Member, could_belong, resolve
-from pulls.models import KnownRepo
+from pulls.models import Repository
 from tests.pulls_helpers import (
     FORKS_ON,
     NO_FORKS,
@@ -155,7 +155,7 @@ def test_the_walk_happens_once(spy, forks_on, clock):
     again = resolve("SOMEONE-ELSE/trio")
     assert spy.count("get_repo") == 0
     assert members(again) == {("trio", "root", "nightscout/Trio")}
-    row = KnownRepo.objects.get(full_name="someone-else/Trio")
+    row = Repository.objects.get(full_name="someone-else/Trio")
     assert row.ancestor == "nightscout/Trio"
     assert row.memberships == [{"project": "trio", "role": "root"}]
     assert row.chain == ["example-dev/Trio", "nightscout/Trio"]
@@ -216,14 +216,14 @@ def with_parents(spy, name):
 )
 def test_named_parents_give_the_walks_answer_with_no_call(spy, forks_on, name):
     walked = resolve(name)
-    walked_row = KnownRepo.objects.get(full_name=name)
+    walked_row = Repository.objects.get(full_name=name)
     walked_chain, walked_ancestor = walked_row.chain, walked_row.ancestor
-    KnownRepo.objects.all().delete()
+    Repository.objects.update(resolved_at=None)
     spy.reset()
     told = resolve(name, known=with_parents(spy, name))
     assert spy.count("get_repo") == 0
     assert members(told) == members(walked)
-    row = KnownRepo.objects.get(full_name=name)
+    row = Repository.objects.get(full_name=name)
     assert (row.chain, row.ancestor) == (walked_chain, walked_ancestor)
 
 

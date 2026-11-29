@@ -1,6 +1,8 @@
 """Which repositories a project covers: its root, the repositories its root includes as
 submodules (with `discover = "gitmodules"`) and its extra repositories. Nothing is listed here
-by hand. What `.gitmodules` said is kept for an hour."""
+by hand. What `.gitmodules` said is kept for an hour, as rows pointing at each repository's
+Repository row; a discovered repository is given by the name its row has now (which, after a
+rename GitHub has told of, is not the one `.gitmodules` still has)."""
 
 import re
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from github.gateway import Gateway
 from registry import get_registry
 from registry.model import Project, Registry, same_repo
 
-from . import clock
+from . import clock, repositories
 from .models import ProjectRepo
 
 _NAME = r"([A-Za-z0-9_.-]+)"
@@ -70,38 +72,52 @@ def _configured(project: Project) -> dict[str, str]:
 def _cached(project: Project) -> tuple[bool, list[str]]:
     """(fresh, discovered repositories) from the saved rows. Fresh means: rows exist, none is
     older than the cache lifetime and they were saved for the config as it is now."""
-    rows = list(ProjectRepo.objects.filter(project=project.key).order_by("id"))
-    discovered = [r.repo for r in rows if r.source == "gitmodules"]
+    rows = list(
+        ProjectRepo.objects.filter(project=project.key).select_related("repository").order_by("id")
+    )
+    discovered = [r.repository.full_name for r in rows if r.source == "gitmodules"]
     if not rows:
         return False, discovered
     oldest = min(r.discovered_at for r in rows)
     fresh = clock.now() - oldest < timedelta(seconds=settings.PULLS_DISCOVERY_SECONDS)
-    saved_config = {r.repo.lower() for r in rows if r.source == "config"}
-    return fresh and saved_config == set(_configured(project)), discovered
+    return fresh and _same_config(project, rows), discovered
 
 
-def _save(project: Project, discovered: list[str]) -> None:
+def _same_config(project: Project, rows: list[ProjectRepo]) -> bool:
+    """Whether the saved rows were saved for the repositories the config names now. A repository
+    renamed since is still the one the config names by its old name."""
+    configured = _configured(project)
+    saved = {r.repository_id: r.repository.full_name.lower() for r in rows if r.source == "config"}
+    if set(saved.values()) == set(configured):
+        return True
+    found = repositories.named_many(configured.values())
+    return len(found) == len(configured) and {r.pk for r in found.values()} == set(saved)
+
+
+def _save(project: Project, discovered: list[str]) -> list[str]:
+    """Save what the project lists. Returns the discovered repositories, by their names now."""
     now = clock.now()
-    rows = [
-        ProjectRepo(
-            project=project.key,
-            repo=repo,
-            role=project.role_of(repo) or "other",
-            source="config",
-            discovered_at=now,
-        )
-        for repo in _configured(project).values()
-    ]
-    rows += [
-        ProjectRepo(
-            project=project.key, repo=repo, role="other", source="gitmodules", discovered_at=now
-        )
-        for repo in discovered
-        if project.role_of(repo) is None
-    ]
+    configured = list(_configured(project).values())
+    found = [repo for repo in discovered if project.role_of(repo) is None]
+    rows = repositories.for_names(configured + found)
+    listed: dict[int, ProjectRepo] = {}
+    for repo in configured:
+        row = rows[repo.lower()]
+        role = project.role_of(repo) or "other"
+        listed.setdefault(row.pk, ProjectRepo(repository=row, role=role, source="config"))
+    names = []
+    for repo in found:
+        row = rows[repo.lower()]
+        if row.pk not in listed:
+            listed[row.pk] = ProjectRepo(repository=row, role="other", source="gitmodules")
+            names.append(row.full_name)
+    for entry in listed.values():
+        entry.project = project.key
+        entry.discovered_at = now
     with transaction.atomic():
         ProjectRepo.objects.filter(project=project.key).delete()
-        ProjectRepo.objects.bulk_create(rows)
+        ProjectRepo.objects.bulk_create(listed.values())
+    return names
 
 
 def discovered_repos(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
@@ -121,8 +137,7 @@ def discovered_repos(project: Project, gateway: Gateway | None = None) -> tuple[
     except NotFound:
         text = None  # unreadable root: nothing to discover, and nothing to retry for an hour
     found = [r for r in parse_gitmodules(text or "") if not same_repo(r, project.root)]
-    _save(project, found)
-    return tuple(found)
+    return tuple(_save(project, found))
 
 
 def discovered_map(

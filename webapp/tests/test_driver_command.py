@@ -26,12 +26,12 @@ def test_runs_from_before_runners_get_the_key_their_strategy_now_gives_them():
     from django.contrib.auth import get_user_model
     from django.utils import timezone
 
-    from pulls.models import PullRequest
+    from pulls.models import PullRequest, Repository
     from runs.models import TestRun
 
     user = get_user_model().objects.create(username="example-dev")
     pull = PullRequest.objects.create(
-        repo="o/r",
+        repository=Repository.objects.create(full_name="o/r"),
         number=1,
         title="t",
         head_sha="a" * 40,

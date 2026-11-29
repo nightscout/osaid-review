@@ -13,7 +13,7 @@ from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from registry import describe, get_registry, repo_names
 
-from . import clock, listing, sync, text
+from . import clock, listing, repositories, sync, text
 from .listing import Filters, make_row
 from .membership import Listings, Resolution, could_belong, resolve
 from .models import PullRequest
@@ -172,9 +172,9 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
             return OpenError("unreadable", "")
         if not resolution.members:
             return _outside(resolution, gateway)
-        pr = PullRequest.objects.filter(repo__iexact=resolution.repo, number=number).first()
+        pr = repositories.saved_pull(resolution.repo, number)
         if pr is None:
-            pr = sync.store_pull(gateway.get_pull(resolution.repo, number))
+            pr = sync.store_pull(gateway.get_pull(resolution.repo, number), asked=resolution.repo)
     except GitHubUnavailable:
         return OpenError("unavailable", f"{UNREACHABLE} Try again in a moment.")
     except NotFound:
@@ -345,15 +345,17 @@ def search(request: HttpRequest) -> HttpResponse:
 
     number = NUMBER.fullmatch(query)
     if by_repo:
-        matches = Q(number=int(by_repo[3])) & Q(repo__iendswith=f"/{by_repo[2]}")
+        matches = Q(number=int(by_repo[3])) & Q(repository__full_name__iendswith=f"/{by_repo[2]}")
     elif number:
         matches = Q(number=int(number[1]))
     else:
         matches = Q(title__icontains=query) | Q(author_login__icontains=query)
     found = list(
-        PullRequest.objects.filter(matches).order_by(
-            Case(When(state="open", then=0), default=1), "-updated_at", "-number"
-        )[: MAX_RESULTS + 1]
+        PullRequest.objects.filter(matches)
+        .select_related("repository")
+        .order_by(Case(When(state="open", then=0), default=1), "-updated_at", "-number")[
+            : MAX_RESULTS + 1
+        ]
     )
     if (by_repo or number) and len(found) == 1:
         return HttpResponseRedirect(found[0].path)

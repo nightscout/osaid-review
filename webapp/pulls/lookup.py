@@ -1,11 +1,16 @@
-"""Finding the pull request a page or a POST is about, from the address."""
+"""Finding the pull request a page or a POST is about, from the address.
+
+An address names the repository by name, never by GitHub's id. A name the repository had before a
+rename or a transfer still finds it; the pages then send the browser to the address under its
+name now (`Renamed`)."""
 
 from django.http import Http404
 
 from github import GitHubUnavailable, NotFound
 from github.gateway import Gateway
+from registry.model import same_repo
 
-from . import membership, sync
+from . import membership, repositories, sync
 from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 from .prdata import PullData
@@ -22,14 +27,22 @@ class Unconfirmed(Exception):
         self.saved = saved
 
 
+class Renamed(Exception):
+    """The address names the repository by a name it had: `full_name` is its name now."""
+
+    def __init__(self, full_name: str) -> None:
+        super().__init__(f"the repository is called {full_name} now")
+        self.full_name = full_name
+
+
 def _saved(repo: str, number: int) -> PullRequest | None:
-    return PullRequest.objects.filter(repo__iexact=repo, number=number).first()
+    return repositories.saved_pull(repo, number)
 
 
 def _read(resolution: Resolution, number: int, gateway: Gateway) -> PullRequest:
     """The pull request from GitHub now, saved, and its answer handed to the page's reads."""
     detail = gateway.get_pull_detail(resolution.repo, number)
-    pr = sync.store_pull(detail.info)
+    pr = sync.store_pull(detail.info, asked=resolution.repo)
     PullData(pr, gateway).keep_detail(detail)
     return pr
 
@@ -82,10 +95,13 @@ def find(
     *,
     force: bool = False,
     strict: bool = False,
+    follow_renames: bool = False,
 ) -> tuple[Resolution, PullRequest]:
     """The repository's resolution and the pull request in it. Raises Http404 for a repository
     that belongs to no project (or cannot be read) and for a pull request that is not there, and
-    GitHubUnavailable when GitHub is needed and cannot be reached.
+    GitHubUnavailable when GitHub is needed and cannot be reached. With `follow_renames` (a page,
+    not a POST), an address that names the repository by a name it had raises Renamed, before
+    the pull request is read.
 
     `strict` (the start of a run) asks GitHub about both now, whatever is saved: the repository
     (one call: which projects it belongs to, private, fork) and the pull request (open or
@@ -103,4 +119,6 @@ def find(
         resolution = resolve(full_name, gateway=gateway)
     if not resolution.members or not resolution.readable:
         raise Http404("This repository is not part of a project.")
+    if follow_renames and not same_repo(resolution.repo, full_name):
+        raise Renamed(resolution.repo)
     return resolution, load_pull(resolution, number, gateway, force=force, strict=strict)

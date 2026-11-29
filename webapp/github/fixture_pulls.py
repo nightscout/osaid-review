@@ -292,7 +292,7 @@ class FixturePullReads:
                 deletions=record.detail.deletions,
                 people=participants(record),
             )
-        return RowFactsPage(facts)
+        return RowFactsPage(facts, full_name=repo, repo_id=self._visible(repo).info.github_id)
 
     # ---- images and videos
 

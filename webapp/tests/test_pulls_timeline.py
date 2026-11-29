@@ -17,12 +17,12 @@ from github.gateway import (
 )
 from pulls import timeline
 from pulls.checks import summarise
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 from runs.models import COMPLETED, IN_PROGRESS, START_FAILED, TestRun
 
 T0 = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 HEAD = "c" * 40
-PR = PullRequest(repo="example-org/sample-app", number=7, head_sha=HEAD)
+PR = PullRequest(repository=Repository(full_name="example-org/sample-app"), number=7, head_sha=HEAD)
 
 
 def at(minutes):

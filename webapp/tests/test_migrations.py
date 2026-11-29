@@ -3,6 +3,7 @@ rows are made the way that schema had them, and the migration is applied over th
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 
 import pytest
 from django.db import connection
@@ -79,3 +80,155 @@ def test_audit_events_are_linked_to_the_saved_pull_request_they_name():
         linked = dict(new.get_model("runs", "AuditEvent").objects.values_list("pk", "pull_id"))
         assert linked == {named.pk: pull.pk, unsaved.pk: None, bare.pk: None}
         assert other.pk not in linked.values()
+
+
+def _run(apps, pull, user):
+    return apps.get_model("runs", "TestRun").objects.create(
+        requested_by=user,
+        requested_login=user.username,
+        project_key="trio",
+        strategy_key="simulator",
+        pull=pull,
+        repo=pull.repo,
+        number=pull.number,
+        title=pull.title,
+        head_sha_at_request=pull.head_sha,
+        author_login=pull.author_login,
+        role="root",
+    )
+
+
+BEFORE_REPOSITORIES = (("pulls", "0004_refresh_cooldown"), ("runs", "0003_auditevent_pull"))
+
+
+def test_repositories_are_made_from_every_name_the_old_tables_hold():
+    with at(*BEFORE_REPOSITORIES) as db:
+        old = db.apps
+        now = timezone.now()
+        earlier = now - timedelta(hours=2)
+        known = old.get_model("pulls", "KnownRepo").objects
+        known.create(full_name="Example-Org/Sample-App", private=True, resolved_at=earlier)
+        known.create(
+            full_name="example-org/Sample-App",
+            chain=["example-org/upstream"],
+            ancestor="example-org/upstream",
+            memberships=[{"project": "trio", "role": "other"}],
+            fork=True,
+            parent="example-org/upstream",
+            resolved_at=now,
+        )
+        syncs = old.get_model("pulls", "RepoSync").objects
+        syncs.create(repo="example-org/sample-app", etag='"new"', fetched_at=now, refreshed_at=now)
+        syncs.create(repo="EXAMPLE-ORG/sample-app", etag='"old"', fetched_at=earlier)
+        syncs.create(repo="example-org/never-read", last_error_at=now)
+        listed = old.get_model("pulls", "ProjectRepo").objects
+        for project, repo in [
+            ("trio", "example-org/sample-app"),
+            ("trio", "EXAMPLE-ORG/SAMPLE-APP"),  # the same one again, in another case
+            ("loop", "example-org/sample-app"),
+            ("loop", "example-org/other"),
+        ]:
+            listed.create(project=project, repo=repo, role="other", discovered_at=now)
+        first = _pull(old, "example-org/sample-app", 1)
+        twice = _pull(old, "Example-Org/Sample-App", 1, title="Saved again in another case")
+        other = _pull(old, "example-org/other", 2)
+        lonely = _pull(old, "example-org/lonely", 3)
+        user = old.get_model("auth", "User").objects.create(username="example-dev")
+        run_one, run_twice = _run(old, first, user), _run(old, twice, user)
+        events = old.get_model("runs", "AuditEvent").objects
+        event = events.create(action="start", login="example-dev", run=run_twice, pull=twice)
+
+        new = db.to(*_latest())
+        rows = {r.full_name: r for r in new.get_model("pulls", "Repository").objects.all()}
+        # GitHub's spelling (fork resolution's latest) first; every name once, whatever its case
+        assert sorted(rows) == [
+            "example-org/Sample-App",
+            "example-org/lonely",
+            "example-org/never-read",
+            "example-org/other",
+        ]
+        assert all(r.github_id is None for r in rows.values())  # learned at the next read
+        app = rows["example-org/Sample-App"]
+        assert (app.resolved_at, app.private, app.fork, app.parent) == (
+            now,
+            False,
+            True,
+            "example-org/upstream",
+        )
+        assert app.chain == ["example-org/upstream"] and app.readable
+        assert app.memberships == [{"project": "trio", "role": "other"}]
+        assert (app.etag, app.fetched_at, app.refreshed_at) == ('"new"', now, now)
+        never = rows["example-org/never-read"]
+        assert (never.resolved_at, never.fetched_at, never.last_error_at) == (None, None, now)
+        assert rows["example-org/lonely"].resolved_at is None
+
+        pulls = new.get_model("pulls", "PullRequest").objects
+        assert dict(pulls.values_list("pk", "repository_id")) == {
+            first.pk: app.pk,
+            other.pk: rows["example-org/other"].pk,
+            lonely.pk: rows["example-org/lonely"].pk,
+        }
+        runs = new.get_model("runs", "TestRun").objects
+        assert dict(runs.values_list("pk", "pull_id")) == {
+            run_one.pk: first.pk,
+            run_twice.pk: first.pk,  # the copy saved twice is kept once, with both runs
+        }
+        assert runs.get(pk=run_twice.pk).repo == "Example-Org/Sample-App"  # what was tested
+        assert new.get_model("runs", "AuditEvent").objects.get(pk=event.pk).pull_id == first.pk
+        projects = new.get_model("pulls", "ProjectRepo").objects
+        assert sorted(projects.values_list("project", "repository__full_name")) == [
+            ("loop", "example-org/Sample-App"),
+            ("loop", "example-org/other"),
+            ("trio", "example-org/Sample-App"),
+        ]
+
+
+def test_the_repository_migration_runs_on_an_empty_database_and_back():
+    with at(*BEFORE_REPOSITORIES) as db:
+        new = db.to(*_latest())
+        assert not new.get_model("pulls", "Repository").objects.exists()
+        old = db.to(*BEFORE_REPOSITORIES)
+        assert not old.get_model("pulls", "KnownRepo").objects.exists()
+
+
+def test_backwards_the_names_go_back_where_they_were():
+    with at(*_latest()) as db:
+        new = db.apps
+        now = timezone.now()
+        repositories = new.get_model("pulls", "Repository").objects
+        row = repositories.create(
+            full_name="example-org/sample-app", github_id=4242, resolved_at=now, etag='"e"'
+        )
+        other = repositories.create(full_name="example-org/other")
+        pulls = []
+        for repository in (row, other):  # the same number in two repositories
+            pulls.append(
+                new.get_model("pulls", "PullRequest").objects.create(
+                    repository=repository,
+                    number=5,
+                    title="A change",
+                    author_login="example-dev",
+                    head_ref="change",
+                    head_sha="a" * 40,
+                    base_ref="main",
+                    updated_at=now,
+                    seen_at=now,
+                )
+            )
+            new.get_model("pulls", "ProjectRepo").objects.create(
+                project="trio", repository=repository, role="other", discovered_at=now
+            )
+        old = db.to(*BEFORE_REPOSITORIES)
+        saved = old.get_model("pulls", "PullRequest").objects
+        assert [saved.get(pk=p.pk).repo for p in pulls] == [
+            "example-org/sample-app",
+            "example-org/other",
+        ]
+        assert sorted(
+            old.get_model("pulls", "ProjectRepo").objects.values_list("repo", flat=True)
+        ) == [
+            "example-org/other",
+            "example-org/sample-app",
+        ]
+        assert old.get_model("pulls", "KnownRepo").objects.get().resolved_at == now
+        assert old.get_model("pulls", "RepoSync").objects.get().etag == '"e"'

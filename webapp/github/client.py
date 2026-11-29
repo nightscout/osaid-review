@@ -60,6 +60,14 @@ valid_name = _name
 split_repo = _split
 
 
+def github_id(value: Any) -> int | None:
+    """A repository's numeric id as GitHub sent it (REST `id`, GraphQL `databaseId`), or None
+    for anything that is not a positive integer."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
 # A repository's lists, addressed by name (ours) and by id (GitHub's links to later pages)
 _BY_NAME = re.compile(r"/repos/[^/]+/[^/]+(/.*)?")
 _BY_ID = re.compile(r"/repositories/[0-9]+(/.*)?")

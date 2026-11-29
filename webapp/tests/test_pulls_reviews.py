@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from github.gateway import COMMENT, REVIEW, Participant, Timeline, TimelineEvent
 from github.people import participants
 from pulls import reviews
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 
 HEAD = "a" * 40
 T0 = datetime(2026, 11, 1, tzinfo=UTC)
@@ -17,8 +17,8 @@ def at(hours):
 
 def pull(**fields):
     """A pull request by example-dev (invented), not saved."""
-    return PullRequest(repo="example-org/app", number=1, head_sha=HEAD, author_login="example-dev",
-                       **fields)  # fmt: skip
+    return PullRequest(repository=Repository(full_name="example-org/app"), number=1, head_sha=HEAD,
+                       author_login="example-dev", **fields)  # fmt: skip
 
 
 def current(**fields):

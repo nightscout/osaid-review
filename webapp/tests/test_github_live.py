@@ -131,6 +131,25 @@ def test_a_renamed_repository_is_followed_on_the_api_only(gw, mocked):
     assert gw.get_repo("old/name").full_name == "new/name"
 
 
+def test_a_repository_read_says_githubs_id_for_it(gw, mocked):
+    mocked.get(f"{API}/repos/nightscout/Trio", json=repo_json(id=1234567))
+    assert gw.get_repo("nightscout/Trio").github_id == 1234567
+    mocked.get(f"{API}/repos/a/b", json=repo_json("a/b", id="1234567"))  # not a number: unknown
+    assert gw.get_repo("a/b").github_id is None
+
+
+def test_a_renamed_repository_read_names_it_now_with_its_id(gw, mocked):
+    mocked.get(
+        f"{API}/repos/old/name",
+        status=301,
+        headers={"Location": f"{API}/repositories/42"},
+    )
+    mocked.get(f"{API}/repositories/42", json=repo_json("new/name", id=42))
+    repo = gw.get_repo("old/name")
+    assert (repo.full_name, repo.github_id) == ("new/name", 42)
+    assert len(mocked.calls) == 2  # the redirect and its answer: nothing else asked
+
+
 def test_a_redirect_to_another_host_is_refused(gw, mocked):
     mocked.get(f"{API}/repos/a/b", status=301, headers={"Location": "https://evil.example/steal"})
     with pytest.raises(GitHubUnavailable):
@@ -266,6 +285,39 @@ def test_list_open_pulls_maps_every_field(gw, mocked):
     assert "direction=desc" in url
     assert "per_page=100" in url
     assert "If-None-Match" not in mocked.calls[0].request.headers
+
+
+def test_each_listed_pull_request_says_its_repositorys_id(gw, mocked):
+    base = {"ref": "dev", "repo": {"full_name": "nightscout/Trio", "id": 1234567}}
+    mocked.get(f"{API}/repos/nightscout/Trio/pulls", json=[pull_json(7, base=base), pull_json(8)])
+    first, second = gw.list_open_pulls("nightscout/Trio", None).pulls
+    assert (first.repo, first.repo_id) == ("nightscout/Trio", 1234567)
+    assert second.repo_id is None  # GitHub did not say
+
+
+def test_a_renamed_repositorys_list_comes_under_its_new_name_with_its_id(gw, mocked):
+    """GitHub answers a renamed repository's old address with a redirect to its id: the pull
+    requests then name the repository as it is called now."""
+    mocked.get(
+        f"{API}/repos/old/name/pulls",
+        status=301,
+        headers={"Location": f"{API}/repositories/42/pulls?state=open&per_page=100"},
+    )
+    base = {"ref": "main", "repo": {"full_name": "new/name", "id": 42}}
+    mocked.get(f"{API}/repositories/42/pulls", json=[pull_json(3, base=base)])
+    [pull] = gw.list_open_pulls("old/name", None).pulls
+    assert (pull.repo, pull.repo_id, pull.number) == ("new/name", 42, 3)
+    assert len(mocked.calls) == 2
+
+
+def test_a_pull_request_read_says_its_repositorys_id(gw, mocked):
+    base = {"ref": "dev", "repo": {"full_name": "nightscout/Trio", "id": 1234567}}
+    mocked.get(f"{API}/repos/nightscout/Trio/pulls/9", json=pull_json(9, base=base))
+    assert gw.get_pull("nightscout/Trio", 9).repo_id == 1234567
+    # with no base repository named, the name asked stands, and no id goes with it
+    mocked.get(f"{API}/repos/a/b/pulls/1", json=pull_json(1, base={"ref": "main", "repo": None}))
+    pull = gw.get_pull("a/b", 1)
+    assert (pull.repo, pull.repo_id) == ("a/b", None)
 
 
 def test_list_open_pulls_sends_the_etag_and_understands_not_modified(gw, mocked):
@@ -453,6 +505,18 @@ def test_user_forks_by_graphql(gw, mocked):
     assert forks[0].owner == "example-dev"
     assert len(mocked.calls) == 1
     assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_the_forks_query_says_each_forks_id(gw, mocked):
+    nodes = [{**fork_node("example-dev/Loop"), "databaseId": 7654321}, fork_node("example-dev/X")]
+    mocked.post(
+        f"{API}/graphql",
+        json={"data": {"viewer": {"login": "example-dev", "repositories": {"nodes": nodes}}}},
+    )
+    forks = gw.user_forks("whoever-is-signed-in", None)
+    assert [f.github_id for f in forks] == [7654321, None]
+    assert "databaseId" in json.loads(mocked.calls[0].request.body)["query"]
+    assert len(mocked.calls) == 1
 
 
 def test_user_forks_uses_the_given_token_in_place_of_the_personal_one(gw, mocked):

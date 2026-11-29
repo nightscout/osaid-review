@@ -23,7 +23,7 @@ from github.gateway import (
 from github.people import participants
 from pulls import rail
 from pulls.checks import summarise
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 from pulls.prdata import PullData
 from tests.follow_helpers import make_pull, snapshot
 from tests.follow_helpers import make_run as saved_run
@@ -301,7 +301,9 @@ def test_workflows_waiting_for_approval_are_the_first_thing_in_the_rail(local_cl
 def test_a_failed_check_with_no_step_or_errors_still_says_it_failed(local_client, spy):
     # the status without a job: nothing to read steps or annotations from
     info = spy.inner.get_pull("jwoglom/TandemKit", 9004)
-    pr = PullRequest(repo=info.repo, number=info.number, head_sha=info.head_sha)
+    pr = PullRequest(
+        repository=Repository(full_name=info.repo), number=info.number, head_sha=info.head_sha
+    )
     checks = CommitChecks("a" * 40, (), (StatusContext("legacy", "failure", "", "", None),))
     built = rail.build(PullData(pr, spy), summarise(checks))
     assert [(row.word, row.errors) for row in built.attention] == [("Failed", ())]
@@ -310,7 +312,9 @@ def test_a_failed_check_with_no_step_or_errors_still_says_it_failed(local_client
 
 def test_only_the_first_five_failures_are_looked_into(local_client, spy):
     info = spy.inner.get_pull("jwoglom/TandemKit", 9004)
-    pr = PullRequest(repo=info.repo, number=info.number, head_sha=info.head_sha)
+    pr = PullRequest(
+        repository=Repository(full_name=info.repo), number=info.number, head_sha=info.head_sha
+    )
     now = datetime.now(tz=UTC)
     runs = tuple(
         CheckRun(70000 + i, f"job {i}", "ci", "completed", "failure", now, now, "", True, 0)
@@ -470,7 +474,9 @@ def test_beyond_three_errors_the_rail_says_how_many_more_are_on_the_checks_tab(
 
 def test_only_the_first_three_failures_have_their_log_read(local_client, spy):
     info = spy.inner.get_pull("jwoglom/TandemKit", 9004)
-    pr = PullRequest(repo=info.repo, number=info.number, head_sha=info.head_sha)
+    pr = PullRequest(
+        repository=Repository(full_name=info.repo), number=info.number, head_sha=info.head_sha
+    )
     now = datetime.now(tz=UTC)
     runs = tuple(
         CheckRun(70000 + i, f"job {i}", "ci", "completed", "failure", now, now, "", True, 0)

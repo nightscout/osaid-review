@@ -8,7 +8,7 @@ from github import GitHubUnavailable, NotFound
 from github.fixtures import simulate_outage
 from github.gateway import Commit
 from osaid_review.localmode import OFFLINE
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 from pulls.prdata import PullData
 from tests.pulls_helpers import Spy, hand_gateway
 
@@ -23,7 +23,7 @@ def spy(use_gateway):
 
 def pull_of(spy, number=NUMBER) -> PullRequest:
     info = spy.inner.get_pull(REPO, number)
-    return PullRequest(repo=REPO, number=number, head_sha=info.head_sha)
+    return PullRequest(repository=Repository(full_name=REPO), number=number, head_sha=info.head_sha)
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def test_the_answer_is_kept_for_the_next_request(spy, keeping):
     PullData(pr, spy).commits()
     PullData(pr, spy).commits()
     assert spy.count("pull_commits") == 1
-    other = PullRequest(repo=REPO, number=9003, head_sha="0" * 40)
+    other = PullRequest(repository=Repository(full_name=REPO), number=9003, head_sha="0" * 40)
     PullData(other, spy).detail()
     assert spy.count("get_pull_detail") == 2
 
@@ -65,7 +65,7 @@ def test_the_answer_is_kept_for_the_next_request(spy, keeping):
 def test_the_commits_are_kept_per_head_commit(spy, keeping):
     pr = pull_of(spy)
     PullData(pr, spy).commits()
-    moved = PullRequest(repo=REPO, number=NUMBER, head_sha="f" * 40)
+    moved = PullRequest(repository=Repository(full_name=REPO), number=NUMBER, head_sha="f" * 40)
     PullData(moved, spy).commits()
     assert spy.count("pull_commits") == 2
 
@@ -102,7 +102,7 @@ def test_a_failed_read_is_not_repeated_within_the_request(spy, offline):
 
 
 def test_not_found_is_none_without_the_notice(spy, keeping):
-    gone = PullRequest(repo=REPO, number=424242, head_sha="a" * 40)
+    gone = PullRequest(repository=Repository(full_name=REPO), number=424242, head_sha="a" * 40)
     data = PullData(gone, spy)
     assert data.detail() is None and data.timeline() is None
     assert data.checks("b" * 40) is None
@@ -158,7 +158,9 @@ class Commits:
 
 
 def find(prefix):
-    data = PullData(PullRequest(repo=REPO, number=1, head_sha="a" * 40), Commits())
+    data = PullData(
+        PullRequest(repository=Repository(full_name=REPO), number=1, head_sha="a" * 40), Commits()
+    )
     found = data.find_commit(prefix)
     return found.sha if found else None
 
@@ -219,6 +221,6 @@ def test_a_newer_head_on_github_moves_the_saved_copy_before_anything_keys_on_it(
 
 
 def test_an_unsaved_pull_request_is_never_written(spy):
-    pr = PullRequest(repo=REPO, number=NUMBER, head_sha="0" * 40)
+    pr = PullRequest(repository=Repository(full_name=REPO), number=NUMBER, head_sha="0" * 40)
     PullData(pr, spy).detail()  # no database access: this test has none
     assert pr.head_sha == "0" * 40

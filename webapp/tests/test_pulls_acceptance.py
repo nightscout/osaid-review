@@ -138,7 +138,7 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     )
     assert radios(html) == []  # the only strategy: it heads its form
     assert '<p class="run-card-title">Trio · Simulator test</p>' in html
-    saved = PullRequest.objects.get(repo="example-dev/LoopKit", number=5)
+    saved = PullRequest.objects.get(repository__full_name="example-dev/LoopKit", number=5)
     assert saved.title == "A change to the library"
     # the second fork: counts as the repository forked, in the role it has there
     opened = go(local_client, "https://github.com/example-dev/Trio/pull/12")

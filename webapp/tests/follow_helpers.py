@@ -12,6 +12,7 @@ from adapters.base import PROVIDES, Result
 from drivers.artifacts import InMemoryArtifactSource
 from drivers.base import _DRIVERS, Started, Status
 from pulls.models import PullRequest
+from pulls.repositories import for_name
 from runs.models import TestRun
 
 SHA = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
@@ -105,7 +106,9 @@ def make_pull(repo="nightscout/Trio", number=9001, **kwargs) -> PullRequest:
         "seen_at": timezone.now(),
         **kwargs,
     }
-    pull, _ = PullRequest.objects.update_or_create(repo=repo, number=number, defaults=values)
+    pull, _ = PullRequest.objects.update_or_create(
+        repository=for_name(repo), number=number, defaults=values
+    )
     return pull
 
 

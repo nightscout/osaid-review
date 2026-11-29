@@ -27,6 +27,7 @@ from .client import (  # noqa: F401  (re-exported: other modules import these fr
     GitHubClient,
     _name,
     _split,
+    github_id,
     split_repo,
     valid_name,
 )
@@ -65,6 +66,7 @@ query {
                  orderBy: {field: PUSHED_AT, direction: DESC}) {
       nodes {
         nameWithOwner
+        databaseId
         isPrivate
         isFork
         url
@@ -194,6 +196,7 @@ class LiveGateway(PullReadsMixin):
                 default_branch=data.get("default_branch") or "main",
                 html_url=data["html_url"],
                 owner=data["owner"]["login"],
+                github_id=github_id(data.get("id")),
             )
         except (KeyError, TypeError, AttributeError):
             raise GitHubUnavailable("GitHub sent a repository in an unexpected shape") from None
@@ -202,7 +205,8 @@ class LiveGateway(PullReadsMixin):
     def _pull_info(data: dict[str, Any], repo: str) -> PullInfo:
         try:
             head_repo = (data["head"].get("repo") or {}).get("full_name")
-            base_repo = (data["base"].get("repo") or {}).get("full_name")
+            base = data["base"].get("repo") or {}
+            base_repo = base.get("full_name")
             return PullInfo(
                 repo=base_repo or repo,
                 number=int(data["number"]),
@@ -220,6 +224,8 @@ class LiveGateway(PullReadsMixin):
                 html_url=data["html_url"],
                 state="open" if data.get("state") == "open" else "closed",
                 merged=bool(data.get("merged")) or data.get("merged_at") is not None,
+                # with no base repository named, `repo` is the name asked: no id to go with it
+                repo_id=github_id(base.get("id")) if base_repo else None,
             )
         except (KeyError, TypeError, ValueError, AttributeError):
             raise GitHubUnavailable("GitHub sent a pull request in an unexpected shape") from None
@@ -347,6 +353,7 @@ class LiveGateway(PullReadsMixin):
                         html_url=node["url"],
                         owner=node["owner"]["login"],
                         parents=parents,
+                        github_id=github_id(node.get("databaseId")),
                     )
                 )
             return forks[:FORK_LIMIT]

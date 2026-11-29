@@ -24,7 +24,7 @@ from github.live import LiveGateway
 from osaid_review import cacheconfig, caching
 from osaid_review.cacheconfig import LOCMEM, REDIS, caches_from_url
 from osaid_review.localmode import LIVE_READ
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 from pulls.prdata import PullData
 from tests.apps_helpers import API, START, Clock, claims, configure, token_body
 from tests.pulls_helpers import Spy, hand_gateway
@@ -313,7 +313,12 @@ def test_every_key_the_app_stores_is_bounded_and_safe(app_mode, mocked, settings
         gw._fetch(path, gw._read_token(long_repo), "a file", params={"ref": "a b&c=d"})
         spy = use_gateway(Spy(hand_gateway()))
         info = spy.inner.get_pull(REPO, NUMBER)
-        PullData(PullRequest(repo=REPO, number=NUMBER, head_sha=info.head_sha), spy).timeline()
+        PullData(
+            PullRequest(
+                repository=Repository(full_name=REPO), number=NUMBER, head_sha=info.head_sha
+            ),
+            spy,
+        ).timeline()
     names = [c.args[0] for c in wrote.call_args_list]
     assert {n.split(":")[0] for n in names} == {"github-app-lookup", "github-etag", "pulldata"}
     assert all(SAFE_KEY.fullmatch(n) for n in names), names
@@ -339,7 +344,11 @@ def test_every_read_of_the_pull_request_page_is_kept_whole(settings, use_gateway
 
     monkeypatch.setattr(caching, "_failed", fail)
     spy = use_gateway(Spy(hand_gateway()))
-    pr = PullRequest(repo=REPO, number=NUMBER, head_sha=spy.inner.get_pull(REPO, NUMBER).head_sha)
+    pr = PullRequest(
+        repository=Repository(full_name=REPO),
+        number=NUMBER,
+        head_sha=spy.inner.get_pull(REPO, NUMBER).head_sha,
+    )
 
     def read_everything(data):
         detail = data.detail()
@@ -405,7 +414,11 @@ def test_github_reads_work_with_a_broken_cache(broken_cache, app_mode, mocked):
 def test_pull_request_reads_work_with_a_broken_cache(broken_cache, use_gateway):
     broken_cache.LOCAL_MODE = None  # the caching behaviour
     spy = use_gateway(Spy(hand_gateway()))
-    pr = PullRequest(repo=REPO, number=NUMBER, head_sha=spy.inner.get_pull(REPO, NUMBER).head_sha)
+    pr = PullRequest(
+        repository=Repository(full_name=REPO),
+        number=NUMBER,
+        head_sha=spy.inner.get_pull(REPO, NUMBER).head_sha,
+    )
     first = PullData(pr, spy)
     assert first.timeline() is not None and first.unavailable is False
     assert PullData(pr, spy).timeline() == first.timeline()

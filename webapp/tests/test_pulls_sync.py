@@ -9,7 +9,7 @@ from github import PullInfo, PullPage
 from github.fixtures import simulate_outage
 from github.gateway import RowFacts
 from pulls import sync
-from pulls.models import PullRequest, RepoSync
+from pulls.models import PullRequest, Repository
 from tests.pulls_helpers import Spy, shipped_gateway
 
 TRIO = "nightscout/Trio"
@@ -22,14 +22,16 @@ def spy(db, use_gateway, clock):
 
 def numbers(repo):
     return sorted(
-        PullRequest.objects.filter(repo=repo, state="open").values_list("number", flat=True)
+        PullRequest.objects.filter(repository__full_name=repo, state="open").values_list(
+            "number", flat=True
+        )
     )
 
 
 def test_the_first_read_saves_the_open_pull_requests(spy):
     sync.refresh([TRIO])
     assert numbers(TRIO) == [9001, 9002, 9003]
-    pr = PullRequest.objects.get(repo=TRIO, number=9002)
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9002)
     assert pr.title == "Rework the treatment history filter sheet"
     assert (pr.author_login, pr.author_association) == (
         "sample-contributor",
@@ -40,9 +42,9 @@ def test_the_first_read_saves_the_open_pull_requests(spy):
     assert (pr.head_ref, pr.base_ref, pr.labels) == ("history-filter-sheet", "dev", ["ui"])
     assert len(pr.head_sha) == 40 and pr.short_sha == pr.head_sha[:7]
     assert pr.updated_at.tzinfo is not None
-    assert PullRequest.objects.get(repo=TRIO, number=9001).is_fork is False
-    assert PullRequest.objects.get(repo=TRIO, number=9003).draft
-    row = RepoSync.objects.get(repo=TRIO)
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9001).is_fork is False
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9003).draft
+    row = Repository.objects.get(full_name=TRIO)
     assert row.etag and row.fetched_at and row.last_error_at is None
     assert not PullRequest.objects.filter(number=8990).exists()  # closed ones are not in the list
 
@@ -67,8 +69,8 @@ def test_forcing_reads_whatever_the_age(spy):
 
 def test_not_modified_keeps_everything_and_bumps_the_time(spy, clock):
     sync.refresh([TRIO])
-    etag = RepoSync.objects.get(repo=TRIO).etag
-    before = RepoSync.objects.get(repo=TRIO).fetched_at
+    etag = Repository.objects.get(full_name=TRIO).etag
+    before = Repository.objects.get(full_name=TRIO).fetched_at
     PullRequest.objects.filter(number=9001).update(title="Edited locally")
     spy.reset()
     clock.advance(200)
@@ -76,8 +78,8 @@ def test_not_modified_keeps_everything_and_bumps_the_time(spy, clock):
     # the saved ETag went along; the facts are younger than their own window: not read
     assert spy.calls == [("list_open_pulls", TRIO, etag)]
     assert PullRequest.objects.get(number=9001).title == "Edited locally"  # not touched
-    assert RepoSync.objects.get(repo=TRIO).fetched_at > before
-    assert RepoSync.objects.get(repo=TRIO).etag == etag
+    assert Repository.objects.get(full_name=TRIO).fetched_at > before
+    assert Repository.objects.get(full_name=TRIO).etag == etag
 
 
 def test_a_changed_list_replaces_the_copy_and_closes_what_is_gone(spy, clock):
@@ -92,9 +94,12 @@ def test_a_changed_list_replaces_the_copy_and_closes_what_is_gone(spy, clock):
     sync.refresh([TRIO])
     assert numbers(TRIO) == [9001, 9003]
     assert PullRequest.objects.get(number=9001).title == "A new title"
-    gone = PullRequest.objects.get(repo=TRIO, number=9002)  # kept: runs refer to it
+    # kept: runs refer to it
+    gone = PullRequest.objects.get(repository__full_name=TRIO, number=9002)
     assert gone.state == "closed" and not gone.is_open
-    assert PullRequest.objects.get(repo=TRIO, number=9002).title.startswith("Rework")
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9002).title.startswith(
+        "Rework"
+    )
 
 
 class CutOff:
@@ -119,7 +124,7 @@ def test_an_incomplete_list_closes_nothing(spy, clock, use_gateway):
     clock.advance(200)
     sync.refresh([TRIO])
     assert numbers(TRIO) == [9001, 9002, 9003]  # 9002 may be on a page that was not read
-    assert RepoSync.objects.get(repo=TRIO).last_error_at is None
+    assert Repository.objects.get(full_name=TRIO).last_error_at is None
 
 
 def test_a_complete_list_still_closes_what_is_missing(spy, clock, use_gateway):
@@ -138,19 +143,19 @@ def test_an_incomplete_list_still_saves_the_pull_requests_it_has(spy, clock, use
 
 def test_an_outage_keeps_the_saved_data_and_says_so(spy, clock):
     sync.refresh([TRIO])
-    fetched = RepoSync.objects.get(repo=TRIO).fetched_at
+    fetched = Repository.objects.get(full_name=TRIO).fetched_at
     clock.advance(500)
     simulate_outage(True)
     sync.refresh([TRIO])
     assert numbers(TRIO) == [9001, 9002, 9003]
-    row = RepoSync.objects.get(repo=TRIO)
+    row = Repository.objects.get(full_name=TRIO)
     assert row.fetched_at == fetched and row.last_error_at is not None
     state = sync.status([TRIO])
     assert state.failed and state.failed_as_of == fetched
     # it is tried again at once, and the failure clears when it works
     simulate_outage(False)
     sync.refresh([TRIO])
-    assert RepoSync.objects.get(repo=TRIO).last_error_at is None
+    assert Repository.objects.get(full_name=TRIO).last_error_at is None
     assert not sync.status([TRIO]).failed
 
 
@@ -168,23 +173,23 @@ def test_only_the_repositories_asked_for_are_read(spy):
         TRIO,
         "nightscout/nocturne",
     ]
-    assert not RepoSync.objects.filter(repo="LoopKit/Loop").exists()
+    assert not Repository.objects.filter(full_name="LoopKit/Loop").exists()
 
 
 def test_many_repositories_are_read_together(spy):
     repos = [r.info.full_name for r in spy.inner._repos.values()][:30]
     sync.refresh(repos)
     assert spy.count("list_open_pulls") == len(repos)
-    assert RepoSync.objects.count() == len(repos)
+    assert Repository.objects.exclude(fetched_at=None, last_error_at=None).count() == len(repos)
 
 
 def test_pulls_are_stored_once_per_repository(spy):
     sync.refresh([TRIO])
     sync.refresh([TRIO], force=True)
-    assert PullRequest.objects.filter(repo=TRIO).count() == 3
+    assert PullRequest.objects.filter(repository__full_name=TRIO).count() == 3
     assert (
         sync.store_pull(spy.inner.get_pull(TRIO, 9001)).pk
-        == PullRequest.objects.get(repo=TRIO, number=9001).pk
+        == PullRequest.objects.get(repository__full_name=TRIO, number=9001).pk
     )
 
 
@@ -199,7 +204,7 @@ def test_a_pull_request_whose_head_repository_is_gone_counts_as_from_a_fork(spy)
 def test_the_sync_command_reads_now_and_seed_demo_is_safe_to_run_twice(spy, capsys):
     call_command("sync_prs", "nocturne")
     assert numbers("nightscout/nocturne") == [9020]
-    assert not PullRequest.objects.filter(repo=TRIO).exists()
+    assert not PullRequest.objects.filter(repository__full_name=TRIO).exists()
     call_command("seed_demo")
     call_command("seed_demo")
     out = capsys.readouterr().out
@@ -208,7 +213,7 @@ def test_the_sync_command_reads_now_and_seed_demo_is_safe_to_run_twice(spy, caps
     assert numbers("jwoglom/TandemKit") == [9004]
     assert PullRequest.objects.count() == 7
     # the fork's pull requests are reached through "Your repositories": not synced here
-    assert not PullRequest.objects.filter(repo="example-dev/Trio").exists()
+    assert not PullRequest.objects.filter(repository__full_name="example-dev/Trio").exists()
     with pytest.raises(Exception, match="No such project"):
         call_command("sync_prs", "nothing")
 
@@ -236,7 +241,7 @@ def test_the_facts_are_saved_with_the_pull_request(spy):
         31,
     )
     sync.refresh([TRIO])
-    pr = PullRequest.objects.get(repo=TRIO, number=9002)
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9002)
     assert (pr.checks_state, pr.checks_failed, pr.checks_running, pr.checks_passed) == (
         "failure",
         2,
@@ -250,7 +255,7 @@ def test_the_facts_are_saved_with_the_pull_request(spy):
         31,
     )
     assert pr.facts_sha == pr.head_sha and pr.facts_at is not None and pr.facts_current
-    other = PullRequest.objects.get(repo=TRIO, number=9001)
+    other = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     assert (other.checks_state, other.review_decision) == ("success", "approved")
 
 
@@ -284,7 +289,7 @@ def test_a_repository_with_nothing_open_is_never_asked_for_facts(spy, clock):
     clock.advance(10_000)
     sync.refresh([workspace])
     assert spy.count("list_open_pulls") == 3 and spy.count("row_facts") == 0
-    assert RepoSync.objects.get(repo=workspace).last_error_at is None
+    assert Repository.objects.get(full_name=workspace).last_error_at is None
 
 
 def test_an_unchanged_list_reads_no_facts_until_they_are_older_than_their_window(
@@ -298,11 +303,13 @@ def test_an_unchanged_list_reads_no_facts_until_they_are_older_than_their_window
         clock.advance(181)
         sync.refresh([TRIO])
     assert spy.count("list_open_pulls") == 3 and spy.count("row_facts") == 0
-    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "success"
+    assert (
+        PullRequest.objects.get(repository__full_name=TRIO, number=9001).checks_state == "success"
+    )
     clock.advance(181)  # 724 s since the facts were read
     sync.refresh([TRIO])
     assert facts_calls(spy) == [("row_facts", TRIO, 3)]
-    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     assert (pr.checks_state, pr.checks_running, pr.review_decision) == ("pending", 2, "")
 
 
@@ -323,7 +330,7 @@ def test_a_new_pull_request_in_the_list_reads_the_facts_with_it(spy, clock):
     clock.advance(181)
     sync.refresh([TRIO])
     assert facts_calls(spy) == [("row_facts", TRIO, 4)]
-    assert PullRequest.objects.get(repo=TRIO, number=9005).facts_current
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9005).facts_current
 
 
 def test_an_updated_pull_request_reads_the_facts_with_the_list(spy, clock):
@@ -335,7 +342,9 @@ def test_an_updated_pull_request_reads_the_facts_with_the_list(spy, clock):
     clock.advance(181)
     sync.refresh([TRIO])
     assert facts_calls(spy) == [("row_facts", TRIO, 3)]
-    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "pending"
+    assert (
+        PullRequest.objects.get(repository__full_name=TRIO, number=9001).checks_state == "pending"
+    )
 
 
 def test_a_list_that_answers_anew_with_the_same_pull_requests_reads_no_facts(spy, clock):
@@ -348,7 +357,9 @@ def test_a_list_that_answers_anew_with_the_same_pull_requests_reads_no_facts(spy
     clock.advance(181)
     sync.refresh([TRIO])
     assert spy.count("list_open_pulls") == 1 and spy.count("row_facts") == 0
-    assert PullRequest.objects.get(repo=TRIO, number=9002).title.startswith("Retitled")
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9002).title.startswith(
+        "Retitled"
+    )
 
 
 def test_a_pull_request_at_a_new_head_gets_its_facts_at_once(spy, clock):
@@ -358,7 +369,7 @@ def test_a_pull_request_at_a_new_head_gets_its_facts_at_once(spy, clock):
     clock.advance(181)
     sync.refresh([TRIO])
     assert facts_calls(spy) == [("row_facts", TRIO, 3)]
-    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     assert pr.head_sha == pr.facts_sha == "e" * 40 and pr.facts_current
 
 
@@ -372,9 +383,9 @@ def test_what_the_pull_request_page_saved_first_still_brings_fresh_facts(spy, cl
     clock.advance(181)
     sync.refresh([TRIO])
     assert facts_calls(spy) == [("row_facts", TRIO, 3)]
-    assert PullRequest.objects.get(repo=TRIO, number=9001).facts_current
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9001).facts_current
 
-    etag = RepoSync.objects.get(repo=TRIO).etag
+    etag = Repository.objects.get(full_name=TRIO).etag
     checks_pending(spy, 9002)
     clock.advance(30)
     edit(spy, 9002, updated_at=clock.current)  # a new comment
@@ -383,7 +394,9 @@ def test_what_the_pull_request_page_saved_first_still_brings_fresh_facts(spy, cl
     clock.advance(151)
     sync.refresh([TRIO])
     assert spy.calls == [("list_open_pulls", TRIO, etag), ("row_facts", TRIO, 3)]
-    assert PullRequest.objects.get(repo=TRIO, number=9002).checks_state == "pending"
+    assert (
+        PullRequest.objects.get(repository__full_name=TRIO, number=9002).checks_state == "pending"
+    )
     spy.reset()
     clock.advance(181)
     sync.refresh([TRIO])
@@ -396,20 +409,22 @@ def test_forcing_reads_the_facts_whatever_their_age(spy):
     spy.reset()
     sync.refresh([TRIO], force=True)
     assert facts_calls(spy) == [("row_facts", TRIO, 3)]
-    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "pending"
+    assert (
+        PullRequest.objects.get(repository__full_name=TRIO, number=9001).checks_state == "pending"
+    )
 
 
 def test_failing_to_read_facts_keeps_the_old_ones_and_is_no_failure_of_the_repository(spy, clock):
     sync.refresh([TRIO])
-    before = PullRequest.objects.get(repo=TRIO, number=9001)
+    before = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     spy.inner.facts_down = True
     clock.advance(601)
     sync.refresh([TRIO])
     assert spy.count("row_facts") == 2  # asked for, and failed
-    row = RepoSync.objects.get(repo=TRIO)
+    row = Repository.objects.get(full_name=TRIO)
     assert row.last_error_at is None
     assert sync.status([TRIO]).failed is False
-    after = PullRequest.objects.get(repo=TRIO, number=9001)
+    after = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     assert after.facts_at == before.facts_at and after.checks_state == "success"
     assert row.fetched_at > before.facts_at  # the list itself was read
 
@@ -424,10 +439,10 @@ def test_facts_about_an_older_head_are_not_current(spy, clock):
     gateway.facts_down = True  # the new head's facts cannot be read yet
     clock.advance(200)
     sync.refresh([TRIO])
-    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
     assert pr.head_sha == "e" * 40 and pr.facts_sha == changed.head_sha
     assert pr.checks_state == "success" and not pr.facts_current
     gateway.facts_down = False
     clock.advance(200)
     sync.refresh([TRIO])
-    assert PullRequest.objects.get(repo=TRIO, number=9001).facts_current
+    assert PullRequest.objects.get(repository__full_name=TRIO, number=9001).facts_current

@@ -6,7 +6,7 @@ import pytest
 
 from github.fixtures import simulate_outage
 from pulls import sync
-from pulls.models import KnownRepo, PullRequest
+from pulls.models import PullRequest, Repository
 from pulls.views import PULL_LINK
 from tests.follow_helpers import make_pull
 from tests.pulls_helpers import (
@@ -191,7 +191,9 @@ def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(loc
         in html
     )
     assert "is not a fork of one" not in html
-    assert not PullRequest.objects.filter(number=12, repo="example-dev/Trio").exists()
+    assert not PullRequest.objects.filter(
+        number=12, repository__full_name="example-dev/Trio"
+    ).exists()
 
 
 def test_a_repository_osaid_review_cannot_read_gets_the_install_message(local_client, spy):
@@ -333,7 +335,7 @@ def test_a_result_in_a_repository_no_project_lists_has_no_test_button(
     use_registry(FORKS_ON)
     search(local_client, GOOD)  # saves the pull request in the fork
     use_registry(WITH_ALL_STRATEGIES.replace("forks = true", "forks = false"))
-    KnownRepo.objects.all().delete()
+    Repository.objects.update(resolved_at=None)
     html = results(local_client, "compact layout")
     first = row(html, 12)
     assert "Test</a>" not in first and "View only" not in first and "No test set up" not in first
@@ -344,7 +346,7 @@ def test_a_result_still_shows_when_github_cannot_say_which_project_it_is_in(
 ):
     use_registry(FORKS_ON)
     search(local_client, GOOD)
-    KnownRepo.objects.all().delete()
+    Repository.objects.update(resolved_at=None)
     simulate_outage(True)
     html = results(local_client, "compact layout")
     assert "Try a compact layout for the bolus sheet" in html

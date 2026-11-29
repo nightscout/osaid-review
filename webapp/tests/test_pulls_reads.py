@@ -19,13 +19,14 @@ from django.core.cache.backends import locmem
 
 from github import CompositeGateway, personal
 from github.live import LiveGateway
-from pulls.models import PullRequest
+from pulls.models import PullRequest, Repository
 from tests.conftest import make_gateway
 from tests.pulls_helpers import local_identities, post
 from tests.runs_helpers import DEPLOYED
 
 TOKEN = "ghp_INVENTEDTOKENFORTESTS1234567890"
 REPO = "nightscout/Trio"  # the root of the run tests' small project
+REPO_ID = 4242  # invented: GitHub's id for it, in its answers
 PULL_PATH = f"/repos/{REPO}/pulls/7"
 ETAG = 'W/"pull-7"'
 TABS = ("", "commits/", "testing/")
@@ -39,7 +40,7 @@ PULL_JSON = {
     "author_association": "MEMBER",
     "draft": False,
     "head": {"ref": "thing", "sha": SHA, "repo": {"full_name": REPO}},
-    "base": {"ref": "dev", "repo": {"full_name": REPO}},
+    "base": {"ref": "dev", "repo": {"full_name": REPO, "id": REPO_ID}},
     "labels": [],
     "updated_at": "2026-11-20T10:30:00Z",
     "created_at": "2026-11-18T09:00:00Z",
@@ -55,6 +56,7 @@ PULL_JSON = {
     "review_comments": 0,
 }
 REPO_JSON = {
+    "id": REPO_ID,
     "full_name": REPO,
     "private": False,
     "fork": False,
@@ -174,3 +176,13 @@ def test_the_start_asks_github_however_fresh_the_pages_copy(local_client, github
     assert [path for _, path, _ in github.requests if path == f"/repos/{REPO}"] == [
         f"/repos/{REPO}"
     ]
+
+
+def test_the_page_learns_the_repositorys_id_from_what_it_reads_anyway(local_client, github):
+    """GitHub's id for the repository comes with the repository and the pull request: knowing
+    it costs no request of its own, and the page reads what it read before."""
+    assert local_client.get(f"/pr/{REPO}/7/").status_code == 200
+    assert Repository.objects.get(full_name=REPO).github_id == REPO_ID
+    paths = [path for _, path, _ in github.requests]
+    assert paths.count(f"/repos/{REPO}") == 1 and github.pull_reads() == [False]
+    assert not [p for p in paths if p.startswith("/repositories/")]

@@ -187,7 +187,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
             ]
         },
     )
-    head = PullRequest.objects.get(repo="nightscout/Trio", number=9001).head_sha
+    head = PullRequest.objects.get(repository__full_name="nightscout/Trio", number=9001).head_sha
     result = {
         "schema": 1,
         "verdict": "works",

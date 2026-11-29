@@ -40,6 +40,7 @@ from .client import (
     TIMEOUT,
     GitHubClient,
     _split,
+    github_id,
 )
 from .gateway import (
     CHECK_CONCLUSIONS,
@@ -199,9 +200,11 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 # requests, each with four connections and a commit's check counts, cost about 1 + 5 x first
 # requests, a point per hundred (at least one). So `first` is the open count the list just gave
 # (row_facts' `count`): up to 29 open pull requests cost 1 point instead of the 5 of a page of 100.
+# The repository's own name and id come along for nothing, so a renamed one is recognised.
 _ROWS_QUERY = """
 query($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
+    nameWithOwner databaseId
     pullRequests(states: OPEN, first: $first, after: $after,
                  orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
@@ -669,13 +672,16 @@ class PullReadsMixin(GitHubClient):
         walk: tuple[str, ...],
         max_pages: int,
         backward: bool = False,
+        repository: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """The nodes of a GraphQL connection (found by following `walk` from `data.repository`)
         across pages, in the connection's order, and whether it ended. A repository, pull
         request or connection that is null is NotFound.
 
         `backward` reads from the end (`last:`/`before:`), so a cap drops the oldest nodes
-        rather than the newest: what a conversation needs."""
+        rather than the newest: what a conversation needs. `repository`, when given, gets the
+        repository's own plain fields from the first page (what the query asked of it besides
+        the connection)."""
         nodes: list[dict[str, Any]] = []
         cursor = None
         more, step = (
@@ -686,6 +692,10 @@ class PullReadsMixin(GitHubClient):
             data = self._graphql(token, query, asked, what)
             with _shape(what):
                 node: Any = data.get("repository")
+                if repository is not None and page == 0 and isinstance(node, dict):
+                    repository.update(
+                        (k, v) for k, v in node.items() if not isinstance(v, dict | list)
+                    )
                 for key in walk:
                     if not isinstance(node, dict) or node.get(key) is None:
                         raise NotFound(what)
@@ -764,6 +774,7 @@ class PullReadsMixin(GitHubClient):
             count = PULLS_PER_PAGE * MAX_PULL_PAGES
         if isinstance(count, bool) or not isinstance(count, int) or count < 1:
             return RowFactsPage({})  # nothing open: nothing to ask
+        named: dict[str, Any] = {}
         nodes, complete = self._graphql_pages(
             self._read_token(full_name),
             _ROWS_QUERY,
@@ -771,10 +782,21 @@ class PullReadsMixin(GitHubClient):
             full_name,
             walk=("pullRequests",),
             max_pages=min(-(-count // PULLS_PER_PAGE), MAX_PULL_PAGES),
+            repository=named,
         )
         with _shape("pull requests"):
             facts = {f.number: f for f in map(_row_facts, nodes)}
-        return RowFactsPage(facts, complete)
+        name = named.get("nameWithOwner")
+        try:
+            _split(name)
+        except NotFound:
+            name = None
+        return RowFactsPage(
+            facts,
+            complete,
+            full_name=name or "",
+            repo_id=github_id(named.get("databaseId")) if name else None,
+        )
 
     # ---- commits and files
 

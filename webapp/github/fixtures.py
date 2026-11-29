@@ -1,8 +1,12 @@
 """A gateway that reads invented data from a file and never touches the network.
 
 The data file (fixtures/github.toml) holds repositories, `.gitmodules` text, pull requests and
-the organisations the app is installed in. Who a person is on GitHub (their teams and
-permissions) comes in as `Identity` objects, which local mode reads from config/local_users.toml.
+the organisations the app is installed in. Every repository has an invented numeric `id`
+(GitHub's repository id; one derived from the name stands in for a repository given none), and
+may list `former_names`: asked by one of those, the gateway answers as GitHub does after a
+rename or a transfer, with the repository under its name now. Who a person is on GitHub (their
+teams and permissions) comes in as `Identity` objects, which local mode reads from
+config/local_users.toml.
 
 A switch can make every call fail as if GitHub were down. It lives in Django's cache so that it
 survives from one request to the next in a running development server.
@@ -75,6 +79,13 @@ def _same(a: str, b: str) -> bool:
     return a.lower() == b.lower()
 
 
+def invented_id(full_name: str) -> int:
+    """The id of a fixture repository whose data gives none: the same for the same name, and
+    clear of the ids the data file gives (which are below 100,000,000)."""
+    digest = hashlib.sha256(full_name.lower().encode()).hexdigest()
+    return 100_000_000 + int(digest[:8], 16) % 900_000_000
+
+
 def _time(row: dict[str, Any], now: datetime) -> datetime:
     if "updated_at" in row:
         value = row["updated_at"]
@@ -95,6 +106,8 @@ class FixtureGateway(FixturePullReads):
         now: datetime | None = None,
     ) -> None:
         self._repos = {r.info.full_name.lower(): r for r in repos}
+        # a former name to the repository that had it, for repositories renamed or transferred
+        self._renamed: dict[str, FixtureRepo] = {}
         self.pulls = pulls
         self.installed_orgs = {org.lower() for org in installed_orgs}
         self.identities = dict(identities)
@@ -138,8 +151,11 @@ class FixtureGateway(FixturePullReads):
         now = now or datetime.now(UTC)
         orgs = {org.lower() for org in data.get("installed_orgs", [])}
         rows = list(data.get("repos", []))
-        rows += [{"full_name": name} for name in data.get("public_repos", [])]
-        repos = []
+        rows += [
+            {"full_name": entry} if isinstance(entry, str) else dict(entry)
+            for entry in data.get("public_repos", [])
+        ]
+        repos, renamed = [], {}
         for row in rows:
             full_name = row["full_name"]
             owner = full_name.split("/", 1)[0]
@@ -152,10 +168,15 @@ class FixtureGateway(FixturePullReads):
                 default_branch=row.get("default_branch", "main"),
                 html_url=f"https://github.com/{full_name}",
                 owner=owner,
+                github_id=int(row.get("id", invented_id(full_name))),
             )
             installed = bool(row.get("installed", owner.lower() in orgs))
             repos.append(FixtureRepo(info, installed, dict(row.get("gitmodules", {}))))
+            renamed.update(
+                dict.fromkeys((n.lower() for n in row.get("former_names", [])), repos[-1])
+            )
         gateway = cls(repos, [], orgs, identities, pull_data, media_dir, now)
+        gateway._renamed = renamed
         gateway.pulls = [gateway._pull(row, now) for row in data.get("pulls", [])]
         return gateway
 
@@ -174,6 +195,7 @@ class FixtureGateway(FixturePullReads):
             )
         number = int(row["number"])
         return PullInfo(
+            repo_id=self._repo(repo).info.github_id,
             repo=repo,
             number=number,
             title=row["title"],
@@ -199,7 +221,8 @@ class FixtureGateway(FixturePullReads):
             raise GitHubUnavailable("GitHub is not reachable (simulated outage).")
 
     def _repo(self, full_name: str) -> FixtureRepo:
-        repo = self._repos.get(full_name.lower())
+        """The repository by its name, or by a name it had (GitHub redirects those)."""
+        repo = self._repos.get(full_name.lower()) or self._renamed.get(full_name.lower())
         if repo is None:
             raise NotFound(full_name)
         return repo
@@ -239,9 +262,9 @@ class FixtureGateway(FixturePullReads):
             key=lambda p: p.updated_at,
             reverse=True,
         )
-        digest = hashlib.sha256(
-            repr([(p.number, p.title, p.head_sha, p.draft, p.labels) for p in pulls]).encode()
-        ).hexdigest()
+        # GitHub's ETag changes with the body, which names the repository
+        listed = [(p.number, p.title, p.head_sha, p.draft, p.labels) for p in pulls]
+        digest = hashlib.sha256(repr((repo.info.full_name, listed)).encode()).hexdigest()
         new_etag = f'"{digest[:16]}"'
         return PullPage(None if etag == new_etag else pulls, new_etag)
 

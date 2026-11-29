@@ -8,6 +8,11 @@ said about the repository and its parents is saved, so the walk happens once, an
 call at all when GitHub already named the parents (RepoInfo.parents, as the forks query does).
 `could_belong` answers from those alone, so a person's forks that cannot belong to any project
 are never looked up.
+
+A repository is listed under every name it has had: the config and `.gitmodules` may still name
+a repository GitHub has since renamed or transferred, and the pull requests in it (saved under
+its name now) belong all the same. What is saved is the repository's row (pulls.repositories),
+found by any of its names.
 """
 
 from dataclasses import dataclass, replace
@@ -20,8 +25,8 @@ from github.gateway import MAX_PARENTS, Gateway
 from registry import get_registry
 from registry.model import Registry, same_repo
 
-from . import clock, discovery
-from .models import KnownRepo
+from . import clock, discovery, repositories
+from .models import Repository
 
 MAX_STEPS = MAX_PARENTS  # 3
 
@@ -30,7 +35,11 @@ MAX_STEPS = MAX_PARENTS  # 3
 class Member:
     project: str  # key
     role: str  # root | other
-    counts_as: str  # the project's repository it counts as: itself, or the ancestor
+    # The project's repository it counts as, as the project names it: itself, or the ancestor
+    counts_as: str
+    # Every name of that repository when it has had more than one (it was renamed): a pull
+    # request under any of them is in the repository itself, not in a fork of it
+    names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,23 +60,42 @@ class Resolution:
 
 
 class Listings:
-    """Which projects list which repository, from the config and what discovery found."""
+    """Which projects list which repository, from the config and what discovery found.
+    `aliases` gives every name of each repository that has had more than one (lower-cased name to
+    the name now, then the names before), so that a repository is listed by any of them."""
 
-    def __init__(self, registry: Registry, discovered: dict[str, tuple[str, ...]]) -> None:
+    def __init__(
+        self,
+        registry: Registry,
+        discovered: dict[str, tuple[str, ...]],
+        aliases: dict[str, tuple[str, ...]] | None = None,
+    ) -> None:
         self.registry = registry
         self.discovered = discovered
+        self.aliases = aliases or {}
 
     @classmethod
     def load(cls, registry: Registry | None = None, gateway: Gateway | None = None):
         registry = registry or get_registry()
-        return cls(registry, discovery.discovered_map(registry, gateway))
+        return cls(registry, discovery.discovered_map(registry, gateway), repositories.aliases())
+
+    def current(self, repo: str) -> str:
+        """The repository's name now: `repo`, unless it is a name the repository had."""
+        return self.aliases.get(repo.lower(), (repo,))[0]
 
     def listing(self, repo: str) -> list[Member]:
+        """The projects that list `repo`, by any name it has had (each member counts as the
+        name its project lists)."""
+        names = self.aliases.get(repo.lower(), (repo,))
+        others = names if len(names) > 1 else ()
         members = []
         for project in self.registry.projects:
-            role = project.role_of(repo, discovered=self.discovered.get(project.key, ()))
-            if role is not None:
-                members.append(Member(project.key, role, repo))
+            discovered = self.discovered.get(project.key, ())
+            for name in names:
+                role = project.role_of(name, discovered=discovered)
+                if role is not None:
+                    members.append(Member(project.key, role, name, others))
+                    break
         return members
 
     def through(self, ancestor: str) -> list[Member]:
@@ -144,7 +172,9 @@ def could_belong(info: RepoInfo, listings: Listings) -> bool:
     return False
 
 
-def _is_fresh(row: KnownRepo) -> bool:
+def _is_fresh(row: Repository) -> bool:
+    if row.resolved_at is None:
+        return False
     seconds = (
         settings.PULLS_KNOWN_REPO_SECONDS
         if row.readable
@@ -153,7 +183,7 @@ def _is_fresh(row: KnownRepo) -> bool:
     return clock.now() - row.resolved_at < timedelta(seconds=seconds)
 
 
-def _result(row: KnownRepo, listings: Listings) -> Resolution:
+def _result(row: Repository, listings: Listings) -> Resolution:
     members = _members(list(row.chain), row.full_name, listings)
     return Resolution(
         repo=row.full_name,
@@ -168,8 +198,12 @@ def _result(row: KnownRepo, listings: Listings) -> Resolution:
 def saved(full_name: str, listings: Listings) -> Resolution | None:
     """What was last worked out for `full_name`, however old, without asking GitHub. None when
     nothing is saved."""
-    row = KnownRepo.objects.filter(full_name__iexact=full_name).first()
-    return _result(row, listings) if row is not None else None
+    row = repositories.named(full_name)
+    return _result(row, listings) if _resolved(row) else None
+
+
+def _resolved(row: Repository | None) -> bool:
+    return row is not None and row.resolved_at is not None
 
 
 def resolve(
@@ -189,7 +223,7 @@ def resolve(
     reached it raises GitHubUnavailable instead of answering from what is saved."""
     gateway = gateway or get_gateway()
     listings = listings or Listings.load(gateway=gateway)
-    row = KnownRepo.objects.filter(full_name__iexact=full_name).first()
+    row = repositories.named(full_name)
     if row is not None and not live and _is_fresh(row):
         return _result(row, listings)
 
@@ -203,20 +237,22 @@ def resolve(
     except NotFound:
         readable = False  # `info` stays what the caller knew, if anything
     except GitHubUnavailable:
-        if row is not None and not live:
+        if _resolved(row) and not live:
             return _result(row, listings)  # an old answer beats none
         raise
     try:
         chain, ancestor = _walk(info, listings, gateway)
     except GitHubUnavailable:
-        if row is not None and not live:
+        if _resolved(row) and not live:
             return _result(row, listings)
         raise
 
-    name = info.full_name if info else full_name
-    members = _members(chain, name, listings)
+    if info is not None:  # GitHub's name (it may have been renamed) and id
+        row = repositories.learn(info.full_name, info.github_id, asked=full_name)
+    elif row is None:
+        row = repositories.for_name(full_name)
+    members = _members(chain, row.full_name, listings)
     values = {
-        "full_name": name,
         "ancestor": ancestor,
         "memberships": [{"project": m.project, "role": m.role} for m in members],
         "chain": chain,
@@ -226,15 +262,12 @@ def resolve(
         "readable": readable,
         "resolved_at": clock.now(),
     }
-    if row is None:
-        row = KnownRepo.objects.create(**values)
-    else:
-        for field, value in values.items():
-            setattr(row, field, value)
-        row.save()
+    for field, value in values.items():
+        setattr(row, field, value)
+    row.save(update_fields=list(values))
     return _result(row, listings)
 
 
 def is_through_ancestor(member: Member, repo: str) -> bool:
     """Whether `repo` counts as the project's only through an ancestor (it is a fork)."""
-    return not same_repo(member.counts_as, repo)
+    return not any(same_repo(name, repo) for name in (member.counts_as, *member.names))

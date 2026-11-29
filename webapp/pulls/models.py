@@ -1,10 +1,98 @@
-"""What is saved about pull requests: the projects' repository lists, the answer to "which
-project does this repository belong to", each repository's sync state and the pull requests
-themselves. Plain ORM and JSONField only, so the database can change."""
+"""What is saved about pull requests: the repositories (one row each, however many projects list
+them), the projects' repository lists, and the pull requests themselves. Plain ORM and JSONField
+only, so the database can change.
+
+A repository is one `Repository` row, keyed by GitHub's numeric id once GitHub has said it, and
+found by its name ("owner/name", compared without regard to case) or by a name it had before a
+rename or a transfer (`RepositoryName`). Everything else points at the row, so a renamed
+repository keeps its pull requests, runs and sync state. Addresses (/pr/owner/name/1/, ?repo=)
+always use the name, never the id."""
 
 from django.db import models
+from django.db.models.functions import Lower
 
 FIRST_TIMERS = frozenset({"FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER"})
+
+
+class Repository(models.Model):
+    """One GitHub repository, with what fork resolution found out about it and when its open pull
+    requests were last read.
+
+    `github_id` is GitHub's numeric id, learned from what GitHub already returns (a pull request
+    list or read, a repository read, the forks and row queries); empty until then. It only
+    identifies the row and catches a rename: it is never shown and never in an address.
+    `full_name` is the name GitHub gave last, in its case.
+
+    The facts (`resolved_at` and the fields before it) are fork resolution's (pulls.membership),
+    so the walk up a repository's parents happens once: `chain` holds the parents walked, nearest
+    first, ending at the nearest one a project lists (or at the end of the walk); `ancestor` and
+    `memberships` are what that gave when it was saved, as a list of {project, role}. They are
+    kept settings.PULLS_KNOWN_REPO_SECONDS; `resolved_at` is empty for a repository never
+    resolved.
+
+    The sync bookkeeping (from `etag` on) is pulls.sync's: when the open pull requests were last
+    read and the ETag GitHub gave then (`fetched_at` empty: never read). `refreshed_at` is when
+    they were last read on purpose, whatever their age (the Refresh button, or sync_prs): saved
+    here rather than in a process, so that every worker and every person shares the Refresh
+    button's cooldown.
+
+    The two halves are written by different code at different times, so each writes only its
+    own columns (`save(update_fields=...)`)."""
+
+    github_id = models.BigIntegerField(unique=True, null=True, blank=True)
+    full_name = models.CharField(max_length=200)
+
+    # fork resolution
+    ancestor = models.CharField(max_length=200, blank=True, default="")
+    memberships = models.JSONField(default=list)
+    chain = models.JSONField(default=list)
+    private = models.BooleanField(default=False)
+    fork = models.BooleanField(default=False)
+    parent = models.CharField(max_length=200, blank=True, default="")
+    readable = models.BooleanField(default=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    # the open pull requests' sync
+    etag = models.CharField(max_length=200, blank=True, default="")
+    fetched_at = models.DateTimeField(null=True, blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
+
+    FACTS = (
+        "ancestor",
+        "memberships",
+        "chain",
+        "private",
+        "fork",
+        "parent",
+        "readable",
+        "resolved_at",
+    )
+    SYNC = ("etag", "fetched_at", "last_error_at", "refreshed_at")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(Lower("full_name"), name="repository_full_name_unique")
+        ]
+
+    def __str__(self) -> str:
+        return self.full_name
+
+
+class RepositoryName(models.Model):
+    """A name a repository had before it was renamed or transferred, so that old links still find
+    it (and /pr/<old name>/<n>/ redirects to the new one). A name belongs to the repository that
+    held it last; one that a repository holds now is not here."""
+
+    repository = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name="names")
+    name = models.CharField(max_length=200)
+    left_at = models.DateTimeField()  # when the name was seen to change
+
+    class Meta:
+        constraints = [models.UniqueConstraint(Lower("name"), name="repositoryname_name_unique")]
+
+    def __str__(self) -> str:
+        return f"{self.name} (now {self.repository_id})"
 
 
 class ProjectRepo(models.Model):
@@ -14,61 +102,31 @@ class ProjectRepo(models.Model):
     noticed) and "gitmodules" for the ones read from the root's `.gitmodules`."""
 
     project = models.CharField(max_length=64)
-    repo = models.CharField(max_length=200)
+    repository = models.ForeignKey(
+        Repository, on_delete=models.CASCADE, related_name="project_repos"
+    )
     role = models.CharField(max_length=8)  # root | other
     source = models.CharField(max_length=16, default="config")
     discovered_at = models.DateTimeField()
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["project", "repo"], name="projectrepo_unique")
+            models.UniqueConstraint(fields=["project", "repository"], name="projectrepo_unique")
         ]
 
     def __str__(self) -> str:
-        return f"{self.project}: {self.repo} ({self.role})"
-
-
-class KnownRepo(models.Model):
-    """What fork resolution found out about one repository, so the walk up its parents happens
-    once. `chain` holds the parents walked, nearest first, ending at the nearest one a project
-    lists (or at the end of the walk); `ancestor` and `memberships` are what that gave when it
-    was saved, as a list of {project, role}."""
-
-    full_name = models.CharField(max_length=200, unique=True)
-    ancestor = models.CharField(max_length=200, blank=True, default="")
-    memberships = models.JSONField(default=list)
-    chain = models.JSONField(default=list)
-    private = models.BooleanField(default=False)
-    fork = models.BooleanField(default=False)
-    parent = models.CharField(max_length=200, blank=True, default="")
-    readable = models.BooleanField(default=True)
-    resolved_at = models.DateTimeField()
-
-    def __str__(self) -> str:
-        return self.full_name
-
-
-class RepoSync(models.Model):
-    """When a repository's open pull requests were last read, and the ETag GitHub gave then.
-    `refreshed_at` is when they were last read on purpose, whatever their age (the Refresh
-    button, or sync_prs): saved here rather than in a process, so that every worker and every
-    person shares the Refresh button's cooldown."""
-
-    repo = models.CharField(max_length=200, unique=True)
-    etag = models.CharField(max_length=200, blank=True, default="")
-    fetched_at = models.DateTimeField(null=True, blank=True)
-    last_error_at = models.DateTimeField(null=True, blank=True)
-    refreshed_at = models.DateTimeField(null=True, blank=True)
-
-    def __str__(self) -> str:
-        return self.repo
+        return f"{self.project}: {self.repository_id} ({self.role})"
 
 
 class PullRequest(models.Model):
     """A pull request, once per repository however many projects use it. Never deleted: runs
-    refer to it. One that is no longer in the open list is marked closed."""
+    refer to it. One that is no longer in the open list is marked closed.
 
-    repo = models.CharField(max_length=200)
+    `repo` is not a column: it is the repository's name now (`repository.full_name`), so the
+    pull request's address follows a rename. Querysets that show many pull requests
+    `select_related("repository")`."""
+
+    repository = models.ForeignKey(Repository, on_delete=models.PROTECT, related_name="pulls")
     number = models.PositiveIntegerField()
     title = models.CharField(max_length=1000)
     body = models.TextField(blank=True, default="")
@@ -109,11 +167,16 @@ class PullRequest(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["repo", "number"], name="pullrequest_unique")
+            models.UniqueConstraint(fields=["repository", "number"], name="pullrequest_unique")
         ]
 
     def __str__(self) -> str:
         return f"{self.repo}#{self.number}"
+
+    @property
+    def repo(self) -> str:
+        """ "owner/name": the repository's name now."""
+        return self.repository.full_name
 
     @property
     def is_open(self) -> bool:

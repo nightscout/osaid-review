@@ -6,14 +6,12 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
-from django.db.models.functions import Lower
-
 from accounts.access import Decision
 from registry import repo_names
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
 
-from . import text
+from . import repositories, text
 from .access import Action, action_for
 from .discovery import RepoEntry, project_repos
 from .membership import Listings, Member, is_through_ancestor
@@ -123,17 +121,18 @@ def page_url(pr: PullRequest, project_key: str) -> str:
 
 
 def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
-    """The open pull requests of each repository (key: its lower-case name), newest first."""
-    wanted = {r.lower() for r in repos}
-    found: dict[str, list[PullRequest]] = {}
+    """The open pull requests of each repository (key: the name asked for, lower-cased; any name
+    the repository has had finds it), newest first."""
+    rows = repositories.named_many(repos)
+    found: dict[int, list[PullRequest]] = {}
     queryset = (
-        PullRequest.objects.annotate(lowered=Lower("repo"))
-        .filter(lowered__in=wanted, state="open")
+        PullRequest.objects.filter(repository__in={row.pk for row in rows.values()}, state="open")
+        .select_related("repository")
         .order_by("-updated_at", "-number")
     )
     for pr in queryset:
-        found.setdefault(pr.repo.lower(), []).append(pr)
-    return found
+        found.setdefault(pr.repository_id, []).append(pr)
+    return {key: found[row.pk] for key, row in rows.items() if row.pk in found}
 
 
 def make_row(
@@ -179,7 +178,18 @@ def with_needs(rows: Iterable[Row]) -> list[Row]:
 
 
 def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
-    return project_repos(project, listings.discovered.get(project.key, ()))
+    """The project's repositories, each by its name now (the config may name one by a name it had
+    before a rename)."""
+    entries: dict[str, RepoEntry] = {}
+    for entry in project_repos(project, listings.discovered.get(project.key, ())):
+        name = listings.current(entry.repo)
+        entries.setdefault(name.lower(), replace(entry, repo=name))
+    return sorted(entries.values(), key=lambda e: (e.role != "root", e.repo.lower()))
+
+
+def _chosen(filters: Filters, listings: Listings) -> str:
+    """The repository the list is narrowed to, by its name now, lower-cased ("" for none)."""
+    return listings.current(filters.repo).lower() if filters.repo else ""
 
 
 def shown_repos(projects: list[Project], listings: Listings, filters: Filters) -> list[str]:
@@ -190,7 +200,7 @@ def shown_repos(projects: list[Project], listings: Listings, filters: Filters) -
         for entry in repos_of(project, listings):
             names.setdefault(entry.repo.lower(), entry.repo)
     if filters.repo:
-        return [n for key, n in names.items() if key == filters.repo.lower()]
+        return [n for key, n in names.items() if key == _chosen(filters, listings)]
     return list(names.values())
 
 
@@ -216,9 +226,10 @@ def build_rows(
     registry = listings.registry
     found: dict[int, PullRequest] = {}
     members_of: dict[int, list[Member]] = {}
+    chosen = _chosen(filters, listings)
     for project in projects:
         for entry in repos_of(project, listings):
-            if filters.repo and entry.repo.lower() != filters.repo.lower():
+            if chosen and entry.repo.lower() != chosen:
                 continue
             members = [m for m in listings.listing(entry.repo) if m.project == project.key]
             for pr in pulls.get(entry.repo.lower(), []):

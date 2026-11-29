@@ -9,7 +9,7 @@ from django.test.utils import CaptureQueriesContext
 
 from github.fixtures import simulate_outage
 from github.gateway import Participant, RowFacts
-from pulls.models import PullRequest, RepoSync
+from pulls.models import PullRequest, Repository
 from runs.models import START_FAILED
 from tests.follow_helpers import make_run
 from tests.pulls_helpers import (
@@ -70,7 +70,9 @@ def numbers(html):
 def run_at(number, repo=TRIO, **kwargs):
     """A test run of a saved pull request, at its head unless `head_sha_at_request` says."""
     user = get_user_model().objects.get_or_create(username="example-dev")[0]
-    return make_run(user, PullRequest.objects.get(repo=repo, number=number), **kwargs)
+    return make_run(
+        user, PullRequest.objects.get(repository__full_name=repo, number=number), **kwargs
+    )
 
 
 def with_facts(spy, number, repo=TRIO, **values):
@@ -531,7 +533,8 @@ def test_the_cooldown_is_per_repository(local_client, spy, clock):
     clock.advance(10)
     post(local_client, "/")  # every repository but Nocturne's, which was refreshed just now
     listed = [c[1] for c in spy.calls if c[0] == "list_open_pulls"]
-    assert len(listed) == RepoSync.objects.count() - 1 and NOCTURNE not in listed
+    read = Repository.objects.filter(fetched_at__isnull=False)
+    assert len(listed) == read.count() - 1 and NOCTURNE not in listed
     assert NOCTURNE not in [c[1] for c in spy.calls if c[0] == "row_facts"]
     assert "Refreshed 10 seconds ago · " in refresh_line(page(local_client))
     spy.reset()
@@ -562,7 +565,7 @@ def test_the_cooldown_is_a_setting_and_sync_prs_ignores_it(local_client, spy, cl
 
 def test_a_github_outage_shows_the_saved_list_and_says_when_it_is_from(local_client, spy, clock):
     page(local_client)
-    saved = RepoSync.objects.get(repo=TRIO).fetched_at
+    saved = Repository.objects.get(full_name=TRIO).fetched_at
     clock.advance(400)
     simulate_outage(True)
     html = page(local_client, "/p/trio/")
@@ -571,7 +574,7 @@ def test_a_github_outage_shows_the_saved_list_and_says_when_it_is_from(local_cli
     ) in html
     assert "Show override name on the Live Activity" in html  # the saved data
     assert "Checks passed" in row(html, 9001)  # and the saved facts
-    assert PullRequest.objects.filter(repo=TRIO, state="open").count() == 3
+    assert PullRequest.objects.filter(repository__full_name=TRIO, state="open").count() == 3
     simulate_outage(False)
     assert "GitHub could not be reached" not in page(local_client, "/p/trio/")
 

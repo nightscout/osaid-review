@@ -102,12 +102,12 @@ def test_discovery_is_kept_for_an_hour(db, use_gateway, clock):
     assert spy.count("read_file") == 2
     # What is saved: the root and the extra repository from the config, the rest from the file
     rows = ProjectRepo.objects.filter(project="trio")
-    assert {r.repo for r in rows if r.source == "config"} == {
+    assert {r.repository.full_name for r in rows if r.source == "config"} == {
         "nightscout/Trio",
         "jwoglom/TandemKit",
     }
-    assert rows.get(repo="nightscout/Trio").role == "root"
-    assert rows.get(repo="jwoglom/TandemKit").role == "other"
+    assert rows.get(repository__full_name="nightscout/Trio").role == "root"
+    assert rows.get(repository__full_name="jwoglom/TandemKit").role == "other"
     assert rows.filter(source="gitmodules").count() == len(first) == 16
 
 

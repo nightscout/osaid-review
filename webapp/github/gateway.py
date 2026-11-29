@@ -3,7 +3,9 @@
 Views, the registry and the access rules talk to a `Gateway` and never to HTTP. A gateway
 reads invented fixtures (local mode) or the real GitHub API; nothing above it changes.
 Repository names are compared without regard to case, and a gateway returns each in GitHub's
-canonical case.
+canonical case. Where GitHub says a repository's numeric id along with what was asked anyway, the
+gateway passes it on (`RepoInfo.github_id`, `PullInfo.repo_id`, `RowFactsPage.repo_id`), so a
+renamed or transferred repository is recognised; no call is ever made only to learn it.
 """
 
 import re
@@ -72,6 +74,8 @@ class RepoInfo:
     # along with the repository (user_forks does); a parent that cannot be read ends it. None
     # when they were not said, and are asked for one at a time.
     parents: tuple[str, ...] | None = None
+    # GitHub's numeric id of the repository, when it was said (None: not known)
+    github_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,8 @@ class PullInfo:
     html_url: str
     state: str  # open or closed
     merged: bool
+    # GitHub's numeric id of `repo` (the base repository), when it was said
+    repo_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -389,6 +395,9 @@ class RowFacts:
 class RowFactsPage:
     facts: dict[int, RowFacts]  # by pull request number
     complete: bool = True
+    # The repository as GitHub named it in the answer, and its numeric id, when it said them
+    full_name: str = ""
+    repo_id: int | None = None
 
 
 # Images and videos in descriptions and comments, fetched for the media proxy

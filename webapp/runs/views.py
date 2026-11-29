@@ -379,7 +379,7 @@ def _strategy_exists(run: TestRun) -> bool:
 @require_safe
 def run_page(request: HttpRequest, run_id: int) -> HttpResponse:
     """One run: what it is, where it has got to, how it ended, and exactly what was asked."""
-    run = get_object_or_404(TestRun.objects.select_related("pull"), pk=run_id)
+    run = get_object_or_404(TestRun.objects.select_related("pull__repository"), pk=run_id)
     sync.follow(run)
     return render(request, "runs/run.html", _run_context(request, run))
 
@@ -400,7 +400,7 @@ def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
     """Stop a run. Only the person who started it, only while it is active, only when the
     strategy can cancel, and only if they still pass the access rule of the run's own project,
     asked of GitHub now. If GitHub cannot say, nothing is stopped."""
-    run = get_object_or_404(TestRun.objects.select_related("pull"), pk=run_id)
+    run = get_object_or_404(TestRun.objects.select_related("pull__repository"), pk=run_id)
     login = request.user.get_username()
     if run.requested_by_id != request.user.pk:
         return HttpResponse("Only the person who started this test can stop it.", status=403)

@@ -105,8 +105,9 @@ class PullData:
         if detail is not None and self.pr.pk is not None and self._is_behind(detail.info):
             from . import sync  # sync imports the gateway; keep this module light to import
 
-            sync.store_pull(detail.info)
-            self.pr.refresh_from_db()
+            stored = sync.store_pull(detail.info, asked=self.pr.repo)
+            if stored.pk == self.pr.pk:
+                self.pr.refresh_from_db()
         return detail
 
     def keep_detail(self, detail: PullDetail) -> None:

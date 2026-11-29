@@ -22,7 +22,7 @@ from django.utils import timezone
 
 from drivers import fake
 from drivers.artifacts import DirectoryArtifactSource, InMemoryArtifactSource
-from pulls.models import PullRequest
+from pulls.repositories import saved_pull
 from registry import get_registry
 from runs import results
 from runs.execution import STAND_IN_KEY, local_mode
@@ -132,7 +132,7 @@ def _source(spec: dict):
 
 def _create(spec: dict, now, position: int) -> TestRun | None:
     repo, _, number = spec["pull"].rpartition("#")
-    pull = PullRequest.objects.filter(repo__iexact=repo, number=int(number)).first()
+    pull = saved_pull(repo, int(number))
     if pull is None:
         return None
     user, made = get_user_model().objects.get_or_create(username=spec["user"])

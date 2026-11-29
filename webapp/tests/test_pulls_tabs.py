@@ -130,7 +130,7 @@ def test_the_head_counts_its_checks_and_older_commits_show_one_glyph(local_clien
 
 def test_the_latest_test_at_a_commit_is_shown_with_it(local_client):
     page(local_client, PR)  # saves the pull request
-    pull = PullRequest.objects.get(repo="jwoglom/TandemKit", number=9004)
+    pull = PullRequest.objects.get(repository__full_name="jwoglom/TandemKit", number=9004)
     user = get_user_model().objects.first()
     older = make_run(user, pull, state="completed", conclusion="success", verdict="broken")
     newer = make_run(user, pull, state="completed", conclusion="success", verdict="works")
