@@ -122,20 +122,32 @@ def _result(row: KnownRepo, listings: Listings) -> Resolution:
     )
 
 
+def saved(full_name: str, listings: Listings) -> Resolution | None:
+    """What was last worked out for `full_name`, however old, without asking GitHub. None when
+    nothing is saved."""
+    row = KnownRepo.objects.filter(full_name__iexact=full_name).first()
+    return _result(row, listings) if row is not None else None
+
+
 def resolve(
     full_name: str,
     *,
     known: RepoInfo | None = None,
     listings: Listings | None = None,
     gateway: Gateway | None = None,
+    live: bool = False,
 ) -> Resolution:
     """Which projects `full_name` belongs to. `known` is what GitHub already said about it (a
     public repository then needs no call). Raises GitHubUnavailable when GitHub cannot be
-    reached and nothing is saved."""
+    reached and nothing is saved.
+
+    `live` (the start of a run) asks GitHub whatever is saved and however fresh it is, so a
+    repository made private, or moved, since it was saved is seen; and if GitHub cannot be
+    reached it raises GitHubUnavailable instead of answering from what is saved."""
     gateway = gateway or get_gateway()
     listings = listings or Listings.load(gateway=gateway)
     row = KnownRepo.objects.filter(full_name__iexact=full_name).first()
-    if row is not None and _is_fresh(row):
+    if row is not None and not live and _is_fresh(row):
         return _result(row, listings)
 
     readable = True
@@ -146,13 +158,13 @@ def resolve(
     except NotFound:
         readable = False  # `info` stays what the caller knew, if anything
     except GitHubUnavailable:
-        if row is not None:
+        if row is not None and not live:
             return _result(row, listings)  # an old answer beats none
         raise
     try:
         chain, ancestor = _walk(info, listings, gateway)
     except GitHubUnavailable:
-        if row is not None:
+        if row is not None and not live:
             return _result(row, listings)
         raise
 

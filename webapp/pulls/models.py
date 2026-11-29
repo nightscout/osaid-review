@@ -83,6 +83,10 @@ class PullRequest(models.Model):
     merged = models.BooleanField(default=False)
     seen_at = models.DateTimeField()
 
+    # Not a column: True on the instance lookup.load_pull returns when it was asked to read the
+    # pull request from GitHub and could not, so this is the copy saved at `seen_at`
+    saved_copy = False
+
     # What the lists show beyond the pull request itself (github.RowFacts), read on its own
     # schedule. They describe the commit named in `facts_sha`; once the pull request has moved on
     # to another head they are not current and are not shown.

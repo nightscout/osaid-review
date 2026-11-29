@@ -5,37 +5,88 @@ from django.http import Http404
 from github import GitHubUnavailable, NotFound
 from github.gateway import Gateway
 
-from . import sync
-from .membership import Resolution, resolve
+from . import membership, sync
+from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 
 
+class Unconfirmed(Exception):
+    """A read that had to be live (`strict`: the start of a run) failed: GitHub could not be
+    reached, or said the pull request is not there. Carries what is saved, either of which may
+    be None, for the page that says so."""
+
+    def __init__(self, resolution: Resolution | None, saved: PullRequest | None) -> None:
+        super().__init__("GitHub could not confirm the pull request")
+        self.resolution = resolution
+        self.saved = saved
+
+
+def _saved(repo: str, number: int) -> PullRequest | None:
+    return PullRequest.objects.filter(repo__iexact=repo, number=number).first()
+
+
 def load_pull(
-    resolution: Resolution, number: int, gateway: Gateway, *, force: bool = False
+    resolution: Resolution,
+    number: int,
+    gateway: Gateway,
+    *,
+    force: bool = False,
+    strict: bool = False,
 ) -> PullRequest:
     """The saved pull request, read again from GitHub when it is old (or when `force`). Raises
     Http404 when there is no such pull request and GitHubUnavailable when there is no saved
-    copy and GitHub cannot be reached; with a saved copy, a failed read keeps it."""
-    pr = PullRequest.objects.filter(repo__iexact=resolution.repo, number=number).first()
+    copy and GitHub cannot be reached; with a saved copy, a failed read keeps it, and marks it
+    `saved_copy`.
+
+    `strict` (the start of a run) always reads from GitHub and never keeps the saved copy: any
+    failure raises Unconfirmed."""
+    pr = _saved(resolution.repo, number)
+    if strict:
+        try:
+            return sync.store_pull(gateway.get_pull(resolution.repo, number))
+        except (GitHubUnavailable, NotFound):
+            raise Unconfirmed(resolution, pr) from None
     if pr is None or (pr.is_open and (force or sync.is_stale_at(pr.seen_at))):
         try:
             pr = sync.store_pull(gateway.get_pull(resolution.repo, number))
         except NotFound:
             if pr is None:
                 raise Http404("No such pull request.") from None
+            pr.saved_copy = True
         except GitHubUnavailable:
             if pr is None:
                 raise
+            pr.saved_copy = True
     return pr
 
 
 def find(
-    owner: str, repo: str, number: int, gateway: Gateway, *, force: bool = False
+    owner: str,
+    repo: str,
+    number: int,
+    gateway: Gateway,
+    *,
+    force: bool = False,
+    strict: bool = False,
 ) -> tuple[Resolution, PullRequest]:
     """The repository's resolution and the pull request in it. Raises Http404 for a repository
     that belongs to no project (or cannot be read) and for a pull request that is not there, and
-    GitHubUnavailable when GitHub is needed and cannot be reached."""
-    resolution = resolve(f"{owner}/{repo}", gateway=gateway)
+    GitHubUnavailable when GitHub is needed and cannot be reached.
+
+    `strict` (the start of a run) asks GitHub about both now, whatever is saved: the repository
+    (one call: which projects it belongs to, private, fork) and the pull request (open or
+    closed, head, author). When GitHub cannot be reached for either, or says the pull request is
+    not there, it raises Unconfirmed: nothing is answered from a saved copy."""
+    full_name = f"{owner}/{repo}"
+    if strict:
+        listings = Listings.load(gateway=gateway)
+        try:
+            resolution = resolve(full_name, listings=listings, gateway=gateway, live=True)
+        except GitHubUnavailable:
+            known = membership.saved(full_name, listings)
+            raise Unconfirmed(known, _saved(known.repo if known else full_name, number)) from None
+    else:
+        resolution = resolve(full_name, gateway=gateway)
     if not resolution.members or not resolution.readable:
         raise Http404("This repository is not part of a project.")
-    return resolution, load_pull(resolution, number, gateway, force=force)
+    return resolution, load_pull(resolution, number, gateway, force=force, strict=strict)

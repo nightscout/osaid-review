@@ -1,13 +1,19 @@
 """What starting and cancelling a run ask GitHub there and then, rather than take from a copy: the
-person's access to the one project concerned. If GitHub cannot answer, nothing is started or
-stopped, and the refusal is on record."""
+person's access to the one project concerned, and at the start the pull request and its
+repository. If GitHub cannot answer, nothing is started or stopped, and the refusal is on record.
+The confirm page may restate from what is saved, and says so when GitHub could not be asked."""
+
+from dataclasses import replace
 
 import pytest
+from django.utils.html import escape
 
-from github import GitHubUnavailable
-from github.fixtures import FixtureGateway, Identity
+from github import GitHubUnavailable, NotFound
+from github.fixtures import FixtureGateway, Identity, simulate_outage
+from pulls.models import KnownRepo, PullRequest
 from runs.models import AuditEvent, TestRun
 from runs.views import CANCEL_NO_ACCESS, CANCEL_UNCONFIRMED
+from runs.views import UNCONFIRMED as PULL_UNCONFIRMED
 from tests.conftest import SHIPPED_FIXTURES, SHIPPED_PULL_FIXTURES
 from tests.follow_helpers import make_run, scripted
 from tests.pulls_helpers import body
@@ -38,14 +44,40 @@ UNCONFIRMED = (
 )
 
 
-class Revocable(FixtureGateway):
-    """The invented GitHub, whose answers about people the test can change or make unreachable
-    while the rest (repositories, pull requests) still answers. Records every access question."""
+class Changing(FixtureGateway):
+    """The invented GitHub, whose answers the test can change part by part: about people (or
+    make those unreachable while the rest still answers), about one pull request (make reading
+    it fail) and about repositories (made private since). Records every access question and
+    every read of a pull request or a repository."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.asked: list[tuple] = []
         self.identity_down = False
+        self.reads: list[tuple] = []
+        self.pull_error: Exception | None = None
+        self.private_now: set[str] = set()
+
+    def get_repo(self, full_name):
+        self.reads.append(("repo", full_name))
+        info = super().get_repo(full_name)
+        return replace(info, private=True) if info.full_name in self.private_now else info
+
+    def _pull_read(self, *args):
+        self.reads.append(("pull", *args))
+        if self.pull_error is not None:
+            raise self.pull_error
+
+    def get_pull(self, full_name, number):
+        self._pull_read(full_name, number)
+        return super().get_pull(full_name, number)
+
+    def get_pull_detail(self, full_name, number):
+        self._pull_read(full_name, number)
+        return super().get_pull_detail(full_name, number)
+
+    def reads_of(self, kind: str) -> int:
+        return sum(1 for read in self.reads if read[0] == kind)
 
     def _person(self, kind: str, *args):
         self.asked.append((kind, *args))
@@ -62,10 +94,10 @@ class Revocable(FixtureGateway):
 
 
 @pytest.fixture
-def gw(use_gateway) -> Revocable:
+def gw(use_gateway) -> Changing:
     """The invented GitHub, in which "someone" is in the team the first project's rule names."""
     return use_gateway(
-        Revocable.from_path(
+        Changing.from_path(
             SHIPPED_FIXTURES,
             {"someone": Identity(teams={TEAM})},
             pulls_path=SHIPPED_PULL_FIXTURES,
@@ -169,6 +201,132 @@ def test_local_mode_decides_at_the_start_from_the_invented_people(local_client):
     assert response.status_code == 403
     assert "You cannot start Trio tests." in body(response)
     assert TestRun.objects.count() == 1
+
+
+# ---------------------------------------------------------------- the pull request at the start
+
+
+def unconfirmed_in(response) -> bool:
+    return escape(PULL_UNCONFIRMED) in body(response)
+
+
+@pytest.fixture
+def opened(client, me, use_registry):
+    """The run tests' small project, and its pull request opened once, so the pull request and
+    its repository are saved (and fresh)."""
+    use_registry(DEPLOYED)
+    assert client.get(PR + "testing/").status_code == 200
+    assert KnownRepo.objects.filter(full_name="jwoglom/TandemKit", private=False).exists()
+
+
+def test_a_start_reads_the_pull_request_and_its_repository_however_fresh_the_copy(
+    client, gw, opened
+):
+    gw.reads.clear()
+    assert client.post(PR + "test/start/", START).status_code == 302
+    assert gw.reads == [("repo", "jwoglom/TandemKit"), ("pull", "jwoglom/TandemKit", 9004)]
+
+
+def test_github_unreachable_at_the_start_refuses_and_starts_nothing(client, gw, opened):
+    assert client.post(PR + "test/", START).status_code == 200
+    simulate_outage(True)
+    response = client.post(PR + "test/start/", START)
+    assert response.status_code == 503
+    assert unconfirmed_in(response)
+    assert 'name="f_note"' in body(response)  # the form again, to try once GitHub answers
+    assert not TestRun.objects.exists()
+    [event] = refusals()
+    assert event.detail == PULL_UNCONFIRMED
+    assert (event.login, event.project_key, event.repo, event.number) == (
+        "someone",
+        "demo",
+        "jwoglom/TandemKit",
+        9004,
+    )
+
+
+@pytest.mark.parametrize(
+    "error", [GitHubUnavailable("GitHub is down"), NotFound("jwoglom/TandemKit#9004")]
+)
+def test_a_pull_request_github_cannot_read_at_the_start_is_refused_not_taken_from_the_copy(
+    client, gw, opened, error
+):
+    gw.pull_error = error
+    response = client.post(PR + "test/start/", START)
+    assert response.status_code == 503
+    assert unconfirmed_in(response)
+    assert not TestRun.objects.exists()
+    [event] = refusals()
+    assert event.detail == PULL_UNCONFIRMED and event.repo == "jwoglom/TandemKit"
+    assert PullRequest.objects.get(number=9004).is_open  # the saved copy is left as it was
+
+
+def test_nothing_saved_and_github_unreachable_at_the_start_says_why_and_is_recorded(
+    client, gw, me, use_registry
+):
+    use_registry(DEPLOYED)
+    client.get("/strategies/")  # the session's copy of the access decisions, for these projects
+    simulate_outage(True)
+    response = client.post(PR + "test/start/", START)
+    assert response.status_code == 503
+    assert unconfirmed_in(response)
+    assert not TestRun.objects.exists() and not PullRequest.objects.exists()
+    [event] = refusals()
+    assert (event.detail, event.repo, event.number) == (
+        PULL_UNCONFIRMED,
+        "jwoglom/TandemKit",
+        9004,
+    )
+
+
+def test_a_repository_made_private_since_it_was_saved_is_seen_at_the_start(client, gw, opened):
+    gw.private_now = {"jwoglom/TandemKit"}
+    response = client.post(PR + "test/start/", START)
+    assert response.status_code == 403
+    assert "cannot read this private repository" in body(response)
+    assert not TestRun.objects.exists()
+    assert KnownRepo.objects.get(full_name="jwoglom/TandemKit").private is True
+
+
+def test_local_mode_with_the_outage_switch_refuses_the_start(local_client):
+    from tests.pulls_helpers import post
+
+    data = {"project": "trio", "strategy": "simulator", "runner": "actions"}
+    assert post(local_client, PR + "test/", **data).status_code == 200
+    post(local_client, "/accounts/local/outage/", state="on", next="/")
+    response = post(local_client, PR + "test/start/", **data)
+    assert response.status_code == 503
+    assert unconfirmed_in(response)
+    # the form again, under a heading that says what could not be read
+    html = body(response)
+    assert "GitHub could not be reached just now, so some of this page is missing." in html
+    assert 'name="f_agent_instructions"' in html
+    assert not TestRun.objects.exists()
+    assert refusals()[0].detail == PULL_UNCONFIRMED
+
+
+# ---------------------------------------------------------------- the confirm page
+
+SAVED_NOTE = "GitHub could not be reached just now, so this is the pull request as it was saved"
+
+
+def test_the_confirm_page_says_when_it_shows_the_saved_copy(client, gw, opened):
+    page = body(client.post(PR + "test/", START))
+    assert SAVED_NOTE not in page
+    gw.pull_error = GitHubUnavailable("GitHub is down")
+    response = client.post(PR + "test/", START)
+    assert response.status_code == 200
+    page = body(response)
+    assert f"{SAVED_NOTE} just now." in page
+    assert "Start test asks GitHub again, and starts nothing if GitHub cannot confirm" in page
+    assert ">Start test</button>" in page  # the start decides
+
+
+def test_the_confirm_page_says_how_old_the_saved_copy_is(client, gw, opened, clock):
+    clock.advance(600)
+    simulate_outage(True)
+    page = body(client.post(PR + "test/", START))
+    assert f"{SAVED_NOTE} 10 minutes ago." in page
 
 
 # ---------------------------------------------------------------- cancel

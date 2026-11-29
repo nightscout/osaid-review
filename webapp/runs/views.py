@@ -58,9 +58,17 @@ HEAD_NOTE = (
     "are pushed before then, those are tested and the result page says so."
 )
 
+# The start reads the pull request (and its repository) from GitHub there and then, and starts
+# nothing on a saved copy
+UNCONFIRMED = (
+    "GitHub couldn't confirm this pull request is still open, so nothing was started. "
+    "Try again in a moment."
+)
 
-def _unavailable(request: HttpRequest) -> HttpResponse:
-    return render(request, "pulls/unavailable.html", {"title": "Pull request"}, status=503)
+
+def _unavailable(request: HttpRequest, message: str = "") -> HttpResponse:
+    context = {"title": "Pull request", "message": message}
+    return render(request, "pulls/unavailable.html", context, status=503)
 
 
 def _selected(post) -> str:
@@ -77,15 +85,19 @@ def _request_values(post) -> dict:
     return {key[:64]: value[:200] for key, value in post.items() if key.startswith("f_")}
 
 
-def _audit_refusal(request: HttpRequest, pr, post, detail: str) -> None:
+def _audit_refusal(
+    request: HttpRequest, pr, post, detail: str, *, repo: str = "", number: int | None = None
+) -> None:
     audit(
-        "start_refused",
+        AuditEvent.START_REFUSED,
         request.user.get_username(),
         project_key=post.get("project", "")[:64],
         strategy_key=post.get("strategy", "")[:64],
         pr=pr,
         inputs=_request_values(post),
         detail=detail,
+        repo=repo,
+        number=number,
     )
 
 
@@ -131,6 +143,8 @@ def _confirm_page(
             if runner.typical_minutes
             else "",
             "head_note": HEAD_NOTE,
+            "saved_copy": pr.saved_copy,
+            "saved_ago": text.ago(pr.seen_at),
             "refusal": refusal,
             "show_outcome": execution.offers_outcome(runner.driver),
             "outcome_label": execution.OUTCOME_LABEL,
@@ -235,12 +249,29 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
     return _confirm_page(request, prepared)
 
 
+def _unconfirmed(
+    request: HttpRequest, full_name: str, number: int, post, failed: lookup.Unconfirmed
+) -> HttpResponse:
+    """The start could not read the pull request or its repository from GitHub: it is refused,
+    on record, and the form is shown again with the reason. With nothing saved to show (a
+    request no page of this app sent), only the reason."""
+    pr, resolution = failed.saved, failed.resolution
+    _audit_refusal(request, pr, post, UNCONFIRMED, repo=full_name, number=number)
+    if pr is None or resolution is None or not resolution.members or not resolution.readable:
+        return _unavailable(request, UNCONFIRMED)
+    return _refused_page(request, pr, resolution, post, Refused(UNCONFIRMED, status=503))
+
+
 @require_POST
 def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """POST of the confirm page: check everything again, then start the run and open its page."""
+    """POST of the confirm page: check everything again, then start the run and open its page.
+    The pull request and its repository are read from GitHub now, never from a saved copy."""
     post = request.POST
     try:
-        resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=True)
+        try:
+            resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), strict=True)
+        except lookup.Unconfirmed as failed:
+            return _unconfirmed(request, f"{owner}/{repo}", int(number), post, failed)
         try:
             prepared = prepare(request, resolution, pr, post, live=True)
         except Refused as refused:
