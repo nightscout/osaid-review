@@ -45,27 +45,16 @@
 
 {% if rows %}
   <div class="prlist">
-    <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Checks and review</span><span>Agentic test</span><span></span></div>
+    <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>
 {% for row in rows %}
 {% include "pulls/_prrow.html" %}
 {% endfor %}
   </div>
-{% elif not unset %}
-{% if filters.active %}
+{% elif filters.active %}
   <p class="banner">No open pull requests match. <a href="{{ clear_url }}">Clear filters</a>.</p>
+{% elif project_bar_current == "all" %}
+  <p class="banner">No open pull requests in the projects with a test set up.</p>
 {% else %}
   <p class="banner">No open pull requests.</p>
-{% endif %}
-{% endif %}
-
-{% if unset %}
-  <details class="empties prlist-unset">
-    <summary>{{ unset_names }}: no test set up yet ({{ unset|length }} open) <span class="link">Show them</span></summary>
-    <ul class="plain">
-{% for row in unset %}
-      <li><a href="{{ row.url }}">{{ row.pr.title }}</a> <span class="muted mono">{{ row.pr.repo }} #{{ row.pr.number }}</span></li>
-{% endfor %}
-    </ul>
-  </details>
 {% endif %}
 {% endblock %}

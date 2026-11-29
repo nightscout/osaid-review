@@ -3,23 +3,34 @@
     <div class="prrow">
       <div class="prrow-main">
         <p class="prrow-title"><a href="{{ row.url }}">{{ pr.title }}</a> <span class="muted mono">#{{ pr.number }}</span>
-{% if pr.merged %}<span class="tag">Merged</span>{% elif not pr.is_open %}<span class="tag">Closed</span>{% endif %}{% if pr.is_fork %}<span class="tag alert">Fork</span>{% endif %}{% if pr.first_time %}<span class="tag alert">First-time contributor</span>{% endif %}{% if pr.draft %}<span class="tag">Draft</span>{% endif %}{% for label in pr.labels %}<span class="label">{{ label }}</span>{% endfor %}
+{% if pr.merged %}<span class="tag">Merged</span>{% elif not pr.is_open %}<span class="tag">Closed</span>{% endif %}{% if pr.first_time %}<span class="tag alert">First-time contributor</span>{% endif %}{% if pr.draft %}<span class="tag">Draft</span>{% endif %}{% for label in pr.labels %}<span class="label">{{ label }}</span>{% endfor %}
         </p>
         <p class="facts prrow-facts">
           <span class="mono">{{ pr.repo }}</span>
           <span>{{ pr.author_login }}</span>
           <span>updated {{ row.updated }}</span>
 {% if pr.facts_current %}
-          <span class="file-counts"><span class="add">+{{ pr.additions }}</span> <span class="del">−{{ pr.deletions }}</span></span>
-{% if pr.comment_count %}<span class="prrow-cmt"><svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.25 2.75h11.5v8h-6.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{{ pr.comment_count }}<span class="sr-only"> comments</span></span>{% endif %}
+          <span class="prrow-size"><span class="file-counts"><span class="add">+{{ pr.additions }}</span> <span class="del">−{{ pr.deletions }}</span></span>
+{% if pr.comment_count %}<span class="prrow-cmt"><svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.25 2.75h11.5v8h-6.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{{ pr.comment_count }}<span class="sr-only"> comments</span></span>{% endif %}</span>
 {% endif %}
         </p>
       </div>
-      <div class="prrow-status">
+      <div class="prrow-reviews">
 {% if pr.facts_current %}
-{% if row.checks_text %}<a href="{{ row.pr.path }}checks/" class="ci ci-{{ row.checks_class }}">{{ row.checks_text }}</a>{% endif %}
         <span class="rv rv-{{ row.review.1 }}">{{ row.review.0 }}</span>
+{% with people=row.people_shown %}{% if people %}
+        <ul class="who">
+{% for person in people %}          <li class="who-{{ person.css }}">{% if person.css == "commented" %}<svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.25 2.75h11.5v8h-6.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{% endif %}<span class="sr-only">{{ person.word }}: </span>{{ person.login }}</li>
+{% endfor %}{% if row.people_more %}          <li class="who-more">+{{ row.people_more }} more</li>
+{% endif %}        </ul>
+{% endif %}{% endwith %}
 {% endif %}
+      </div>
+      <div class="prrow-checks">
+{% if pr.facts_current %}
+{% if row.checks_text %}        <a href="{{ row.pr.path }}checks/" class="ci ci-{{ row.checks_class }}">{{ row.checks_text }}</a>
+{% else %}        <span class="muted">None</span>
+{% endif %}{% endif %}
       </div>
       <div class="prrow-agentic">
 {% for cell in row.cells %}{% if cell.project.strategies %}
@@ -28,16 +39,7 @@
 {% include "pulls/_latest_run.html" with pr=pr project=cell.project %}
         </div>
 {% endif %}{% endfor %}
-{% if row.needs %}<span class="needs">Needs a test</span>{% endif %}
 {% if row.cells and not row.has_strategy %}<span class="muted">No test set up</span>{% endif %}
-      </div>
-      <div class="prrow-act">
-{% with cell=row.action_cell %}
-{% if cell and pr.is_open %}
-{% if cell.action.kind == "test" %}<a class="btn quiet" href="{{ cell.test_url }}">Test</a>
-{% else %}<span class="pr-none" title="{{ cell.action.reason }}">View only</span>{% endif %}
-{% endif %}
-{% endwith %}
       </div>
     </div>
 {% endwith %}

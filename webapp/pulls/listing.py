@@ -31,6 +31,14 @@ REVIEWS = {
     "changes_requested": ("Changes requested", "changes"),
     "review_required": ("Review required", "requested"),
 }
+# Where a person's reviews leave them (github.STANCES), in words for a screen reader, and the
+# suffix of the `who-` class that draws its mark
+STANCE_WORDS = {
+    "approved": ("approved", "approved"),
+    "changes_requested": ("asked for changes", "changes"),
+    "commented": ("commented", "commented"),
+}
+PEOPLE_SHOWN = 5  # people named under the review decision; the rest are counted
 
 
 @dataclass(frozen=True)
@@ -73,7 +81,13 @@ class Cell:
     project: Project
     action: Action
     url: str  # the pull request page as seen from this project
-    test_url: str  # its Agentic testing tab, for this project
+
+
+@dataclass(frozen=True)
+class Person:
+    login: str
+    word: str  # "approved", "asked for changes", "commented"
+    css: str  # the `who-` class suffix
 
 
 @dataclass(frozen=True)
@@ -97,16 +111,6 @@ class Row:
         return any(c.project.strategies for c in self.cells)
 
     @property
-    def action_cell(self) -> Cell | None:
-        """The cell the Test button belongs to: the first project the person can start a test
-        in, else the first that says why they cannot."""
-        for kind in ("test", "view_only"):
-            for cell in self.cells:
-                if cell.action.kind == kind:
-                    return cell
-        return None
-
-    @property
     def checks_class(self) -> str:
         """The `ci-` class of the checks word; "" when there is nothing current to say."""
         pr = self.pr
@@ -128,6 +132,29 @@ class Row:
         return "Checks passed"
 
     @property
+    def people(self) -> tuple[Person, ...]:
+        """Who other than the author reviewed or commented, as last read (none when the facts
+        are about an older head commit, like the rest of them)."""
+        if not self.pr.facts_current:
+            return ()
+        found = []
+        for entry in self.pr.people or ():
+            if not (isinstance(entry, list) and len(entry) == 2):
+                continue
+            login, stance = entry
+            if isinstance(login, str) and login and stance in STANCE_WORDS:
+                found.append(Person(login, *STANCE_WORDS[stance]))
+        return tuple(found)
+
+    @property
+    def people_shown(self) -> tuple[Person, ...]:
+        return self.people[:PEOPLE_SHOWN]
+
+    @property
+    def people_more(self) -> int:
+        return max(0, len(self.people) - PEOPLE_SHOWN)
+
+    @property
     def review(self) -> tuple[str, str]:
         """(words, `rv-` class suffix) of the review decision: "No review" when there is none."""
         decision = self.pr.review_decision if self.pr.facts_current else ""
@@ -136,10 +163,6 @@ class Row:
 
 def page_url(pr: PullRequest, project_key: str) -> str:
     return f"{pr.path}?{urlencode({'project': project_key})}"
-
-
-def testing_url(pr: PullRequest, project_key: str) -> str:
-    return f"{pr.path}testing/?{urlencode({'project': project_key})}"
 
 
 def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
@@ -167,7 +190,7 @@ def make_row(
     for member in members:
         project = registry.project(member.project)
         action = action_for(project, member, pr.repo, decisions, login)
-        cells.append(Cell(project, action, page_url(pr, project.key), testing_url(pr, project.key)))
+        cells.append(Cell(project, action, page_url(pr, project.key)))
     return Row(pr, tuple(cells), text.ago(pr.updated_at))
 
 

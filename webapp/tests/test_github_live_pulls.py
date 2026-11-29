@@ -11,6 +11,7 @@ import responses
 
 from github import GitHubUnavailable, NotFound
 from github import live_pulls as pulls_module
+from github.gateway import Participant
 from github.live import LiveGateway
 
 API = "https://api.github.com"
@@ -625,6 +626,58 @@ def test_with_no_review_rule_the_decision_comes_from_the_latest_reviews(gw, mock
     )
     mocked.post(GRAPHQL, json=rows_reply([node]))
     assert gw.row_facts(REPO).facts[7].review == review
+
+
+def person(login, kind="User"):
+    return {"__typename": kind, "login": login}
+
+
+def test_row_facts_name_the_people_who_reviewed_or_commented(gw, mocked):
+    node = row_node(
+        7,
+        author={"login": "example-dev"},
+        latestOpinionatedReviews={
+            "nodes": [
+                {"state": "APPROVED", "author": person("another-example")},
+                {"state": "CHANGES_REQUESTED", "author": person("sample-contributor")},
+            ]
+        },
+        reviews={
+            "nodes": [
+                {"state": "COMMENTED", "createdAt": "2026-11-02T10:00:00Z",
+                 "author": person("sample-contributor")},
+                {"state": "APPROVED", "createdAt": "2026-11-03T10:00:00Z",
+                 "author": person("another-example")},
+                {"state": "PENDING", "createdAt": "2026-11-01T09:00:00Z",
+                 "author": person("still-writing")},
+            ]
+        },
+        comments={
+            "nodes": [
+                {"createdAt": "2026-11-01T10:00:00Z", "author": person("third-example")},
+                {"createdAt": "2026-11-01T11:00:00Z", "author": person("Example-Dev")},
+                {"createdAt": "2026-11-01T12:00:00Z", "author": person("a-bot", "Bot")},
+                {"createdAt": "2026-11-01T13:00:00Z", "author": None},  # a deleted account
+                {"createdAt": "2026-11-04T10:00:00Z", "author": person("fourth-example")},
+                {"createdAt": "2026-11-05T10:00:00Z", "author": person("third-example")},
+            ]
+        },
+    )  # fmt: skip
+    mocked.post(GRAPHQL, json=rows_reply([node]))
+    assert gw.row_facts(REPO).facts[7].people == (
+        # a say first, then comments; each in the order they first took part; not the author
+        Participant("sample-contributor", "changes_requested"),
+        Participant("another-example", "approved"),
+        Participant("third-example", "commented"),
+        Participant("fourth-example", "commented"),
+    )
+    query = sent_graphql(mocked.calls[0])["query"]
+    assert "reviews(last: 50)" in query and "comments(last: 50)" in query
+
+
+def test_a_row_with_no_reviews_or_comments_names_no_one(gw, mocked):
+    mocked.post(GRAPHQL, json=rows_reply([row_node(7)]))
+    assert gw.row_facts(REPO).facts[7].people == ()
 
 
 def test_a_review_rule_decision_wins_over_the_latest_reviews(gw, mocked):

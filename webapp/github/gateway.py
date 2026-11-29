@@ -335,6 +335,18 @@ REVIEW_DECISIONS = ("approved", "changes_requested", "review_required")
 
 
 @dataclass(frozen=True)
+class Participant:
+    """Someone other than the author who reviewed or commented on a pull request, and where
+    their reviews leave them: their latest approval or request for changes, else "commented"."""
+
+    login: str
+    stance: str  # one of STANCES
+
+
+STANCES = ("approved", "changes_requested", "commented")
+
+
+@dataclass(frozen=True)
 class RowFacts:
     """What a row of the pull request lists shows beyond PullInfo, for one open pull request."""
 
@@ -348,6 +360,9 @@ class RowFacts:
     comments: int
     additions: int
     deletions: int
+    # People, not bots, those who approved or asked for changes first, then those who commented,
+    # each in the order they first took part
+    people: tuple[Participant, ...] = ()
 
 
 @dataclass(frozen=True)

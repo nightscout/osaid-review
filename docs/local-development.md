@@ -79,12 +79,12 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] The sign-in page itself: not reachable here. Both offline modes sign you in on every address, `/accounts/login/` included. It shows in real sign-in mode.
 
 **Pull requests** (`/`, `/p/trio/`)
-- [ ] One row per pull request, newest update first, with Fork and First-time contributor tags (Trio #9002), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/`.
-- [ ] Checks and review, sizes and comment counts: invented offline, real in live read. They are read with each refresh, even when the list itself has not changed. Facts about an older head commit are not shown.
-- [ ] "Needs a test": the chip, and "Needs a test first" in Sort. In the demo only Trio #9002 has it (its one started test is of an older commit, and the other was never started). Start a test on it and it drops out. Drafts never need one.
+- [ ] One row per pull request, newest update first, with a First-time contributor tag (Trio #9002; pull requests from forks, the usual kind, carry no tag), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/`.
+- [ ] Reviews (the review decision, then everyone other than the author who reviewed or commented: ✓ approved, ✕ asked for changes, a speech bubble for the rest; five named, the others counted), CI checks ("None" when the head commit has none), sizes and comment counts: invented offline, real in live read. They are read with each refresh, even when the list itself has not changed. Facts about an older head commit are not shown.
+- [ ] "Needs a test": the chip, and "Needs a test first" in Sort (the rows carry no label). In the demo the chip keeps only Trio #9002 (its one started test is of an older commit, and the other was never started). Start a test on it and it drops out. Drafts never need one.
 - [ ] "Mine" (the signed-in person's pull requests) and "Hide drafts"; the Repository menu. All of it is in the address (`/?mine=1&needs=1&sort=needs`).
 - [ ] "Loop, Nocturne: no test set up yet (2 open)" folded at the bottom of `/`, and "No test set up" on `/p/loop/` and `/p/nocturne/`.
-- [ ] View only instead of Test: `another-example`, `/p/trio/`. Test opens the pull request's Agentic testing tab.
+- [ ] No Test button or "View only" on the rows: a test is started from the pull request's Agentic testing tab.
 - [ ] "No open pull requests match": `/?repo=nobody/nothing`.
 - [ ] "Showing the list as of 14:02. GitHub could not be reached": needs two browser sessions, because turning the outage on makes your own next page ask GitHub about you. In window 1 (a private window, as anyone) open `/`. In window 2 press "Simulate GitHub outage". In window 1 press Refresh, within ten minutes.
 
@@ -98,7 +98,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
 **Your repositories** (`/mine/`, as `example-dev`)
-- [ ] Your forks as chips, and their pull requests as rows. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: that fork is "View only" with "Owning this fork does not count", and a Trio fork has Test.
+- [ ] Your forks as chips, and their pull requests as rows. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: a hint under the list says starting Nocturne tests needs write access, and "Owning this fork does not count".
 
 **One pull request** (`/pr/<owner>/<repo>/<number>/`) is a page of tabs under a pinned heading: Overview, Commits, Checks, Files changed, and Agentic testing (where a test is started). The heading's tab counts, the checks glyph and the diffstat come from GitHub; every tab keeps `?project=` from where it was opened.
 - [ ] Overview, the whole conversation: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. The description as GitHub renders it, two pushes with their checks (the earlier one as "Failed" linking to the Checks tab, the head one tagged "head" with an expandable list), a review that requested changes with "2 comments on the code", a comment with a checklist, a video and a screenshot, a folded bot comment, an approval. The Oldest first / Newest first switch is remembered in the browser.

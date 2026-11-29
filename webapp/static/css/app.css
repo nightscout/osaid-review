@@ -186,9 +186,6 @@ label { font-weight: 600; }
 .filters label { font-size: 14px; font-weight: 500; }
 .pr-last { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
 .pr-none { color: var(--muted); font-size: var(--t-meta); text-align: right; }
-.empties summary { cursor: pointer; color: var(--muted); font-size: var(--t-meta); }
-.empties summary .link { color: var(--accent); text-decoration: underline; }
-.empties ul { margin: 8px 0 0; padding-left: 18px; font-size: var(--t-meta); }
 
 /* A pull request page and its strategy picker */
 .m-h1 { font: 700 24px/1.25 var(--sans); letter-spacing: -0.01em; overflow-wrap: anywhere; }
@@ -635,41 +632,48 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .chip-toggle:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .chip-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prlist { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.prlist-head, .prrow { display: grid; grid-template-columns: minmax(0, 1fr) 160px 200px 64px; gap: 6px 18px; padding: 0 18px; }
+.prlist-head, .prrow { display: grid; grid-template-columns: minmax(0, 1fr) 160px 115px 160px; gap: 6px 20px; padding: 0 18px; }
 .prlist-head { padding-top: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; }
-.prrow { align-items: center; padding-top: 13px; padding-bottom: 13px; }
+/* Every column starts on the title's first line */
+.prrow { align-items: baseline; padding-top: 14px; padding-bottom: 14px; }
 .prrow + .prrow { border-top: 1px solid var(--line); }
 .prrow-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.prrow-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; overflow-wrap: anywhere; }
+/* Text, so the number and the tags follow the title's last word instead of taking a line of their own */
+.prrow-title { font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+/* Space after, never before, so a tag that wraps starts the line flush */
+.prrow-title > .mono { margin-right: 4px; white-space: nowrap; }
+.prrow-title > .tag, .prrow-title > .label { margin-right: 6px; vertical-align: 1px; }
 .prrow-title a { color: var(--ink); text-decoration: none; }
 .prrow-title a:hover, .prrow-title a:focus-visible { color: var(--accent); text-decoration: underline; }
 .prrow-facts { font-size: 13px; line-height: 18px; }
 .prrow-facts .mono { font-size: 12.5px; color: var(--muted); }
 .prrow-facts { --fd: 22px; }
 .prrow-facts > *::before { height: 12px; margin: 0 5px 0 10px; }
-.prrow-cmt { gap: 4px; }
+.prrow-cmt { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; } /* in .prrow-size: the size and the comment count wrap together */
 .prrow-cmt .ico { width: 14px; height: 14px; }
-.prrow-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.prrow-status a { text-decoration: none; }
-.prrow-status a:hover { text-decoration: underline; }
+.prrow-reviews, .prrow-checks { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.prrow-checks a { text-decoration: none; }
+.prrow-checks a:hover { text-decoration: underline; }
+.prrow-checks .muted { font-size: 13px; }
+/* Who reviewed or commented, each behind the mark of where their reviews leave them */
+.who { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.4; min-width: 0; max-width: 100%; }
+.who li { display: flex; align-items: center; gap: 4px; color: var(--ink); overflow-wrap: anywhere; }
+.who li::before, .who .ico { flex: none; width: 1.1em; text-align: center; }
+.who .ico { height: 13px; color: var(--muted); }
+.who-approved::before { content: "\2713"; font: 700 12px/1 var(--glyph); color: var(--ok); }
+.who-changes::before { content: "\2715"; font: 400 12px/1 var(--glyph); color: var(--bad); }
+.who li.who-more { color: var(--muted); padding-left: calc(1.1em + 4px); }
 .prrow-agentic { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 13px; }
-.prrow-act { text-align: right; }
-.prrow-act .btn { padding-left: 16px; padding-right: 16px; }
 .label { display: inline-block; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 600 12px/1.6 var(--sans); }
-.needs { display: inline-block; padding: 0 7px; border: 1px dashed var(--accent); border-radius: 3px; color: var(--accent); font: 600 12px/1.6 var(--sans); }
 .rv { font: 600 13px/1.4 var(--sans); white-space: nowrap; }
 .rv::before { font: 400 12px/1 var(--glyph); display: inline-block; width: 1.1em; margin-right: 3px; text-align: center; }
 .rv-approved { color: var(--ok); } .rv-approved::before { content: "\2713"; font-weight: 700; }
 .rv-changes { color: var(--bad); } .rv-changes::before { content: "\00b1"; }
 .rv-requested { color: var(--warn); } .rv-requested::before { content: "\25cc"; }
 .rv-none { color: var(--muted); font-weight: 400; } .rv-none::before { content: "\2013"; }
-.prlist-unset { margin-top: 4px; }
 @media (max-width: 900px) {
   .prlist-head { display: none; }
-  .prrow { grid-template-columns: minmax(0, 1fr) auto; }
-  .prrow-main { grid-column: 1 / -1; }
-  .prrow-status, .prrow-agentic { grid-column: 1; }
-  .prrow-act { grid-column: 2; grid-row: 2 / span 3; align-self: start; }
+  .prrow { grid-template-columns: minmax(0, 1fr); align-items: start; }
 }
 
 /* Home header: title, project tabs with the refresh at their end, one toolbar of same-height controls */

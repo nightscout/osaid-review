@@ -60,14 +60,14 @@ def test_the_person_sees_their_own_forks_that_belong_to_a_project(local_client, 
     # a fork of a repository that takes forks: the person can start tests there
     trio = row(html, 12)
     assert "Try a compact layout for the bolus sheet" in trio
-    assert 'href="/pr/example-dev/Trio/12/testing/?project=trio">Test</a>' in trio
-    assert "Not tested" in trio and '<span class="needs">Needs a test</span>' in trio
+    assert "Test</a>" not in trio  # started on the pull request's Agentic testing tab
+    assert "Not tested" in trio and "Needs a test" not in trio
     assert "+10" in trio and "Checks passed" in trio  # the facts are read for forks too
     # one where they cannot: view only, and why
     nocturne = row(html, 3)
     assert "Draft: glucose chart colour options" in nocturne
     assert '<span class="tag">Draft</span>' in nocturne and "Needs a test" not in nocturne
-    assert "View only" in nocturne and "Test</a>" not in nocturne
+    assert "View only" not in nocturne and "Test</a>" not in nocturne
     assert (
         '<p class="hint">Starting Nocturne tests needs write access to nightscout/nocturne. '
         "Owning this fork does not count.</p>"
@@ -100,10 +100,9 @@ def test_everyone_sees_only_their_own_forks(local_client, use_registry, spy):
     # a private fork the app is installed on is listed, for both projects that list its parent
     kit = row(html, 7)
     assert "Pump settings: tidy the row labels" in kit
-    # two projects' answers on one row, each named; the button is the one project that allows it
+    # two projects' answers on one row, each named
     assert 'class="muted cell-project">Trio</span>' in kit
     assert 'class="muted cell-project">Loop</span>' in kit
-    assert 'href="/pr/sample-contributor/TandemKit/7/testing/?project=trio">Test</a>' in kit
     assert "Starting Loop tests needs write access to LoopKit/LoopWorkspace." in html
     assert "Owning this fork does not count." in html
 

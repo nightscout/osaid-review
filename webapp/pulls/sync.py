@@ -125,6 +125,7 @@ def _save_facts(repo: str, page: RowFactsPage) -> None:
                 checks_passed=facts.passed,
                 review_decision=facts.review,
                 comment_count=facts.comments,
+                people=[[person.login, person.stance] for person in facts.people],
                 additions=facts.additions,
                 deletions=facts.deletions,
                 facts_sha=facts.head_sha,

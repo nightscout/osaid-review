@@ -3,8 +3,7 @@
   <div class="pr-pin" data-pin>
     <div class="pr-pin-titlerow">
       <h1 class="m-h1 pr-pin-title">{{ pr.title }} <span class="muted mono">#{{ pr.number }}</span></h1>
-{% if pr.is_fork %}      <span class="tag alert">Fork</span>
-{% endif %}{% if pr.first_time %}      <span class="tag alert">First-time contributor</span>
+{% if pr.first_time %}      <span class="tag alert">First-time contributor</span>
 {% endif %}{% if pr.draft %}      <span class="tag">Draft</span>
 {% endif %}{% if pr.merged %}      <span class="tag">Merged</span>
 {% elif not pr.is_open %}      <span class="tag">Closed</span>

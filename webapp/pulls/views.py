@@ -52,8 +52,10 @@ def _updated(repos: list[str]) -> str:
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
-    """Every project's open pull requests (`/`), or one project's (`/p/<key>/`): one row per
-    pull request, however many projects list its repository."""
+    """The open pull requests of every project with a test set up (`/`), or of one project
+    (`/p/<key>/`): one row per pull request, however many projects list its repository. A
+    project with no test adds nothing to a worklist, so `/` leaves its rows out (its own page
+    lists them). `/` still reads its repositories, so that search finds their pull requests."""
     registry = get_registry()
     if key is None:
         projects = list(registry.projects)
@@ -70,7 +72,8 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     if request.method == "POST":
         return HttpResponseRedirect(request.get_full_path())
 
-    everything = listing.shown_repos(projects, listings, Filters())
+    tested = projects if key else [p for p in projects if p.strategies]
+    everything = listing.shown_repos(tested, listings, Filters())
     rows = listing.build_rows(
         projects,
         listings,
@@ -79,20 +82,15 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
         _login(request),
         listing.open_pulls(repos),
     )
-    shown, unset = rows, []
     if key is None:
-        # Projects with no test set up yet add nothing to a worklist: they are folded away
-        shown = [r for r in rows if r.has_strategy]
-        unset = [r for r in rows if not r.has_strategy]
+        rows = [row for row in rows if row.has_strategy]
     return render(
         request,
         "pulls/list.html",
         {
             "title": "Pull requests",
             "project_bar_current": key or "all",
-            "rows": shown,
-            "unset": unset,
-            "unset_names": ", ".join(sorted({c.project.name for r in unset for c in r.cells})),
+            "rows": rows,
             "filters": filters,
             "sorts": listing.SORTS,
             "repo_options": sorted(everything, key=str.lower),

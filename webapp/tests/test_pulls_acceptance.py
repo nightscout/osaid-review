@@ -53,12 +53,11 @@ def go(client, link):
 
 
 def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_client, spy):
-    # on the home page they are folded away under the project's name, and still reachable
+    # the home page leaves them out
     home = page(local_client, "/")
-    assert "Loop, Nocturne: no test set up yet (2 open)" in home
-    folded = home.split("<details")[1]
-    assert "Tidy the carb entry sheet layout" in folded
-    assert "Reports page: keep the date range when switching tabs" in folded
+    assert "Tidy the carb entry sheet layout" not in home
+    assert "Reports page: keep the date range when switching tabs" not in home
+    assert "no test set up yet" not in home and "<details" not in home
     # on the project's own page they are rows like any other, with nothing to start
     for path, title in (
         ("/p/loop/", "Tidy the carb entry sheet layout"),
@@ -99,16 +98,12 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     ]
     assert "You can start this: you have write access to LoopKit/LoopWorkspace" in html
     assert "View only. Starting Trio tests needs membership of the team" in html
-    # and the list has one row for it, whose button is the project the person can start in
+    # and the list has one row for it, with each project's latest test named
     lists = page(local_client, "/")
     row = lists.split("#9005")[1].split('<div class="prrow">')[0]
     assert 'class="muted cell-project">Trio</span>' in row
     assert 'class="muted cell-project">Loop</span>' in row
-    assert 'href="/pr/loopandlearn/OmnipodKit/9005/testing/?project=loop">Test</a>' in row
-    assert "View only" not in row
-    switch(local_client, "example-dev")
-    row = page(local_client, "/").split("#9005")[1].split('<div class="prrow">')[0]
-    assert 'href="/pr/loopandlearn/OmnipodKit/9005/testing/?project=trio">Test</a>' in row
+    assert "Test</a>" not in row and "View only" not in row
 
 
 def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest_listed_ancestor(

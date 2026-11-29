@@ -92,6 +92,8 @@ class PullRequest(models.Model):
     checks_passed = models.PositiveIntegerField(default=0)
     review_decision = models.CharField(max_length=24, blank=True, default="")
     comment_count = models.PositiveIntegerField(default=0)
+    # Who other than the author reviewed or commented: [[login, stance], ...] (RowFacts.people)
+    people = models.JSONField(default=list, blank=True)
     additions = models.PositiveIntegerField(default=0)
     deletions = models.PositiveIntegerField(default=0)
     facts_sha = models.CharField(max_length=64, blank=True, default="")

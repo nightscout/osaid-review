@@ -164,14 +164,13 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
 
     # its pull requests, on / and on its own page, and its pull request page
     home = local_client.get("/").content.decode()
-    # folded away on the home page, with the project's name escaped
-    assert "Fifth, Fourth &lt;b&gt;: no test set up yet (2 open)" in home
-    assert "A &lt;b&gt;bold&lt;/b&gt; idea" in home and "<b>bold</b>" not in home
+    # left off the home page, which has no test of theirs to offer
+    assert "A &lt;b&gt;bold&lt;/b&gt; idea" not in home and "<b>bold</b>" not in home
     own = local_client.get("/p/fourth/").content.decode()  # and listed normally on its own page
     assert '<span class="mono">example-org/fourth</span>' in own
     assert "A &lt;b&gt;bold&lt;/b&gt; idea" in own and "<b>bold</b>" not in own
     assert "No test set up</span>" in own
-    assert "Fifth&#x27;s change" in home
+    assert "Fifth&#x27;s change" not in home
     detail = local_client.get("/pr/example-org/fourth/1/testing/").content.decode()
     assert "No test is set up for this repository yet." in detail
     assert local_client.get("/p/fourth/").status_code == 200

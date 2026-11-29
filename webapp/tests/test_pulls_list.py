@@ -8,7 +8,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from github.fixtures import simulate_outage
-from github.gateway import RowFacts
+from github.gateway import Participant, RowFacts
 from pulls.models import PullRequest, RepoSync
 from runs.models import START_FAILED
 from tests.follow_helpers import make_run
@@ -86,7 +86,7 @@ def test_one_row_per_pull_request_newest_update_first(local_client, spy):
     assert numbers(html) == [9004, 9001, 9002, 9003, 9005]
     assert html.count("Settings screen: show time of last pump contact") == 1
     assert 'aria-current="page">All projects</a>' in html
-    for heading in ("Pull request", "Checks and review", "Agentic test"):
+    for heading in ("Pull request", "Reviews", "CI checks", "Agentic tests"):
         assert f"<span>{heading}</span>" in html
     # a repository of no project, and every fork, stay out
     assert "example-dev/Trio" not in html and "example-org" not in html
@@ -127,7 +127,7 @@ def test_each_row_has_its_tags_facts_and_age(local_client, spy):
     assert "Fork" not in first and "Draft" not in first and "First-time" not in first
     assert "Not tested" in first
     second = row(html, 9002)
-    assert '<span class="tag alert">Fork</span>' in second
+    assert ">Fork</span>" not in second  # from a fork, as most are: not worth a tag
     assert '<span class="tag alert">First-time contributor</span>' in second
     assert "updated 1 day ago" in second
     assert '<span class="label">ui</span>' in second
@@ -172,12 +172,44 @@ def test_facts_about_an_older_head_commit_are_not_shown(local_client, spy):
     assert "Checks passed" in row(html, 9002)
 
 
+def test_the_reviews_column_names_who_reviewed_or_commented_and_where_they_stand(local_client, spy):
+    people = (
+        Participant("another-example", "approved"),
+        Participant("sample-contributor", "changes_requested"),
+        Participant("example-reviewer", "commented"),
+    )
+    with_facts(spy, 9001, review="changes_requested", people=people)
+    many = tuple(Participant(f"person-{n}", "commented") for n in range(7))
+    with_facts(spy, 9002, checks="", passed=0, people=many)
+    html = page(local_client)
+    first = row(html, 9001)
+    reviews = first.split('class="prrow-reviews">')[1].split('class="prrow-checks">')[0]
+    assert reviews.index("Changes requested") < reviews.index("another-example")
+    assert (
+        '<li class="who-approved"><span class="sr-only">approved: </span>another-example</li>'
+    ) in reviews
+    assert (
+        '<li class="who-changes"><span class="sr-only">asked for changes: </span>'
+        "sample-contributor</li>"
+    ) in reviews
+    assert '<li class="who-commented"><svg class="ico"' in reviews
+    assert '<span class="sr-only">commented: </span>example-reviewer</li>' in reviews
+    assert "Checks passed" in first.split('class="prrow-checks">')[1]
+    second = row(html, 9002)
+    assert second.count('<li class="who-commented">') == 5 and "+2 more</li>" in second
+    assert "person-4<" in second and "person-5<" not in second
+    checks = second.split('class="prrow-checks">')[1].split("</div>")[0]
+    assert '<span class="muted">None</span>' in checks  # read, and there are no checks
+
+
 def test_pull_requests_with_no_facts_read_yet_show_none(local_client, spy):
     spy.inner.facts_down = True
     html = page(local_client)
     first = row(html, 9001)
-    assert "Checks" not in first and "review" not in first.lower() and "+10" not in first
-    assert 'class="prrow-status">' in first
+    assert "Checks" not in first and "+10" not in first
+    assert "No review" not in first and "Approved" not in first and 'class="who"' not in first
+    assert 'class="prrow-reviews">' in first and 'class="prrow-checks">' in first
+    assert ">None<" not in first  # not known, which is not the same as no checks
 
 
 def test_titles_authors_and_labels_from_outside_are_escaped(local_client, use_gateway):
@@ -191,54 +223,36 @@ def test_titles_authors_and_labels_from_outside_are_escaped(local_client, use_ga
         }
     )
     use_gateway(gateway_from(data))
-    for path in ("/p/nocturne/", "/"):  # a row, and the folded list
+    for path in ("/p/nocturne/", "/search/?q=alert"):  # a row, and a search result
         html = page(local_client, path)
         assert "<script>alert" not in html and "<img src=x" not in html
         assert "&lt;script&gt;alert(&#x27;t&#x27;)&lt;/script&gt;" in html
     assert "&lt;img src=x onerror=alert(1)&gt;" in page(local_client, "/p/nocturne/")
 
 
-def test_test_view_only_and_no_test_set_up_depend_on_the_person(local_client, use_registry, spy):
+def test_rows_have_no_test_button_or_view_only_whoever_looks(local_client, use_registry, spy):
+    """Starting a test is on the pull request's Agentic testing tab, not in the lists."""
     use_registry(WITH_ALL_STRATEGIES)
-    # can start Trio (team) and nothing else
-    html = page(local_client)
-    assert 'href="/pr/nightscout/Trio/9001/testing/?project=trio">Test</a>' in row(html, 9001)
-    loop = row(html, 9010)
-    assert "View only" in loop and "Test</a>" not in loop
-    assert 'title="Starting Loop tests needs write access to LoopKit/LoopWorkspace."' in loop
-    assert "Starting Nocturne tests needs write access to nightscout/nocturne." in row(html, 9020)
-
-    # can start Loop only
-    switch(local_client, "another-example")
-    html = page(local_client)
-    trio = row(html, 9001)
-    assert "View only" in trio
-    assert "Starting Trio tests needs membership of the team nightscout/trio-codeowners." in trio
-    assert 'href="/pr/LoopKit/Loop/9010/testing/?project=loop">Test</a>' in row(html, 9010)
-    # the shared repository: Trio says view only, Loop says test, so the button is Loop's
-    assert 'href="/pr/jwoglom/TandemKit/9004/testing/?project=loop">Test</a>' in row(html, 9004)
-
-    # can start Trio and Nocturne
-    switch(local_client, "sample-contributor")
-    html = page(local_client)
-    # Trio's three, TandemKit and OmnipodKit in Trio, and Nocturne's
-    assert html.count(">Test</a>") == 3 + 1 + 1 + 1
+    for login in ("example-dev", "another-example", "sample-contributor"):
+        switch(local_client, login)
+        for path in ("/", "/p/trio/", "/p/loop/"):
+            html = page(local_client, path)
+            assert "Test</a>" not in html and "View only" not in html, (login, path)
+            assert "/testing/" not in html.split('<div class="prlist')[1], (login, path)
 
 
-def test_a_project_with_no_test_is_folded_on_the_home_page_and_listed_on_its_own(local_client, spy):
+def test_a_project_with_no_test_is_left_off_the_home_page_and_listed_on_its_own(local_client, spy):
     html = page(local_client)
-    assert "Loop, Nocturne: no test set up yet (2 open)" in html
-    main, folded = html.split("<details")
-    assert "#9010" not in main and "#9020" not in main
-    assert "Tidy the carb entry sheet layout" in folded
-    assert "Reports page: keep the date range when switching tabs" in folded
-    assert 'href="/pr/LoopKit/Loop/9010/?project=loop"' in folded
-    assert "No test set up</span>" not in main  # the rows above have one
+    assert "#9010" not in html and "#9020" not in html
+    assert "no test set up yet" not in html and "<details" not in html
+    assert "No test set up</span>" not in html  # the rows shown have one
+    # they are still read, so search finds them
+    assert "#9010" in page(local_client, "/search/?q=carb")
     # on its own page, the rows are there as usual
     own = page(local_client, "/p/loop/")
     assert "<details" not in own
     loop = row(own, 9010)
-    assert "No test set up</span>" in loop and "Test</a>" not in loop and "View only" not in loop
+    assert "No test set up</span>" in loop
     assert "No test set up</span>" in row(page(local_client, "/p/nocturne/"), 9020)
     # a repository Trio lists too has a test there, but this page shows Loop's side only
     assert "No test set up</span>" not in row(page(local_client, "/p/trio/"), 9004)
@@ -252,24 +266,24 @@ def test_trio_includes_a_repository_with_a_pull_request_found_by_discovery(local
 # ---------------------------------------------------------------- needs a test
 
 
+def needing(client):
+    """The rows the "Needs a test" chip keeps."""
+    return numbers(page(client, "/?needs=1"))
+
+
 def test_a_pull_request_needs_a_test_until_one_was_started_at_its_head(local_client, spy):
     html = page(local_client)
-    # open, not a draft, and a project with a test lists it
-    for number in (9001, 9002, 9004, 9005):
-        assert '<span class="needs">Needs a test</span>' in row(html, number)
-    assert "Needs a test</span>" not in row(html, 9003)  # a draft
-    assert "Needs a test</span>" not in html.split("<details")[1]  # no test to offer there
+    assert 'class="needs"' not in html  # the rows carry no label: the chip and the sort use it
+    # open, not a draft (9003), and a project with a test lists it
+    assert needing(local_client) == [9004, 9001, 9002, 9005]
 
     run_at(9001, state="completed", conclusion="success")
     run_at(9002, head_sha_at_request="c" * 40)  # tested, but before the latest push
     run_at(9004, repo="jwoglom/TandemKit", state=START_FAILED)  # never started
     run_at(9005, repo="loopandlearn/OmnipodKit", state="completed", conclusion="cancelled")
-    html = page(local_client)
-    assert "Needs a test</span>" not in row(html, 9001)
-    for number in (9002, 9004, 9005):
-        assert '<span class="needs">Needs a test</span>' in row(html, number)
+    assert needing(local_client) == [9004, 9002, 9005]
     run_at(9002, state="in_progress")  # a test under way counts
-    assert "Needs a test</span>" not in row(page(local_client), 9002)
+    assert needing(local_client) == [9004, 9005]
 
 
 def test_one_query_decides_which_rows_need_a_test(local_client, spy):
@@ -316,9 +330,12 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     assert numbers(both) == [9004, 9001, 9005]
     unchecked = page(local_client)
     assert " checked" not in unchecked.split('class="chips"')[1].split("</div>")[0]
-    # the repository list holds every repository of the projects shown, whatever the filter
+    # the repository list holds every repository of the projects shown, whatever the filter: on
+    # the home page, those with a test set up
     options = re.findall(r'<option value="([^"]+)"', by_repo.split('name="repo"')[1])
-    assert "nightscout/Trio" in options and "LoopKit/Loop" in options
+    assert "nightscout/Trio" in options and "LoopKit/Loop" not in options
+    loop = page(local_client, "/p/loop/")
+    assert "LoopKit/Loop" in re.findall(r'<option value="([^"]+)"', loop.split('name="repo"')[1])
 
 
 def test_the_sort_menu_has_the_three_orders_and_keeps_the_one_chosen(local_client, spy):

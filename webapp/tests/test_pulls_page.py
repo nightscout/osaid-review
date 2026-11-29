@@ -89,9 +89,9 @@ def test_every_tab_is_in_the_heading_and_keeps_the_project_it_was_opened_from(lo
     assert 'aria-current="page"' in nav.split("Overview")[0]
 
 
-def test_a_fork_and_a_first_time_contributor_are_tagged(local_client, spy):
-    html = page(local_client, "/pr/nightscout/Trio/9002/")
-    assert '<span class="tag alert">Fork</span>' in html
+def test_a_first_time_contributor_is_tagged_and_a_fork_is_not(local_client, spy):
+    html = page(local_client, "/pr/nightscout/Trio/9002/")  # from a fork: most are
+    assert ">Fork</span>" not in html
     assert '<span class="tag alert">First-time contributor</span>' in html
     assert '<span class="tag">Draft</span>' not in html
     assert '<span class="tag">Draft</span>' in page(local_client, "/pr/nightscout/Trio/9003/")

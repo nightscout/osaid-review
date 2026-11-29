@@ -503,6 +503,19 @@ def test_a_first_time_contributors_pull_request_waits_for_approval(gw):
     assert (facts.checks, facts.failed, facts.running, facts.passed) == ("", 0, 0, 0)
 
 
+def test_row_facts_name_who_reviewed_or_commented_other_than_the_author(gw):
+    info = gw.get_pull(HAND, HAND_NUMBER)
+    people = gw.row_facts(HAND).facts[HAND_NUMBER].people
+    took_part = {
+        event.actor
+        for event in gw.pull_timeline(HAND, HAND_NUMBER).events
+        if event.kind in ("comment", "review") and not event.actor_is_bot and event.actor
+    } - {info.author_login}
+    assert took_part and {p.login for p in people} == took_part
+    stances = [p.stance for p in people]
+    assert stances == sorted(stances, key=lambda stance: stance == "commented")
+
+
 # ---------------------------------------------------------------- failures
 
 

@@ -287,9 +287,9 @@ def test_results_look_like_the_lists(local_client, use_registry, spy):
     assert '<h1 class="m-h1">Search</h1>' in html and "<title>Search · osaid-review</title>" in html
     first = row(html, 9001)
     assert 'href="/pr/nightscout/Trio/9001/?project=trio"' in first
-    assert 'href="/pr/nightscout/Trio/9001/testing/?project=trio">Test</a>' in first
+    assert "Test</a>" not in first
     assert "Checks passed" in first and "Approved" in first
-    assert '<span class="needs">Needs a test</span>' in first
+    assert "Needs a test" not in first
     assert "1 matching “override”" in html
 
 

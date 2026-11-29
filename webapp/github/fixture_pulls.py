@@ -18,6 +18,7 @@ from .fixture_media import FixtureMedia
 from .fixture_records import PullRecord, rollup, tally
 from .fixture_synth import synthesize_record
 from .gateway import (
+    COMMENT,
     REVIEW,
     Annotation,
     Commit,
@@ -26,6 +27,7 @@ from .gateway import (
     FileList,
     Media,
     NotFound,
+    Participant,
     PullDetail,
     PullInfo,
     ReviewThread,
@@ -64,6 +66,26 @@ def review_decision(record: PullRecord) -> str:
     if "approved" in latest.values():
         return "approved"
     return "" if record.info.draft else "review_required"
+
+
+def participants(record: PullRecord) -> tuple[Participant, ...]:
+    """Who other than the author reviewed or commented, as GitHub's row facts give them
+    (RowFacts.people)."""
+    author = record.info.author_login.lower()
+    stance: dict[str, str] = {}
+    first: dict[str, datetime] = {}
+    for event in sorted(record.events, key=lambda e: e.at):
+        if event.kind not in (REVIEW, COMMENT) or event.actor_is_bot or not event.actor:
+            continue
+        if event.actor.lower() == author:
+            continue
+        first.setdefault(event.actor, event.at)
+        if event.review_state in ("approved", "changes_requested"):
+            stance[event.actor] = event.review_state
+        elif event.review_state == "dismissed":
+            stance.pop(event.actor, None)
+    ordered = sorted(first, key=lambda login: (login not in stance, first[login]))
+    return tuple(Participant(login, stance.get(login, "commented")) for login in ordered)
 
 
 def awaiting_approval(record: PullRecord, workflows: int, url: str) -> PullRecord:
@@ -247,6 +269,7 @@ class FixturePullReads:
                 comments=record.detail.comments,
                 additions=record.detail.additions,
                 deletions=record.detail.deletions,
+                people=participants(record),
             )
         return RowFactsPage(facts)
 

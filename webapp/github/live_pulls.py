@@ -59,6 +59,7 @@ from .gateway import (
     GitHubUnavailable,
     Media,
     NotFound,
+    Participant,
     PullDetail,
     ReviewThread,
     RowFacts,
@@ -194,7 +195,10 @@ query($owner: String!, $name: String!, $after: String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number additions deletions reviewDecision totalCommentsCount
-        latestOpinionatedReviews(first: 50) { nodes { state } }
+        author { login }
+        latestOpinionatedReviews(first: 50) { nodes { state author { __typename login } } }
+        reviews(last: 50) { nodes { state createdAt author { __typename login } } }
+        comments(last: 50) { nodes { createdAt author { __typename login } } }
         commits(last: 1) {
           nodes {
             commit {
@@ -451,6 +455,46 @@ def _decision_from_reviews(reviews: Any) -> str:
     return "approved" if "APPROVED" in states else ""
 
 
+def _nodes(connection: Any) -> list[dict[str, Any]]:
+    nodes = (connection if isinstance(connection, dict) else {}).get("nodes")
+    return [n for n in (nodes if isinstance(nodes, list) else []) if isinstance(n, dict)]
+
+
+def _person(author: Any) -> str:
+    """The login of a person; "" for a bot, an account since deleted (null) or anything else."""
+    if not isinstance(author, dict) or author.get("__typename") != "User":
+        return ""
+    return _text(author.get("login"))
+
+
+def _people(node: dict[str, Any]) -> tuple[Participant, ...]:
+    """Who other than the author reviewed or commented (the last 50 of each): those whose latest
+    review approved or asked for changes first, then the others, each in the order they first
+    took part. A review still being written (PENDING) is no one's but its writer's to see."""
+    author = _text((node.get("author") or {}).get("login")).lower()
+    stance: dict[str, str] = {}
+    for review in _nodes(node.get("latestOpinionatedReviews")):
+        login, state = _person(review.get("author")), _text(review.get("state")).lower()
+        if login and state in ("approved", "changes_requested"):
+            stance[login] = state
+    first: dict[str, str] = {}
+    entries = [
+        *(r for r in _nodes(node.get("reviews")) if _text(r.get("state")) != "PENDING"),
+        *_nodes(node.get("comments")),
+    ]
+    for entry in entries:
+        login, when = _person(entry.get("author")), _text(entry.get("createdAt"))
+        if login and (login not in first or when < first[login]):
+            first[login] = when  # ISO times in one zone sort as text
+    for login in stance:
+        first.setdefault(login, "")  # took part longer ago than the last 50
+    ordered = sorted(
+        (login for login in first if login.lower() != author),
+        key=lambda login: (login not in stance, first[login]),
+    )
+    return tuple(Participant(login, stance.get(login, "commented")) for login in ordered)
+
+
 def _row_facts(node: dict[str, Any]) -> RowFacts:
     commits = (node.get("commits") or {}).get("nodes") or []
     commit = (commits[0] or {}).get("commit") if commits else None
@@ -485,6 +529,7 @@ def _row_facts(node: dict[str, Any]) -> RowFacts:
         comments=_count(node.get("totalCommentsCount")),
         additions=_count(node.get("additions")),
         deletions=_count(node.get("deletions")),
+        people=_people(node),
     )
 
 
