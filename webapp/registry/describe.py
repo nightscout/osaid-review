@@ -1,7 +1,7 @@
 """The registry in words, for the Test strategies page. Plain data out, no HTML: the template
 escapes everything."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,6 +52,15 @@ def listed(items: tuple[str, ...]) -> tuple[Item, ...]:
 
 
 @dataclass(frozen=True)
+class Part:
+    """A piece of a sentence: words, or a repository (`repo`, the full name) the page shows by its
+    name."""
+
+    text: str
+    repo: str = ""
+
+
+@dataclass(frozen=True)
 class RunnerCard:
     """One way to run a strategy, in words."""
 
@@ -72,7 +81,7 @@ class StrategyCard:
     key: str
     label: str
     summary: str
-    applies_to: str
+    applies_to: tuple[Part, ...]
     gives: str
     runners: tuple[RunnerCard, ...]
 
@@ -131,18 +140,41 @@ def forks_sentence(project: Project) -> str:
     return f"Pull requests in forks of {which} are not offered for testing."
 
 
-def applies_to_words(project: Project, strategy: Strategy) -> str:
-    parts = []
+def applies_to_words(project: Project, strategy: Strategy) -> tuple[Part, ...]:
+    """Which repositories a strategy applies to, as a sentence whose repositories are named in
+    full, for the page to show as names."""
+    clauses: list[tuple[Part, ...]] = []
     if strategy.only_repos:
-        parts.append("only " + ", ".join(strategy.only_repos))
+        named: list[Part] = [Part("only ")]
+        for index, repo in enumerate(strategy.only_repos):
+            named += [Part(", ")] if index else []
+            named.append(Part(repo, repo))
+        clauses.append(tuple(named))
     roles = set(strategy.only_roles)
     if roles == {"root"}:
-        parts.append(f"only the main repository, {project.root}")
+        clauses.append((Part("only the main repository, "), Part(project.root, project.root)))
     elif roles == {"other"}:
-        parts.append("only the repositories other than the main one")
-    if not parts:
-        return f"Every {project.name} repository"
-    return _capitalised(", and ".join(parts))
+        clauses.append((Part("only the repositories other than the main one"),))
+    if not clauses:
+        return (Part(f"Every {project.name} repository"),)
+    parts: list[Part] = []
+    for index, clause in enumerate(clauses):
+        parts += [Part(", and ")] if index else []
+        parts += clause
+    first = parts[0]
+    return (Part(_capitalised(first.text), first.repo), *parts[1:])
+
+
+def repos_on_page(projects: Iterable[Project]) -> list[str]:
+    """Every repository the Test strategies page names, for finding two that share a name."""
+    found: list[str] = []
+    for project in projects:
+        found += [project.root, *project.extra_repos]
+        for strategy in project.strategies:
+            found += strategy.only_repos
+            for runner in strategy.runners:
+                found += runner.can_read_private
+    return found
 
 
 def gives_words(strategy: Strategy) -> str:

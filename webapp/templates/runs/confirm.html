@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load repo_tags %}
 {% block content %}
-  <p class="muted"><a href="{{ pr.path }}testing/">&larr; {{ pr.repo }} #{{ pr.number }}</a></p>
+  <p class="muted"><a href="{{ pr.path }}testing/">&larr; {% repo_label pr.repo %} #{{ pr.number }}</a></p>
   <h1 class="m-h1">Start this test?</h1>
 {% if runs_here_for_real %}
   <div class="banner bad caution" role="alert">
@@ -29,9 +30,9 @@
     <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
     <dt>Run with</dt><dd>{{ runner.label }}</dd>
     <dt>Runs on</dt><dd>{{ runner.runs_on }}</dd>
-    <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
+    <dt>Pull request</dt><dd><span class="mono">{% repo_label pr.repo %} #{{ pr.number }}</span> · {{ pr.title }}</dd>
     <dt>Author</dt><dd>{{ pr.author_login }}</dd>
-    <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{{ pr.head_repo }}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
+    <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{% head_label pr.head_repo pr.repo %}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
     <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> · pull request last updated {{ updated }}</dd>
     <dt>Options</dt>
     <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>

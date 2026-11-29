@@ -11,7 +11,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
-from registry import describe, get_registry
+from registry import describe, get_registry, repo_names
 
 from . import clock, listing, sync, text
 from .listing import Filters, make_row
@@ -120,6 +120,7 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
             "filters": filters,
             "sorts": listing.SORTS,
             "repo_options": sorted(everything, key=str.lower),
+            "repo_clash": listing.repo_clash(rows, everything),
             "notice": _notice(repos),
             "updated": _refreshed_note(request) or _updated(repos),
             "clear_url": request.path,
@@ -146,7 +147,8 @@ def _outside(resolution: Resolution, gateway) -> OpenError:
             if not project.forks:
                 return OpenError(
                     "forks_off",
-                    f"This is a fork of {resolution.parent}. Pull requests in forks of "
+                    f"This is {repo_names.fork_phrase(resolution.repo, resolution.parent)} of "
+                    f"{repo_names.short_name(resolution.parent)}. Pull requests in forks of "
                     f"{project.name} are not offered for testing here.",
                 )
     return OpenError("outside", "")
@@ -259,7 +261,9 @@ def _forks(request: HttpRequest, gateway, force: bool) -> dict:
     )
     return {
         "forks": [Fork(res.repo, res.parent, res.readable) for res in inside],
+        "parent_clash": repo_names.clashing(res.parent for res in inside),
         "rows": rows,
+        "repo_clash": listing.repo_clash(rows),
         "reasons": list(reasons),
         "notice": _notice(readable),
         "refreshed": _refreshed(held) if held is not None else "",
@@ -353,9 +357,11 @@ def search(request: HttpRequest) -> HttpResponse:
     )
     if (by_repo or number) and len(found) == 1:
         return HttpResponseRedirect(found[0].path)
+    rows = _search_rows(request, found[:MAX_RESULTS])
     context.update(
         searched=True,
-        rows=_search_rows(request, found[:MAX_RESULTS]),
+        rows=rows,
+        repo_clash=listing.repo_clash(rows),
         match_count=f"{MAX_RESULTS}+" if len(found) > MAX_RESULTS else str(len(found)),
     )
     return render(request, "pulls/search.html", context)

@@ -104,7 +104,13 @@ def test_the_page_words_rules_scopes_and_forks(local_client, use_registry, use_g
         'Members of the team <span class="mono">o/t</span> or People with maintain access to '
         '<span class="mono">o/demo</span>'
     ) in html
-    assert 'plus <span class="mono">o/a</span>, <span class="mono">o/b</span>' in html
-    assert "Only o/a, o/b, and only the repositories other than the main one" in html
-    assert "Only the main repository, o/demo" in html
+    assert (
+        'plus <span class="mono"><span title="o/a">a</span></span>, '
+        '<span class="mono"><span title="o/b">b</span></span>'
+    ) in html
+    assert (
+        'Only <span title="o/a">a</span>, <span title="o/b">b</span>, '
+        "and only the repositories other than the main one"
+    ) in html
+    assert 'Only the main repository, <span title="o/demo">demo</span>' in html
     assert "A fork of any of these counts as Demo." in html

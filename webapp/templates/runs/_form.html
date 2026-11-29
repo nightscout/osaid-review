@@ -3,6 +3,7 @@ The form of one strategy, as a card: the strategy (when it is the only one, so t
 Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. Shown when its picker entry is selected.
 Each runner's details, help and limits carry data-for-runner; the page shows the selected runner's and sets the one button's words and whether it is disabled (static/js/app.js). Without JavaScript the selected runner's are shown and the server goes by the radio sent.
 {% endcomment %}
+{% load repo_tags %}
 <form method="post" action="{{ pr.path }}test/" class="strategy-form run-card" id="form-{{ option.entry.dom_id }}" data-strategy="{{ option.entry.value }}"{% if not option.entry.selected %} hidden{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="project" value="{{ option.entry.project_key }}">
@@ -58,7 +59,7 @@ Each runner's details, help and limits carry data-for-runner; the page shows the
 {% if choice.limits.busy %}
     <ul class="plain">
 {% for active in choice.limits.active %}
-      <li><a href="{{ active.path }}">{{ active.repo }} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
+      <li><a href="{{ active.path }}">{% repo_label active.repo %} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
 {% endfor %}
     </ul>
 {% endif %}

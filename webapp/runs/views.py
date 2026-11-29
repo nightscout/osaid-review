@@ -23,6 +23,7 @@ from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.pr_views import render_pull
+from registry import repo_names
 from registry.describe import minutes_words
 from runs.pageforms import Bound
 
@@ -350,7 +351,7 @@ def _rerun_url(run: TestRun) -> str:
 
 def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
     return {
-        "title": f"Test of {run.repo} #{run.number}",
+        "title": f"Test of {repo_names.display(run.repo)} #{run.number}",
         "run": run,
         "pr_url": f"{run.pull.path}?project={run.project_key}",
         "local_note": execution.LOCAL_MODE_NOTES.get(run.local_mode, run.local_mode),
@@ -485,6 +486,7 @@ def run_list(request: HttpRequest) -> HttpResponse:
             "state_choices": listing.STATE_CHOICES,
             "project_options": listing.project_options(),
             "query": "&".join(f"{k}={v}" for k, v in _encoded(query)),
+            "repo_clash": repo_names.clashing(run.repo for run in page.object_list),
             "clear_url": request.path,
         },
     )

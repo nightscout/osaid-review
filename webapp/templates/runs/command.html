@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load repo_tags %}
 {% block content %}
-  <p class="muted"><a href="{{ pr.path }}testing/">&larr; {{ pr.repo }} #{{ pr.number }}</a></p>
+  <p class="muted"><a href="{{ pr.path }}testing/">&larr; {% repo_label pr.repo %} #{{ pr.number }}</a></p>
   <h1 class="m-h1">Run this test yourself</h1>
   <p>Paste this into a terminal on your own computer. It runs the {{ project.name }} {{ strategy.label }} there, with your own access to GitHub and Claude. Nothing is recorded here, and no limit applies.</p>
 {% if runner.runs_on %}
@@ -20,7 +21,7 @@
   <p class="muted">It builds and runs the pull request's code on your computer. Read the changes on GitHub before you run it.</p>
   <dl class="kv">
     <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
-    <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
+    <dt>Pull request</dt><dd><span class="mono">{% repo_label pr.repo %} #{{ pr.number }}</span> · {{ pr.title }}</dd>
     <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> (the command tests whatever the head is when it runs)</dd>
     <dt>Options</dt>
     <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>

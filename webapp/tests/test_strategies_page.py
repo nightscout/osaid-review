@@ -32,9 +32,9 @@ def test_the_three_shipped_projects_are_described(local_client):
     # Trio: a team rule, extra repositories, a strategy
     assert 'Members of the team <span class="mono">nightscout/trio-codeowners</span>' in html
     assert (
-        '<span class="mono">nightscout/Trio</span> and the repositories it includes as '
-        "submodules (found automatically), plus "
-        '<span class="mono">jwoglom/TandemKit</span>'
+        '<span class="mono"><span title="nightscout/Trio">Trio</span></span> and the '
+        "repositories it includes as submodules (found automatically), plus "
+        '<span class="mono"><span title="jwoglom/TandemKit">TandemKit</span></span>'
     ) in html
     assert "Pull requests in forks of these repositories are not offered for testing." in html
     assert "Simulator test" in html
@@ -58,7 +58,10 @@ def test_the_three_shipped_projects_are_described(local_client):
     assert "2 at once · 6 per person per day" in loop
     assert "Pull requests in forks of these repositories are not offered for testing." in loop
     # Nocturne: one repository only
-    assert '<dd><span class="mono">nightscout/nocturne</span></dd>' in html
+    assert (
+        '<dd><span class="mono"><span title="nightscout/nocturne">nocturne</span></span></dd>'
+        in html
+    )
     assert "A fork of this counts as Nocturne." in html
 
 
@@ -66,10 +69,12 @@ def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_
     use_registry(PRIVATE_FORKS_ON)  # Trio's runners name an invented private repository
     html = page(local_client)
     trio = html.split(">Trio</h2>")[1].split(">Loop</h2>")[0]
-    assert '<span class="mono">example-org/private-kit</span>' in trio  # one of its repositories
+    assert (
+        '<span class="mono"><span title="example-org/private-kit">private-kit</span></span>' in trio
+    )
     assert (
         'Private repositories its machines can read</dt><dd><span class="mono">'
-        "example-org/private-kit</span></dd>"
+        '<span title="example-org/private-kit">private-kit</span></span></dd>'
     ) in trio
     assert "Private repositories its machines can read" not in html.split(">Loop</h2>")[1]
 
@@ -173,7 +178,7 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
     use_registry(FOURTH)
     html = page(local_client)
     assert "Fourth &lt;b&gt;</h2>" in html  # escaped, not interpreted
-    assert '<span class="mono">example-org/fourth</span>' in html
+    assert '<span class="mono"><span title="example-org/fourth">fourth</span></span>' in html
     assert "Nobody: no access rule is set" in html
     assert "No test strategy is set up for Fourth &lt;b&gt; yet." in html
     assert "<b>" not in html
@@ -188,7 +193,7 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
     # left off the home page, which has no test of theirs to offer
     assert "A &lt;b&gt;bold&lt;/b&gt; idea" not in home and "<b>bold</b>" not in home
     own = local_client.get("/p/fourth/").content.decode()  # and listed normally on its own page
-    assert '<span class="mono">example-org/fourth</span>' in own
+    assert '<span class="mono"><span title="example-org/fourth">fourth</span></span>' in own
     assert "A &lt;b&gt;bold&lt;/b&gt; idea" in own and "<b>bold</b>" not in own
     assert "No test set up</span>" in own
     assert "Fifth&#x27;s change" not in home

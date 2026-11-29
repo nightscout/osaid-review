@@ -1,6 +1,7 @@
 """Your repositories: the person's own forks that belong to a project, and their pull requests."""
 
 import re
+from html import unescape
 
 import pytest
 
@@ -42,13 +43,18 @@ def row(html, number):
 
 
 def chips(html):
-    """The fork chips, as (repository, parent) pairs."""
+    """The fork chips, as (repository, parent) pairs: the full names, which are the titles."""
+    return [(fork, parent) for fork, _, parent, _ in chip_words(html)]
+
+
+def chip_words(html):
+    """The fork chips as (fork's title, what it says, parent's title, what it says)."""
     block = html.split('class="fork-chips"')[1].split("</ul>")[0]
     return [
-        (m[0], m[1])
+        tuple(unescape(part) for part in m)
         for m in re.findall(
-            r'<li class="fork-chip"><span class="mono">([^<]+)</span>'
-            r'(?: <span class="muted">fork of <span class="mono">([^<]+)</span>)?',
+            r'<li class="fork-chip"><span class="mono"><span title="([^"]+)">([^<]+)</span></span>'
+            r'(?: <span class="muted">of <span class="mono"><span title="([^"]+)">([^<]+)</span>)?',
             block,
         )
     ]
@@ -62,6 +68,12 @@ def test_the_person_sees_their_own_forks_that_belong_to_a_project(local_client, 
         ("example-dev/nocturne", "nightscout/nocturne"),
         ("example-dev/Trio", "nightscout/Trio"),
     ]
+    # each chip says whose fork it is and of which repository, by name; the titles are full names
+    assert [(w[1], w[3]) for w in chip_words(html)] == [
+        ("example-dev's fork", "nocturne"),
+        ("example-dev's fork", "Trio"),
+    ]
+    assert "example-dev/Trio</" not in html and "nightscout/Trio</" not in html
     # a fork of a repository that takes forks: the person can start tests there
     trio = row(html, 12)
     assert "Try a compact layout for the bolus sheet" in trio
@@ -136,11 +148,11 @@ def test_a_private_fork_osaid_review_cannot_read_is_named_with_how_to_fix_it(
     use_gateway(leaky)
     html = mine(local_client)
     assert ("example-dev/private-kit", "example-org/private-kit") in chips(html)
-    chip = html.split('<span class="mono">example-dev/private-kit</span>')[1].split("</li>")[0]
+    chip = html.split('<span title="example-dev/private-kit">')[1].split("</li>")[0]
     assert 'href="https://github.com/apps/osaid-review/installations/new"' in chip
     assert "Install on GitHub" in chip
     # its pull requests are unread: there is nothing of it among the rows
-    assert "example-dev/private-kit</span>" not in html.split('class="prlist"')[1]
+    assert 'title="example-dev/private-kit"' not in html.split('class="prlist"')[1]
 
 
 def test_the_list_of_forks_is_kept_for_ten_minutes_and_refresh_asks_again(

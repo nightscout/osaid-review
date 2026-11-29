@@ -19,7 +19,7 @@ from django.views.decorators.http import require_safe
 from accounts.access import project_decisions
 from github import GitHubUnavailable, get_gateway
 from github.gateway import FileList
-from registry import get_registry
+from registry import get_registry, repo_names
 from runs import rerun
 from runs import sync as run_sync
 from runs.models import TestRun
@@ -319,6 +319,18 @@ def render_pull(
             "forms": forms,
             "error": error,
             "rerun_note": rerun_note,
+            "repo_clash": repo_names.clashing(
+                [
+                    pr.repo,
+                    *(
+                        run.repo
+                        for form in forms
+                        for choice in form.runners
+                        if choice.limits
+                        for run in choice.limits.active
+                    ),
+                ]
+            ),
         }
     )
     return render(request, "pulls/pr_testing.html", context, status=status)

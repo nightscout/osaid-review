@@ -132,7 +132,10 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
     html = page(local_client, opened["Location"] + "testing/")
     assert "<span>Trio</span>" in html
     assert "Loop</span>" not in html  # not the root of the fork network
-    assert '<span class="tag">fork of loopandlearn/LoopKit</span>' in html
+    assert (
+        '<span class="tag"><span title="example-dev/LoopKit">example-dev&#x27;s fork</span></span>'
+        in html
+    )
     assert radios(html) == []  # the only strategy: it heads its form
     assert '<p class="run-card-title">Trio · Simulator test</p>' in html
     saved = PullRequest.objects.get(repo="example-dev/LoopKit", number=5)

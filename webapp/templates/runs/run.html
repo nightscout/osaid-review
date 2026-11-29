@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load static run_tags %}
+{% load static run_tags repo_tags %}
 {% block content %}
-  <p class="muted"><a href="{{ pr_url }}">&larr; {{ run.repo }} #{{ run.number }}</a></p>
+  <p class="muted"><a href="{{ pr_url }}">&larr; {% repo_label run.repo %} #{{ run.number }}</a></p>
   <div class="stack-s">
-    <h1 class="m-h1">Test of {{ run.repo }} <span class="muted mono">#{{ run.number }}</span>
+    <h1 class="m-h1">Test of {% repo_label run.repo %} <span class="muted mono">#{{ run.number }}</span>
       {% include "partials/run_state.html" with run=run %}</h1>
     <div class="row muted">
       <span>{{ run.title_line }}{% if run.runner_label %} on {{ run.runner_label }}{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</span>

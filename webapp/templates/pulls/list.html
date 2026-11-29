@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load repo_tags %}
 {% block content %}
   <div class="list-head">
     <h1 class="m-h1">Pull requests</h1>
@@ -24,7 +25,7 @@
           <select name="repo">
             <option value="">All</option>
 {% for repo in repo_options %}
-            <option value="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo }}</option>
+            <option value="{{ repo }}" title="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo|repo_name:repo_clash }}</option>
 {% endfor %}
           </select>
         </label>

@@ -9,13 +9,14 @@ from urllib.parse import urlencode
 from django.db.models.functions import Lower
 
 from accounts.access import Decision
+from registry import repo_names
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
 
 from . import text
 from .access import Action, action_for
 from .discovery import RepoEntry, project_repos
-from .membership import Listings, Member
+from .membership import Listings, Member, is_through_ancestor
 from .models import PullRequest
 from .reviews import Reviews, for_row
 
@@ -75,6 +76,7 @@ class Row:
     cells: tuple[Cell, ...]
     updated: str
     needs: bool = False  # set by `with_needs`
+    fork: bool = False  # in a fork, listed as the repository it was forked from
 
     @property
     def url(self) -> str:
@@ -146,7 +148,18 @@ def make_row(
         project = registry.project(member.project)
         action = action_for(project, member, pr.repo, decisions, login)
         cells.append(Cell(project, action, page_url(pr, project.key)))
-    return Row(pr, tuple(cells), text.ago(pr.updated_at))
+    fork = any(is_through_ancestor(m, pr.repo) for m in members)
+    return Row(pr, tuple(cells), text.ago(pr.updated_at), fork=fork)
+
+
+def repo_clash(rows: Iterable[Row], *more: Iterable[str]) -> frozenset[str]:
+    """The repository names that two repositories shown on a page share, from its rows and any
+    other repositories it lists (the Repository filter). A fork is shown as "whose fork", not by
+    a name, so it takes no part."""
+    names = [row.pr.repo for row in rows if not row.fork]
+    for extra in more:
+        names.extend(extra)
+    return repo_names.clashing(names)
 
 
 def with_needs(rows: Iterable[Row]) -> list[Row]:

@@ -70,7 +70,7 @@ def test_the_facts_of_a_pull_request(local_client, spy):
     html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
     assert "<h1" in html and "Settings screen: show time of last pump contact" in html
     assert '<span class="muted mono">#9004</span>' in html
-    assert '<span class="mono">jwoglom/TandemKit</span>' in html
+    assert '<span class="mono"><span title="jwoglom/TandemKit">TandemKit</span></span>' in html
     assert "<span>Trio, Loop</span>" in html
     assert "by example-dev" in html
     assert '<span class="mono">last-contact-row</span>→<span class="mono">main</span>' in html
@@ -265,7 +265,10 @@ def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
         "View only. Starting Nocturne tests needs write access to nightscout/nocturne. "
         "Owning this fork does not count."
     ) in text
-    assert '<span class="tag">fork of nightscout/nocturne</span>' in html
+    assert (
+        '<span class="tag"><span title="example-dev/nocturne">example-dev&#x27;s fork</span></span>'
+        in html
+    )
     # the same pull request seen by someone who is not its owner: no sentence about owning
     switch(local_client, "another-example")
     text = option_text(page(local_client, "/pr/example-dev/nocturne/3/testing/"), "nocturne/check")

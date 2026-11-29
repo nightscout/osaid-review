@@ -1,4 +1,5 @@
 {# The pull request's heading, pinned under the nav band, with the tab bar. Takes the context of pulls.pr_views.base_context and `runs` (its tests). #}
+{% load repo_tags %}
   <p class="muted"><a href="{{ back_url }}">&larr; Pull requests</a></p>
   <div class="pr-pin" data-pin>
     <div class="pr-pin-titlerow">
@@ -9,9 +10,8 @@
 {% elif not pr.is_open %}      <span class="tag">Closed</span>
 {% endif %}    </div>
     <div class="facts pr-pin-facts">
-      <span class="mono">{{ resolution.repo }}</span>
-{% if resolution.fork %}      <span class="tag">fork of {{ resolution.parent }}</span>
-{% endif %}      <span>{{ projects|join:", " }}</span>
+      <span><span class="mono">{% repo_label resolution.repo %}</span>{% if resolution.fork %} <span class="tag">{% fork_label resolution.repo resolution.parent %}</span>{% endif %}</span>
+      <span>{{ projects|join:", " }}</span>
       <span>by {{ pr.author_login }}</span>
       <span><span class="mono">{{ pr.head_ref }}</span>→<span class="mono">{{ pr.base_ref }}</span></span>
       <span>head <span class="mono">{{ pr.short_sha }}</span></span>

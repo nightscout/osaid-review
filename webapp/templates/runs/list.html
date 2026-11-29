@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static run_tags %}
+{% load static run_tags repo_tags %}
 {% block content %}
   <h1>Runs</h1>
   <p class="muted">Every test started through this tool, newest first. This is the record of who started what: runs cannot be edited or deleted here.</p>
@@ -37,7 +37,7 @@
 {% for run in runs %}
         <tr>
           <td><a href="{{ run.path }}" class="mono">#{{ run.pk }}</a></td>
-          <td class="cell-wrap"><a href="{{ run.path }}">{{ run.title }}</a><br><span class="muted mono">{{ run.repo_name }} #{{ run.number }}</span></td>
+          <td class="cell-wrap"><a href="{{ run.path }}">{{ run.title }}</a><br><span class="muted mono">{% repo_label run.repo %} #{{ run.number }}</span></td>
           <td class="cell-wrap cell-strategy">{{ run.title_line }}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
           <td>{{ run.requested_login }}<br><span class="muted">{{ run.created_at|ago }}</span></td>
           <td>{% if not run.is_active %}{{ run.took_seconds|took }}{% endif %}</td>

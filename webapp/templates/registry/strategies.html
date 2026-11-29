@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load repo_tags %}
 {% block content %}
   <h1>Test strategies</h1>
   <p class="lede">What is set up, read from the configuration osaid-review is running with. Nothing can be changed here.</p>
@@ -16,7 +17,7 @@
 {% endif %}
     <dl class="kv">
       <dt>Repositories</dt>
-      <dd><span class="mono">{{ project.root }}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>
+      <dd><span class="mono">{% repo_label project.root %}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{% repo_label repo.text %}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>
       <dt>Who can start tests</dt>
       <dd>{% for rule in project.rules %}{{ rule.lead }}{{ rule.before }}<span class="mono">{{ rule.subject }}</span>{% empty %}Nobody: no access rule is set{% endfor %}</dd>
       <dt>Forks</dt>
@@ -29,7 +30,7 @@
       <h3 class="strat-name">{{ strategy.label }}</h3>
       <p>{{ strategy.summary }}</p>
       <dl class="kv">
-        <dt>Applies to</dt><dd>{{ strategy.applies_to }}</dd>
+        <dt>Applies to</dt><dd>{% for part in strategy.applies_to %}{% if part.repo %}{% repo_label part.repo %}{% else %}{{ part.text }}{% endif %}{% endfor %}</dd>
         <dt>Gives you</dt><dd>{{ strategy.gives }}</dd>
       </dl>
       <h4 class="strat-sub">Ways to run it</h4>
@@ -50,7 +51,7 @@
           <dt>What you get</dt><dd>A command to run on your own computer. Nothing runs here, and no limit applies.</dd>
 {% endif %}
 {% if runner.private %}
-          <dt>Private repositories its machines can read</dt><dd>{% for repo in runner.private %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}</dd>
+          <dt>Private repositories its machines can read</dt><dd>{% for repo in runner.private %}<span class="mono">{% repo_label repo.text %}</span>{{ repo.after }}{% endfor %}</dd>
 {% endif %}
         </dl>
 {% if runner.help %}

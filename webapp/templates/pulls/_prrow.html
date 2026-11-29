@@ -1,4 +1,5 @@
 {# One row of the pull request lists. Takes `row` (pulls.listing.Row). #}
+{% load repo_tags %}
 {% with pr=row.pr %}
     <div class="prrow">
       <div class="prrow-main">
@@ -6,7 +7,7 @@
 {% if pr.merged %}<span class="tag">Merged</span>{% elif not pr.is_open %}<span class="tag">Closed</span>{% endif %}{% if pr.first_time %}<span class="tag alert">First-time contributor</span>{% endif %}{% if pr.draft %}<span class="tag">Draft</span>{% endif %}{% for label in pr.labels %}<span class="label">{{ label }}</span>{% endfor %}
         </p>
         <p class="facts prrow-facts">
-          <span class="mono">{{ pr.repo }}</span>
+          <span><span class="mono">{% repo_label pr.repo %}</span>{% if row.fork %} <span class="tag">{% fork_label pr.repo %}</span>{% endif %}</span>
           <span>{{ pr.author_login }}</span>
           <span>updated {{ row.updated }}</span>
 {% if pr.facts_current %}
