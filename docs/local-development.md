@@ -91,6 +91,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 **Search** (the box in the top bar; press `/` to reach it). It looks at saved pull requests, so open `/` first.
 - [ ] Words: `override` finds a title, `sample-contributor` an author, in any case. Open ones come first; closed ones are tagged.
 - [ ] `#9001` or `9001`: one saved pull request opens it; a number in two repositories lists both.
+- [ ] `Trio#9001`: that number in repositories called Trio (a fork's too); one opens at once. `nightscout/Trio#9001` is opened as its link would be.
 - [ ] A link opens the pull request (`https://github.com/nightscout/Trio/pull/9001`) or says why not:
   - `https://github.com/example-dev/TandemKit/pull/1`: cannot read it, may be private, install link.
   - `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.

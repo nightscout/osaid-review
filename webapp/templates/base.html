@@ -27,7 +27,7 @@
 {% if user.is_authenticated %}
     <form class="app-search" method="get" action="{% url 'search' %}" role="search">
       <label class="sr-only" for="app-q">Search pull requests</label>
-      <input type="search" id="app-q" name="q" value="{{ request.GET.q }}" placeholder="Search, #number or link" autocomplete="off">
+      <input type="search" id="app-q" name="q" value="{{ request.GET.q }}" placeholder="Search: repo#PR or GitHub link" autocomplete="off">
       <kbd class="app-search-key" aria-hidden="true">/</kbd>
     </form>
     <div class="app-user">

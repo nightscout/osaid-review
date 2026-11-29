@@ -245,6 +245,39 @@ def test_a_number_nobody_has_matches_nothing_and_a_huge_one_is_not_a_number(loca
     assert "0 matching “99999999999999999999”" in results(local_client, "99999999999999999999")
 
 
+def test_repo_and_number_opens_the_one_saved_pull_request_of_that_number_there(local_client, spy):
+    saved(local_client)
+    make_pull(repo="nightscout/nocturne", number=9001, title="A second one", author_login="x")
+    for query in ("Trio#9001", "trio#9001", " Trio#9001 "):
+        response = search(local_client, query)
+        assert response.status_code == 302, query
+        assert response["Location"] == "/pr/nightscout/Trio/9001/"
+    # a fork's pull request of the same number makes two to choose from
+    make_pull(repo="example-dev/Trio", number=9001, title="In a fork", author_login="x")
+    html = results(local_client, "Trio#9001")
+    assert "2 matching “Trio#9001”" in html
+    assert "In a fork" in html and "A second one" not in html
+    assert "0 matching “Tri#9001”" in results(local_client, "Tri#9001")  # the whole name
+
+
+def test_owner_repo_and_number_is_opened_as_its_link_would_be(local_client, spy):
+    saved(local_client)
+    response = search(local_client, "nightscout/Trio#9001")
+    assert response.status_code == 302 and response["Location"] == "/pr/nightscout/Trio/9001/"
+    # one never saved is looked up on GitHub, as a pasted link is
+    response = search(local_client, "nightscout/Trio#8990")
+    assert response.status_code == 302 and response["Location"] == "/pr/nightscout/Trio/8990/"
+    html = results(
+        local_client, "example-org/sample-docs-site#1"
+    )  # and refused for the same reasons
+    assert "This repository is not part of any project here, and is not a fork of one." in html
+
+
+def test_the_search_box_says_what_it_takes(local_client, spy):
+    html = local_client.get("/").content.decode()
+    assert 'placeholder="Search: repo#PR or GitHub link"' in html
+
+
 def test_a_closed_pull_request_is_found_by_its_number(local_client, spy):
     saved(local_client)
     sync.store_pull(spy.inner.get_pull(TRIO, 8990))

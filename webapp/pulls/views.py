@@ -249,6 +249,8 @@ def mine(request: HttpRequest) -> HttpResponse:
 
 MAX_RESULTS = 100
 NUMBER = re.compile(r"#?(\d{1,9})", re.ASCII)
+# repo#123 or owner/repo#123, with GitHub's characters for each name (as PULL_LINK takes them)
+REPO_NUMBER = re.compile(r"(?:([\w.-]+)/)?([\w.-]+)#(\d{1,9})", re.ASCII)
 
 
 def _search_rows(request: HttpRequest, pulls: list[PullRequest]) -> list[listing.Row]:
@@ -276,9 +278,10 @@ def _search_rows(request: HttpRequest, pulls: list[PullRequest]) -> list[listing
 
 @require_safe
 def search(request: HttpRequest) -> HttpResponse:
-    """The nav band's search. A pull request link opens it (or says why it cannot), `#123` finds
-    pull requests by number (one is opened at once), and any other words are looked for in the
-    titles and authors of every pull request saved, open or closed."""
+    """The nav band's search. A pull request link opens it (or says why it cannot), and so does
+    `owner/repo#123`; `#123` finds pull requests by number and `repo#123` by number in
+    repositories of that name (one found is opened at once); any other words are looked for in
+    the titles and authors of every pull request saved, open or closed."""
     query = request.GET.get("q", "").strip()
     if not query:
         return HttpResponseRedirect("/")
@@ -290,6 +293,9 @@ def search(request: HttpRequest) -> HttpResponse:
         "searched": False,
         "install_url": describe.install_url(),
     }
+    by_repo = REPO_NUMBER.fullmatch(query)
+    if by_repo and by_repo[1]:  # owner/repo#123: just what its link says
+        query = f"https://github.com/{by_repo[1]}/{by_repo[2]}/pull/{by_repo[3]}"
     if PULL_LINK.fullmatch(query) or query.lower().startswith("http"):
         outcome = _open_by_link(request, query)
         if isinstance(outcome, HttpResponseRedirect):
@@ -298,7 +304,9 @@ def search(request: HttpRequest) -> HttpResponse:
         return render(request, "pulls/search.html", context)
 
     number = NUMBER.fullmatch(query)
-    if number:
+    if by_repo:
+        matches = Q(number=int(by_repo[3])) & Q(repo__iendswith=f"/{by_repo[2]}")
+    elif number:
         matches = Q(number=int(number[1]))
     else:
         matches = Q(title__icontains=query) | Q(author_login__icontains=query)
@@ -307,7 +315,7 @@ def search(request: HttpRequest) -> HttpResponse:
             Case(When(state="open", then=0), default=1), "-updated_at", "-number"
         )[: MAX_RESULTS + 1]
     )
-    if number and len(found) == 1:
+    if (by_repo or number) and len(found) == 1:
         return HttpResponseRedirect(found[0].path)
     context.update(
         searched=True,
