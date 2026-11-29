@@ -77,22 +77,41 @@ def from_annotations(annotations: Iterable[Annotation]) -> tuple[Failure, ...]:
     return tuple(found.values())
 
 
+def _parse(line: str, index: int | None) -> tuple[Failure, bool] | None:
+    """The error one line of a log says, if it says one, and whether it names a file."""
+    if match := _FILE_ERROR.match(line):
+        message = _short(match["message"])
+        if _says_something(message):
+            path = _WORKSPACE.sub("", match["path"].strip())
+            return Failure(path, int(match["line"]), message, log_index=index), True
+    elif match := _ERROR.match(line):
+        message = _short(match["message"])
+        if _says_something(message):
+            return Failure("", 0, message, log_index=index), False
+    return None
+
+
+def parse_line(line: str, index: int | None = None) -> Failure | None:
+    """The error one line of a log says, if it says one (`index` being the line's place in the
+    job log, for the Failure's log_index)."""
+    parsed = _parse(line, index)
+    return parsed[0] if parsed else None
+
+
 def from_log(log: str, start: int = 0) -> tuple[Failure, ...]:
     """The distinct errors in a log, in the order they first appear: the ones that name a file,
     or when none does, the ones that do not. A compiler names the same error once for every
     file it compiles, so each is kept once, with the first line that says it (`start` being the
-    index of the log's first line in the whole job log, pulls.joblog.Tail.start)."""
+    index of the log's first line in the whole job log, pulls.joblog.Tail.start). That line is
+    the first in `log`; pulls.joblog.Locator looks above it for an earlier copy to link to."""
     with_file: dict[tuple[str, int, str], Failure] = {}
     without: dict[str, Failure] = {}
     for n, line in enumerate(log.split("\n"), start):
-        if match := _FILE_ERROR.match(line):
-            message = _short(match["message"])
-            if _says_something(message):
-                path = _WORKSPACE.sub("", match["path"].strip())
-                failure = Failure(path, int(match["line"]), message, log_index=n)
-                with_file.setdefault((path, failure.line, message), failure)
-        elif match := _ERROR.match(line):
-            message = _short(match["message"])
-            if _says_something(message):
-                without.setdefault(message, Failure("", 0, message, log_index=n))
+        if (parsed := _parse(line, n)) is None:
+            continue
+        failure, names_file = parsed
+        if names_file:
+            with_file.setdefault((failure.path, failure.line, failure.message), failure)
+        else:
+            without.setdefault(failure.message, failure)
     return tuple((with_file or without).values())

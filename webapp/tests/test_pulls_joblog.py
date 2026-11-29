@@ -227,6 +227,109 @@ def test_an_annotation_is_not_matched_to_a_line_about_something_else(written):
     assert locator.link_annotation(note) is None
 
 
+# ---------------------------------------------------------------- the first copy of an error
+
+CLOCK = "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Clock.swift:12:9: error: cannot find 'zone'"
+PUMP = "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Pump.swift:40:5: error: missing return"
+
+
+def parallel_build(rounds: int = 3) -> tuple[list[str], Annotation]:
+    """The sample with step 4's two errors written `rounds` times, as a compiler that builds
+    files in parallel does, and the exit-code annotation for its new last line. The copies are
+    at indexes 23 and 24 (first round), 25 and 26, and so on: step 4's lines 7 and 8, 9 and 10."""
+    body = []
+    for n in range(rounds):
+        body += [f"2026-03-02T10:00:{9 + n:02d}.1000000Z {CLOCK}"]
+        body += [f"2026-03-02T10:00:{9 + n:02d}.2000000Z {PUMP}"]
+    head = SAMPLE[: BUILD_HEADER + 6]
+    exit_line = "2026-03-02T10:00:12.0100000Z ##[error]Process completed with exit code 1."
+    line = len(head) + len(body) - BUILD_HEADER + 1
+    note = Annotation(".github", line, line, "failure", EXIT.message)
+    return [*head, *body, exit_line, *SAMPLE[30:]], note
+
+
+def first_copies(locator: Locator, log: JobLog, max_lines: int) -> list[str]:
+    end = joblog.tail(log, max_lines)
+    return [locator.link(f).url for f in failures.from_log(end.text, end.start)]
+
+
+def test_an_error_written_many_times_is_listed_once_and_linked_at_its_first_copy():
+    lines, note = parallel_build()
+    log = sample(lines)
+    locator = Locator(PAGE, STEPS, [note], log)
+    # all of it is read: the first copies are in what the list reads
+    errors = errors_of(log)
+    assert [(f.where, f.log_index) for f in errors] == [
+        ("Clock.swift:12", 23),
+        ("Pump.swift:40", 24),
+    ]
+    assert links(locator, log) == [f"{PAGE_URL}#step:4:7", f"{PAGE_URL}#step:4:8"]
+    # only its end is read, and that has later copies: the link is still to the first
+    end = joblog.tail(log, 4)
+    assert end.start == 26
+    found = failures.from_log(end.text, end.start)
+    assert [(f.where, f.log_index) for f in found] == [
+        ("Pump.swift:40", 26),
+        ("Clock.swift:12", 27),
+    ]
+    assert first_copies(locator, log, 4) == [f"{PAGE_URL}#step:4:8", f"{PAGE_URL}#step:4:7"]
+    for line in (7, 8):  # and those are the lines that say them
+        assert "error:" in lines[BUILD_HEADER + line - 1]
+    assert locator.link(found[1]).place == "line 7 of step 4 “Build” in the job log"
+    linked = locator.errors(found)
+    assert tuple(e.failure for e in linked) == found and linked[1].link.line == 7
+
+
+def test_when_the_first_copy_is_above_the_end_that_was_kept_the_earliest_kept_one_is_used():
+    lines, note = parallel_build()
+    kept = sample(lines[25:], cut=True)  # the first round (step 4's lines 7 and 8) is not there
+    locator = Locator(PAGE, STEPS, [note], kept)
+    # the step started above what was kept: lines are still counted from its "Run" line
+    assert first_copies(locator, kept, 3) == [f"{PAGE_URL}#step:4:9", f"{PAGE_URL}#step:4:10"]
+    assert "Clock.swift:12:9" in lines[BUILD_HEADER + 9 - 1]
+    assert "Pump.swift:40:5" in lines[BUILD_HEADER + 10 - 1]
+
+
+def test_a_copy_that_no_anchor_places_is_not_guessed_at():
+    lines, note = parallel_build()
+    lines[16] = f"2026-03-02T10:00:06.9000000Z {CLOCK}"  # in step 3, which nothing anchors
+    log = sample(lines)
+    locator = Locator(PAGE, STEPS, [note], log)
+    assert first_copies(locator, log, 4) == [f"{PAGE_URL}#step:4:8", f"{PAGE_URL}#step:4:7"]
+    # with no anchor at all, every copy falls back to the step
+    assert first_copies(Locator(PAGE, STEPS, [], log), log, 4) == [f"{PAGE_URL}#step:4"] * 2
+
+
+def test_an_error_with_no_earlier_copy_links_to_the_line_the_list_read_it_from():
+    lines, note = parallel_build(rounds=1)
+    log = sample(lines)
+    assert links(Locator(PAGE, STEPS, [note], log), log) == [
+        f"{PAGE_URL}#step:4:7",
+        f"{PAGE_URL}#step:4:8",
+    ]
+
+
+def test_a_copy_of_the_error_that_is_not_the_same_error_is_not_its_first_copy():
+    lines, note = parallel_build()
+    lines[23] = lines[23].replace("12:9", "13:9")  # the first Clock error is on another line
+    log = sample(lines)
+    assert first_copies(Locator(PAGE, STEPS, [note], log), log, 4) == [
+        f"{PAGE_URL}#step:4:8",
+        f"{PAGE_URL}#step:4:9",
+    ]
+
+
+def test_an_annotation_on_a_file_links_to_the_earliest_copy_that_is_placed():
+    lines, note = parallel_build()
+    file_note = Annotation("Sources/ExampleKit/Pump.swift", 40, 40, "failure", "missing return")
+    locator = Locator(PAGE, STEPS, [file_note, note], sample(lines))
+    assert locator.link_annotation(file_note).url == f"{PAGE_URL}#step:4:8"
+    lines[24] = lines[24].replace("40:5", "41:5")  # the first copy is another line's error
+    lines[16] = f"2026-03-02T10:00:06.9000000Z {PUMP}"  # in step 3: said, but not placed
+    locator = Locator(PAGE, STEPS, [file_note, note], sample(lines))
+    assert locator.link_annotation(file_note).url == f"{PAGE_URL}#step:4:10"
+
+
 # ---------------------------------------------------------------- the fallbacks
 
 

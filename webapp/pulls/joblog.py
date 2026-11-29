@@ -44,6 +44,14 @@ failed step (#step:N), else to the job's page. Only the end of a big log is read
 be found, and an annotation's message that is not in it falls back. Past 32 MiB the real end is
 not read, so there is no exit-code anchor and every error falls back to the failed step.
 
+An error that a compiler prints many times (Swift builds files in parallel, and each says it) is
+linked at its first copy in the log: the earliest one that an anchor places, in the same step as
+the copy the error list was read from. The list only reads the end of the log (`tail`), so
+the copy it names may not be the first: `Locator._first_copy` looks above it, in the part of
+the log that was kept. A copy above that, or outside the anchored step, is not placed, so the
+earliest one that is placed is used, and if none is, the copy the list names; never a guessed
+line.
+
 A link is built from numbers and names checked here (`job_page`), never from the log's text.
 """
 
@@ -54,6 +62,7 @@ from datetime import UTC, datetime, timedelta
 
 from github.gateway import Annotation, CheckRun, JobLog, Step
 
+from . import failures
 from .checks import failed_step, is_failed_step
 from .failures import Failure
 
@@ -263,6 +272,7 @@ class Locator:
         self._lines = read(log) if log is not None else ()
         self._cut = log.cut if log is not None else False
         self._spans = self._anchor(annotations or ())
+        self._said: dict[Failure, list[int]] | None = None  # see `_copies`
 
     # ---- the anchors
 
@@ -342,34 +352,69 @@ class Locator:
 
     def link_annotation(self, annotation: Annotation) -> LogLink | None:
         """The line an annotation was written from, when it is found and placed. GitHub's own
-        annotations say their line; another's message and file:line are looked for in the log."""
+        annotations say their line; another's message and file:line are looked for in the log,
+        and the first line found that an anchor places is the one."""
         if annotation.path == RUNNER_PATH:
             span = self._spans.get(_mark(annotation))
             return self._link(span.step, annotation.start_line) if span else None
-        n = self._find(annotation)
-        return self.link_line(n) if n is not None else None
+        for n in self._find(annotation):
+            if (found := self.link_line(n)) is not None:
+                return found
+        return None
 
-    def _find(self, annotation: Annotation) -> int | None:
-        """The first line that says the annotation's message and its file:line (as a compiler or
+    def _find(self, annotation: Annotation) -> list[int]:
+        """The lines that say the annotation's message and its file:line (as a compiler or
         linter writes it, which GitHub turns into the annotation), else the one line
         "##[error]message" (a workflow command ::error file=…::message is written as that)."""
         message = _first_line(annotation.message)
         name = annotation.path.rsplit("/", 1)[-1]
         if not message or not name or annotation.start_line < 1:
-            return None
+            return []
         place = re.compile(rf"(?<![\w.-]){re.escape(name)}:{annotation.start_line:d}(?!\d)")
-        for n, line in enumerate(self._lines):
-            if message in line.text and place.search(line.text):
-                return n
+        said = [
+            n
+            for n, line in enumerate(self._lines)
+            if message in line.text and place.search(line.text)
+        ]
+        if said:
+            return said
         mark = _mark(annotation)
         said = [n for n, line in enumerate(self._lines) if mark and line.text.rstrip() == mark]
-        return said[0] if len(said) == 1 else None
+        return said if len(said) == 1 else []
+
+    def _copies(self, failure: Failure) -> list[int]:
+        """The lines of the log that say the same error, first to last. A compiler that builds
+        files in parallel says one error once for each of them."""
+        if self._said is None:
+            self._said = {}
+            for n, line in enumerate(self._lines):
+                if "error" in line.text.lower() and (found := failures.parse_line(line.text)):
+                    self._said.setdefault(found, []).append(n)
+        return self._said.get(failure, [])
+
+    def _first_copy(self, failure: Failure, index: int) -> LogLink | None:
+        """The first copy of an error, above its line `index` in the log, that an anchor places:
+        in the step that line is in (or, when it is not placed, the failed step). A copy above
+        the kept end of the log is not there, and one outside the anchored step is not placed,
+        so it is the earliest copy that can be placed exactly, or None."""
+        own = self.link_line(index)
+        step = own.step if own is not None else (self._failed.number if self._failed else None)
+        for n in self._copies(failure):
+            if n >= index:
+                break
+            found = self.link_line(n)
+            if found is not None and (step is None or found.step == step):
+                return found
+        return None
 
     def link(self, failure: Failure) -> LogLink | None:
-        """Where an error is in the log: its line when known, else the fallback."""
+        """Where an error is in the log: the line of its first copy when known, else the
+        fallback."""
         found = None
         if failure.log_index is not None:
-            found = self.link_line(failure.log_index)
+            found = self._first_copy(failure, failure.log_index) or self.link_line(
+                failure.log_index
+            )
         elif failure.annotation is not None:
             found = self.link_annotation(failure.annotation)
         return found or self.fallback()

@@ -80,3 +80,12 @@ def test_each_error_keeps_where_it_was_read_without_that_making_it_another_error
     note = Annotation("Sources/A.swift", 3, 3, "failure", "Line is too long")
     (from_note,) = failures.from_annotations([note])
     assert from_note.annotation is note and from_note.log_index is None
+
+
+def test_one_line_is_read_as_the_same_error_wherever_it_is_written():
+    where = "/__w/Kit/Kit/Sources/A.swift:1:1: error: broken"
+    assert failures.parse_line(where, 5) == Failure("Sources/A.swift", 1, "broken")
+    assert failures.parse_line(where, 5).log_index == 5
+    assert failures.parse_line("##[error]broken") == Failure("", 0, "broken")
+    assert failures.parse_line("##[error]Process completed with exit code 1.") is None
+    assert failures.parse_line("Compiling A.swift") is None
