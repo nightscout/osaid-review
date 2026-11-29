@@ -259,6 +259,7 @@ def test_a_pull_request_github_cannot_read_at_the_start_is_refused_not_taken_fro
     [event] = refusals()
     assert event.detail == PULL_UNCONFIRMED and event.repo == "jwoglom/TandemKit"
     assert PullRequest.objects.get(number=9004).is_open  # the saved copy is left as it was
+    assert event.pull == PullRequest.objects.get(number=9004)  # linked to the saved copy
 
 
 def test_nothing_saved_and_github_unreachable_at_the_start_says_why_and_is_recorded(
@@ -277,6 +278,7 @@ def test_nothing_saved_and_github_unreachable_at_the_start_says_why_and_is_recor
         "jwoglom/TandemKit",
         9004,
     )
+    assert event.pull is None  # nothing saved to link to: the repository and number say which
 
 
 def test_a_repository_made_private_since_it_was_saved_is_seen_at_the_start(client, gw, opened):
@@ -364,6 +366,7 @@ def test_someone_taken_out_of_the_team_cannot_cancel_and_the_refusal_is_recorded
     assert run.cancelled_by_login == ""
     [event] = refusals("cancel_refused")
     assert (event.login, event.run_id, event.detail) == ("someone", run.pk, CANCEL_NO_ACCESS)
+    assert event.pull_id == run.pull_id  # linked to the run's pull request
     assert not refusals("cancel")
     assert kept(client, "trio") is False
 

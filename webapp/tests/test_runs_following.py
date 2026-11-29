@@ -417,6 +417,7 @@ def test_cancel_stops_the_run_and_is_recorded(client, me, fake_pair):
         "simulator",
     )
     assert event.at is not None and (event.repo, event.number) == (run.repo, run.number)
+    assert event.pull_id == run.pull_id  # linked to the pull request
 
 
 def test_cancel_shows_cancelled_where_the_backend_says_so(client, me, fake_pair):

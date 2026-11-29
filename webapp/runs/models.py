@@ -250,6 +250,15 @@ class AuditEvent(models.Model):
     run = models.ForeignKey(
         TestRun, null=True, blank=True, on_delete=models.SET_NULL, related_name="audit_events"
     )
+    # The pull request it is about, when it has a saved row. `repo` and `number` name it as
+    # well, so a refusal about a pull request with no saved row still says which one.
+    pull = models.ForeignKey(
+        "pulls.PullRequest",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_events",
+    )
     repo = models.CharField(max_length=200, blank=True, default="")
     number = models.PositiveIntegerField(null=True, blank=True)
     inputs = models.JSONField(default=dict)

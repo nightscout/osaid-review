@@ -349,6 +349,7 @@ def test_every_start_is_recorded_with_who_what_and_the_exact_inputs(local_client
     assert (event.action, event.login) == ("start", "example-dev")
     assert (event.project_key, event.strategy_key) == ("trio", "simulator")
     assert event.run == run and (event.repo, event.number) == ("jwoglom/TandemKit", 9004)
+    assert event.pull == run.pull  # linked to the saved pull request
     assert event.inputs == run.inputs and event.inputs["agent_minutes"] == "15"
 
 
@@ -446,6 +447,7 @@ def test_all_slots_busy_refuses_with_links_to_the_runs(local_client):
     refused = AuditEvent.objects.filter(action="start_refused")
     assert refused.count() == 1  # the start; the confirm step is not a start
     assert "Two Simulator tests are running" in refused.get().detail
+    assert refused.get().pull == first.pull  # linked to the pull request it refused
 
 
 def test_a_finished_run_gives_its_slot_back(local_client):

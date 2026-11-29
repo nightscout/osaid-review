@@ -271,13 +271,15 @@ def audit(
     repo: str = "",
     number: int | None = None,
 ) -> AuditEvent:
-    """Record it. `repo` and `number` name the pull request when there is no saved one."""
+    """Record it, linked to the saved pull request `pr` when there is one. `repo` and `number`
+    name the pull request when there is no saved one."""
     return AuditEvent.objects.create(
         action=action,
         login=login,
         project_key=project_key,
         strategy_key=strategy_key,
         run=run,
+        pull=pr,
         repo=pr.repo if pr else repo,
         number=pr.number if pr else number,
         inputs=inputs or {},
