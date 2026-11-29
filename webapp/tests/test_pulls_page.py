@@ -7,6 +7,7 @@ import pytest
 from github.fixtures import simulate_outage
 from pulls.models import PullRequest
 from tests.pulls_helpers import (
+    NO_LOOP_TEST,
     WITH_ALL_STRATEGIES,
     WITH_SECOND_STRATEGY,
     Spy,
@@ -15,6 +16,13 @@ from tests.pulls_helpers import (
     shipped_data,
     switch,
 )
+
+
+@pytest.fixture(autouse=True)
+def _loop_without_a_strategy(use_registry):
+    """Written with Loop as the project that has no test (pulls_helpers.NO_LOOP_TEST); a test
+    that needs another registry swaps it in over this one."""
+    use_registry(NO_LOOP_TEST)
 
 
 @pytest.fixture

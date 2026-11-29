@@ -66,7 +66,7 @@ Run it with its own database: `DATA_DIR=data/demo PROJECTS_CONFIG=webapp/fixture
 With `run_local_testdata.sh`, switch person with the footer's "Switch local user". The four people:
 
 - `example-dev` starts Trio tests, can only view Nocturne, owns a fork of Nocturne.
-- `another-example` passes Loop (which has no test), so can view everything and start nothing.
+- `another-example` passes Loop, so can start Loop tests and only view Trio's.
 - `sample-contributor` starts Trio and Nocturne tests.
 - `no-access-example` passes no project's rule.
 
@@ -110,6 +110,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Loop's dashed "No test is set up for Loop yet" beside Trio's option: the same page.
 - [ ] Earlier tests, with "newer commits": the same page.
 - [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`.
+- [ ] Loop's test, the harness in its Loop mode: `another-example`, `/pr/LoopKit/Loop/9010/testing/` ("LoopWorkspace branch"), and `/pr/jwoglom/TandemKit/9004/testing/?project=loop` (the emulated Tandem pump, as for Trio).
 - [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/testing/`.
 - [ ] Closed: `/pr/nightscout/Trio/8990/testing/`.
 - [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.

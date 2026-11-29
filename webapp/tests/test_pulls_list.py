@@ -13,6 +13,7 @@ from pulls.models import PullRequest, RepoSync
 from runs.models import START_FAILED
 from tests.follow_helpers import make_run
 from tests.pulls_helpers import (
+    NO_LOOP_TEST,
     SHIPPED_CONFIG,
     WITH_ALL_STRATEGIES,
     Spy,
@@ -24,6 +25,13 @@ from tests.pulls_helpers import (
 )
 
 TRIO = "nightscout/Trio"
+
+
+@pytest.fixture(autouse=True)
+def _loop_without_a_strategy(use_registry):
+    """Written with Loop as the project that has no test (pulls_helpers.NO_LOOP_TEST); a test
+    that needs another registry swaps it in over this one."""
+    use_registry(NO_LOOP_TEST)
 
 
 @pytest.fixture

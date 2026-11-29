@@ -56,6 +56,35 @@ def test_the_trio_branch_is_not_offered_for_the_root_repository(local_client):
     assert 'name="f_trio"' not in html
 
 
+def test_loops_test_runs_the_harness_in_its_loop_mode(local_client):
+    """Shipped: Loop's strategy is the same harness with app = loop."""
+    switch(local_client, "another-example")  # write access to LoopKit/LoopWorkspace
+    html = body(local_client.get("/pr/LoopKit/Loop/9010/testing/"))
+    assert '<p class="run-card-title">Loop · Simulator test</p>' in html
+    assert "LoopWorkspace branch" in html and "Trio branch" not in html
+    assert 'name="f_pump" value="simulator"' in html
+    loop = {"project": "loop", "strategy": "simulator"}
+    response = post(local_client, "/pr/LoopKit/Loop/9010/test/start/", **loop, f_trio="dev")
+    assert response.status_code == 302
+    run = only_run()
+    assert (run.project_key, run.strategy_key, run.role) == ("loop", "simulator", "other")
+    assert run.inputs == {"app": "loop", "submodules": "LoopKit/Loop#9010", "trio": "dev"}
+    assert run.label == "Simulator test"
+
+
+def test_tandemkit_in_loop_also_runs_on_the_emulated_tandem_pump(local_client):
+    switch(local_client, "another-example")
+    html = body(local_client.get(PR + "testing/?project=loop"))
+    assert '<input type="hidden" name="f_pump" value="faketandem">' in html
+    response = post(local_client, START, project="loop", strategy="simulator")
+    assert response.status_code == 302
+    assert only_run().inputs == {
+        "app": "loop",
+        "submodules": "jwoglom/TandemKit#9004",
+        "pump": "faketandem",
+    }
+
+
 def test_the_query_selects_a_strategy_on_the_server(local_client, use_registry):
     use_registry(
         FORKS_ON

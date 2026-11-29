@@ -84,9 +84,9 @@ def test_a_fork_of_a_fork_resolves_in_two_steps_and_no_more_than_three(spy, fork
 
 
 def test_forks_false_keeps_forks_out_but_not_the_repository_itself(spy, use_registry):
-    from tests.pulls_helpers import SHIPPED_CONFIG
+    from tests.pulls_helpers import NO_LOOP_TEST, SHIPPED_CONFIG
 
-    use_registry(SHIPPED_CONFIG)  # Trio has forks = false
+    use_registry(NO_LOOP_TEST)  # Trio has forks = false, Loop (no strategy) takes forks
     assert members(resolve("example-dev/Trio")) == set()
     assert members(resolve("nightscout/Trio")) == {("trio", "root", "nightscout/Trio")}
     # the nearest listed ancestor decides, even when it gives nothing: Loop (forks on) lists
@@ -96,6 +96,9 @@ def test_forks_false_keeps_forks_out_but_not_the_repository_itself(spy, use_regi
     assert members(resolve("sample-contributor/TandemKit")) == {
         ("loop", "other", "jwoglom/TandemKit")
     }
+    # shipped, both projects test with the harness and take no forks
+    use_registry(SHIPPED_CONFIG)
+    assert members(resolve("sample-contributor/TandemKit")) == set()
 
 
 def test_an_unreadable_repository_is_flagged_not_guessed(spy, forks_on):

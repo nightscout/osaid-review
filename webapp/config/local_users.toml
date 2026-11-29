@@ -19,7 +19,7 @@ teams = ["nightscout/trio-codeowners"]
 
 [[users]]
 login = "another-example"
-note = "Passes Loop, which has no strategy: can view everything, can start nothing"
+note = "Can start Loop tests; can only view Trio"
 teams = []
 
 [users.permissions]

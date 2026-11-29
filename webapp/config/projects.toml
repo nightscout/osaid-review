@@ -134,8 +134,116 @@ root = "LoopKit/LoopWorkspace"
 base_branch = "dev"
 discover = "gitmodules"
 extra_repos = ["jwoglom/TandemKit"]
-# No strategies yet. The test harness already has an app=loop mode, so a second block under
-# this project with fixed_inputs = { app = "loop" } would add one with no code.
+forks = false                       # as Trio's: the same harness builds its pull requests
+
+# The same harness and machines as Trio's, in its Loop mode (app = "loop"): it builds
+# LoopWorkspace with the pull request, or with the submodule pull request on the LoopWorkspace
+# branch that has that submodule. The run limits below are this strategy's own, not shared
+# with Trio's.
+[projects.loop.strategies.simulator]
+label = "Simulator test"
+summary = "Builds Loop with the pull request, installs it on an iOS Simulator with a simulated CGM and pump, and has an agent exercise what the pull request describes."
+runs_on = "Self-hosted macOS workers, through jwoglom/trio-test-harness"
+typical_minutes = [30, 90]
+max_active = 2
+max_per_user_per_day = 6
+can_read_private = ["jwoglom/TandemKit"]   # private repositories this strategy's machines can clone
+driver = "github_workflow"
+connection = "trio-harness"
+result = "trio_harness"
+repo = "jwoglom/trio-test-harness"
+workflow = "e2e.yml"
+ref = "main"
+job = "e2e"                         # the job whose steps are shown as progress
+match_run_name = "e2e (Loop): {inputs.trio}{inputs.submodules}"   # fallback correlation only
+
+[projects.loop.strategies.simulator.fixed_inputs]
+app = "loop"
+
+# The harness names the app's own pull request `trio` whichever app it builds
+[projects.loop.strategies.simulator.pr_inputs]
+root  = { trio = "{pr.url}" }
+other = { submodules = "{pr.repo}#{pr.number}" }
+
+[[projects.loop.strategies.simulator.fields]]
+input = "agent_instructions"
+label = "What to test"
+type = "text"
+max_length = 2000
+help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
+
+[[projects.loop.strategies.simulator.fields]]
+input = "pump"
+label = "Pump"
+type = "choice"
+default = "simulator"
+choices = [   # TandemKit's pull requests always run on the emulated Tandem pump: its only choice
+  { value = "simulator",  label = "Pump Simulator", except_repos = ["jwoglom/TandemKit"] },
+  { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "pump_setup"
+label = "Pump setup"
+type = "choice"
+default = "preseed"
+show_if = { pump = "faketandem" }
+choices = [
+  { value = "preseed", label = "Already paired" },
+  { value = "walk",    label = "Agent pairs it" },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "pump_scenario"
+label = "Pump history"
+type = "choice"
+default = "none"
+show_if = { pump = "faketandem" }
+choices = [
+  { value = "none",         label = "None" },
+  { value = "recent-doses", label = "Recent doses" },
+  { value = "auto",         label = "Let the harness choose" },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "devices"
+label = "Devices"
+type = "choice"
+default = "phone"
+choices = [
+  { value = "phone",       label = "iPhone" },
+  { value = "phone+watch", label = "iPhone and Apple Watch" },
+  { value = "auto",        label = "Let the harness decide" },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "agent_minutes"
+label = "Agent time limit"
+type = "choice"
+default = "30"
+choices = [
+  { value = "15", label = "15 minutes" },
+  { value = "30", label = "30 minutes" },
+  { value = "45", label = "45 minutes" },
+  { value = "60", label = "60 minutes" },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "claude_model"
+label = "Model"
+type = "choice"
+default = "sonnet"
+choices = [
+  { value = "sonnet", label = "Sonnet" },
+  { value = "opus",   label = "Opus" },
+]
+
+[[projects.loop.strategies.simulator.fields]]
+input = "trio"
+label = "LoopWorkspace branch"
+type = "branch"
+only_roles = ["other"]
+help = "The branch of LoopWorkspace to build with this pull request. Leave it blank and the harness picks the branch that has this submodule."
 
 # ------------------------------------------------------------------ Nocturne
 [projects.nocturne]

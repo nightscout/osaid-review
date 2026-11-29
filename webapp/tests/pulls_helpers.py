@@ -13,8 +13,20 @@ from tests.conftest import SHIPPED_FIXTURES, SHIPPED_PULL_FIXTURES
 SHIPPED_CONFIG = Path(__file__).resolve().parent.parent / "config" / "projects.toml"
 SWITCH = "/accounts/local/switch/"
 
-# The shipped projects with fork support on for all of them
-FORKS_ON = SHIPPED_CONFIG.read_text().replace("forks = false", "forks = true")
+
+def _without_loops_strategy(text: str) -> str:
+    """The shipped projects as these tests were written against: Loop with no strategy (and so
+    with forks left on), the one project of the repository its tests add strategies to."""
+    start = text.index("forks = false                       # as Trio's")
+    end = text.rindex("\n# -", 0, text.index("[projects.nocturne]")) + 1  # Nocturne's heading
+    return text[:start] + text[end:]
+
+
+# The shipped projects, without Loop's strategy: the world most page tests are written in
+NO_LOOP_TEST = _without_loops_strategy(SHIPPED_CONFIG.read_text())
+
+# Those projects with fork support on for all of them
+FORKS_ON = NO_LOOP_TEST.replace("forks = false", "forks = true")
 
 # A strategy for the second project, so one repository (listed by both) offers two, each with its
 # own access rule

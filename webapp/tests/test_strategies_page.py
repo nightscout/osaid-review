@@ -45,9 +45,13 @@ def test_the_three_shipped_projects_are_described(local_client):
     assert "Private repositories its machines can read</dt><dd><span" in html
     assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in html
 
-    # Loop: write access, forks counted
+    # Loop: write access, the same harness in its Loop mode, no forks either
     assert 'People with write access to <span class="mono">LoopKit/LoopWorkspace</span>' in html
-    assert "A fork of any of these counts as Loop. Access is still decided on the original." in html
+    loop = html.split(">Loop</h2>")[1].split(">Nocturne</h2>")[0]
+    assert "Simulator test" in loop and "Builds Loop with the pull request" in loop
+    assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in loop
+    assert "2 at once · 6 per person per day" in loop
+    assert "Pull requests in forks of these repositories are not offered for testing." in loop
     # Nocturne: one repository only
     assert '<dd><span class="mono">nightscout/nocturne</span></dd>' in html
     assert "A fork of this counts as Nocturne." in html
@@ -55,17 +59,17 @@ def test_the_three_shipped_projects_are_described(local_client):
 
 def test_projects_without_a_strategy_say_so(local_client):
     html = page(local_client)
-    for name in ("Loop", "Nocturne"):
-        assert (
-            f"No test strategy is set up for {name} yet. Its pull requests are listed, "
-            "and tests cannot be started."
-        ) in html
-    assert html.count("How a strategy is added ↗") == 2
+    assert (
+        "No test strategy is set up for Nocturne yet. Its pull requests are listed, "
+        "and tests cannot be started."
+    ) in html
+    assert html.count("How a strategy is added ↗") == 1
     assert (
         'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
         in html
     )
     assert "No test strategy is set up for Trio" not in html
+    assert "No test strategy is set up for Loop" not in html
 
 
 def test_the_install_link_uses_the_app_slug(local_client, settings):
