@@ -163,10 +163,13 @@ def test_one_option_per_strategy_across_projects_with_the_access_line(
     assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
     first = option_text(html, "trio/simulator")
     assert first.startswith("Trio · Simulator test Builds the pull request, installs it")
+    # more than one way to run it (a run on this computer is off in tests): named here, and
+    # each one's details are in the form
+    assert "Run with GitHub Actions or Command to copy" in first
     assert (
         "Self-hosted macOS workers, through jwoglom/trio-test-harness · usually 30 to 90 minutes "
         "· 0 of 2 slots in use"
-    ) in first
+    ) in html
     assert first.endswith("You can start this: you are in nightscout/trio-codeowners")
     second = option_text(html, "loop/check")
     assert second.startswith("Loop · Build check Builds the pull request and starts it.")
@@ -181,13 +184,14 @@ def test_the_context_project_is_listed_first_and_its_first_startable_option_sele
     use_registry(WITH_SECOND_STRATEGY)
     switch(local_client, "another-example")  # can start Loop, not Trio
     html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=loop")
-    assert options(html) == [("loop/check", True, False), ("trio/simulator", False, True)]
-    assert "View only. Starting Trio tests needs membership of the team" in option_text(
-        html, "trio/simulator"
-    )
-    # opened from the project that cannot start anything: the first option that can
+    # Trio's test stays open to them for its command, which needs no access to start tests
+    assert options(html) == [("loop/check", True, False), ("trio/simulator", False, False)]
+    text = option_text(html, "trio/simulator")
+    assert "View only. Starting Trio tests needs membership of the team" in text
+    assert "You can still copy the command and run it yourself." in text
+    # opened from the project that cannot start anything: the first option that can start
     html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=trio")
-    assert options(html) == [("trio/simulator", False, True), ("loop/check", True, False)]
+    assert options(html) == [("trio/simulator", False, False), ("loop/check", True, False)]
     # no context, or one that is not a project of the repository: registry order
     for query in ("", "?project=nocturne", "?project=nothing"):
         html = page(local_client, f"/pr/loopandlearn/OmnipodKit/9005/testing/{query}")
@@ -281,17 +285,17 @@ def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason
     assert "cannot read this private repository" not in option_text(html, "trio/simulator")
     assert (
         "The Build check cannot read this private repository, so it cannot test it yet. "
-        "Ask the people who run that strategy to give its machines access."
+        "Ask the people who run this test to give its machines access."
     ) in option_text(html, "loop/check")
-    # a private fork is another repository: the list names the original only
+    # a private fork is another repository: the list names the original only. GitHub Actions
+    # cannot test it; the command, run with the person's own access, still can.
     html = page(local_client, "/pr/sample-contributor/TandemKit/7/testing/?project=trio")
-    assert [o[1:] for o in options(html)] == [(False, True), (False, True)]
-    assert (
-        "The Simulator test cannot read this private repository, so it cannot test it yet."
-        in option_text(html, "trio/simulator")
-    )
-    assert "You can start this" in option_text(html, "trio/simulator")  # and says it is not that
-    assert 'type="radio"' in html and "checked" not in html
+    assert [o[1:] for o in options(html)] == [(True, False), (False, True)]
+    text = option_text(html, "trio/simulator")
+    assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in text
+    assert "You can start this" in text  # and says it is not that
+    form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
+    assert 'name="runner" value="command"' in form and 'value="actions"' not in form
 
 
 def test_the_access_line_is_decided_on_the_projects_repository_not_the_pull_requests(

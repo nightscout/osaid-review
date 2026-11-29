@@ -72,13 +72,15 @@ def test_a_crafted_post_cannot_add_an_input_or_choose_the_backend(local_client):
     run = TestRun.objects.get()
     assert run.inputs == {
         "submodules": "jwoglom/TandemKit#9004",
+        "app": "trio",
         "agent_minutes": "15",
         "pump": "faketandem",  # TandemKit's only pump
     }
     assert (run.repo, run.number) == ("jwoglom/TandemKit", 9004)  # the saved pull request's
     assert run.state == "queued" and run.driver_used == "fake"
     config = run.strategy_snapshot["driver_config"]
-    assert config["repo"] == "jwoglom/trio-test-harness" and config["workflow"] == "e2e.yml"
+    assert config["repo"] == "jwoglom/trio-test-harness" and "workflow" not in config
+    assert config["workflows"]["faketandem"]["file"] == "trio-e2e-tandemkit.yml"
     assert config["ref"] == "main" and run.strategy_snapshot["connection"] == "trio-harness"
     text = json.dumps([run.inputs, run.field_values, run.options, run.driver_state])
     assert "evil" not in text and "post_comment" not in text and "cherry_pick" not in text
@@ -215,7 +217,7 @@ def test_11_a_pull_request_in_a_fork_sends_the_forks_own_repository_and_number(
 
     monkeypatch.setattr(drivers.get_driver("fake"), "start", spy)
     assert start(local_client, "/pr/example-dev/Trio/12/").status_code == 302
-    assert sent == [{"trio": "https://github.com/example-dev/Trio/pull/12"}]
+    assert sent == [{"trio": "https://github.com/example-dev/Trio/pull/12", "app": "trio"}]
     run = TestRun.objects.get()
     assert (run.repo, run.number, run.role, run.is_fork) == ("example-dev/Trio", 12, "root", False)
     # a fork of an "other" repository sends the fork's name to the submodules input
@@ -249,7 +251,8 @@ def test_13_a_private_fork_is_another_repository_the_list_does_not_name(local_cl
     switch(local_client, "sample-contributor")
     response = start(local_client, "/pr/sample-contributor/TandemKit/7/")
     assert response.status_code == 403
-    assert "The Simulator test cannot read this private repository" in body(response)
+    text = body(response)
+    assert "The Simulator test on GitHub Actions cannot read this private repository" in text
 
 
 # ---------------------------------------------------------------- requirement 10
@@ -259,6 +262,9 @@ class Recorder:
     """A driver that keeps everything it is given."""
 
     key = "recorder"
+    label = "Recorder"
+    executes = True
+    runs_here = False
     capabilities = frozenset({"steps"})
     config_keys: dict[str, bool] = {}
     needs_connection = False
@@ -266,7 +272,7 @@ class Recorder:
     def __init__(self):
         self.calls = []
 
-    def validate(self, strategy):
+    def validate(self, strategy, runner):
         return None
 
     def start(self, run, inputs):

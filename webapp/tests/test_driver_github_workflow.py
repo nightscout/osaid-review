@@ -936,17 +936,19 @@ default = false
 def test_a_test_configs_strategy_dispatches_follows_and_collects_a_result(mocked):
     with use_registry(CONFIG) as registry:
         strategy = registry.project("demo").strategy("check")
+    (runner,) = strategy.runners  # written in the strategy's own table: its one runner
     driver_config = {
-        key: strategy.options[key] for key in driver.config_keys if key in strategy.options
+        key: runner.options[key] for key in driver.config_keys if key in runner.options
     }
     run = StandIn(
         {
             "driver_config": driver_config,
-            "connection": strategy.connection,
+            "connection": runner.connection,
             "result": strategy.result,
         }
     )
-    assert strategy.driver == "github_workflow" and strategy.result == "osaid_review_result"
+    assert runner.driver == "github_workflow" and strategy.result == "osaid_review_result"
+    assert (runner.key, runner.label) == ("default", "GitHub Actions")
     inputs = {
         "target": "https://github.com/example-org/demo/pull/3",
         "notes": "look at the thing",

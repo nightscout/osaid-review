@@ -34,6 +34,7 @@ from .start import (
     Refused,
     audit,
     check_limits,
+    command_for,
     prepare,
     start_run,
 )
@@ -56,6 +57,10 @@ def _unavailable(request: HttpRequest) -> HttpResponse:
 
 def _selected(post) -> str:
     return f"{post.get('project', '')}/{post.get('strategy', '')}"
+
+
+def _runner(post) -> str:
+    return str(post.get("runner", ""))[:64]
 
 
 def _request_values(post) -> dict:
@@ -96,8 +101,9 @@ def _warning(prepared: Prepared) -> tuple[str, str] | None:
 def _confirm_page(
     request: HttpRequest, prepared: Prepared, *, refusal: Refused | None = None, status: int = 200
 ) -> HttpResponse:
-    pr, strategy, form = prepared.pr, prepared.strategy, prepared.form
-    live = execution.runs_for_real()
+    pr, strategy, runner, form = prepared.pr, prepared.strategy, prepared.runner, prepared.form
+    here = execution.runs_here(runner.driver)
+    live = execution.runs_for_real(runner.driver)
     return render(
         request,
         "runs/confirm.html",
@@ -106,20 +112,24 @@ def _confirm_page(
             "pr": pr,
             "project": prepared.project,
             "strategy": strategy,
+            "runner": runner,
             "resolution": prepared.resolution,
             "warning": _warning(prepared),
             "options": form.options(),
             "instructions": form.instructions(),
             "carried": form.carried(),
             "updated": text.ago(pr.updated_at),
-            "takes": f"Usually {minutes_words(*strategy.typical_minutes)}.",
+            "takes": f"Usually {minutes_words(*runner.typical_minutes)}."
+            if runner.typical_minutes
+            else "",
             "head_note": HEAD_NOTE,
             "refusal": refusal,
-            "show_outcome": execution.offers_outcome(strategy.driver),
+            "show_outcome": execution.offers_outcome(runner.driver),
             "outcome_label": execution.OUTCOME_LABEL,
             "outcome_choices": execution.OUTCOME_CHOICES,
-            "live_runs": live,
-            "token_account": execution.token_account() if live else None,
+            "live_runs": live and not here,
+            "runs_here_for_real": live and here,
+            "token_account": execution.token_account() if live and not here else None,
             "back_url": f"{pr.path}test/",
             "start_url": f"{pr.path}test/start/",
         },
@@ -136,6 +146,7 @@ def _refused_page(request, pr, resolution, post, refused: Refused) -> HttpRespon
         resolution,
         context_project=post.get("project", ""),
         selected=_selected(post),
+        runner=_runner(post),
         bound=Bound(_selected(post), post),
         error="" if refused.status == 429 else refused.message,
         status=refused.status,
@@ -149,14 +160,37 @@ def _invalid_page(request, pr, resolution, post) -> HttpResponse:
         resolution,
         context_project=post.get("project", ""),
         selected=_selected(post),
+        runner=_runner(post),
         bound=Bound(_selected(post), post),
+    )
+
+
+def _command_page(request: HttpRequest, prepared: Prepared) -> HttpResponse:
+    """What a runner that starts nothing gives: the command to run, for these values."""
+    pr = prepared.pr
+    return render(
+        request,
+        "runs/command.html",
+        {
+            "title": "Run this test yourself",
+            "pr": pr,
+            "project": prepared.project,
+            "strategy": prepared.strategy,
+            "runner": prepared.runner,
+            "options": prepared.form.options(),
+            "instructions": prepared.form.instructions(),
+            "carried": prepared.form.carried(),
+            "command": command_for(prepared),
+            "back_url": f"{pr.path}test/",
+        },
     )
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """POST of the form: check it and show what would run. Starts nothing. A GET goes back to the
-    pull request page. "Back" (a POST with `back`) shows the form again with every choice."""
+    """POST of the form: check it and show what would run, or for a runner that starts nothing,
+    the command. Starts nothing. A GET goes back to the pull request page. "Back" (a POST with
+    `back`) shows the form again with every choice."""
     if request.method != "POST":
         return HttpResponseRedirect(f"/pr/{owner}/{repo}/{int(number)}/testing/")
     post = request.POST
@@ -170,6 +204,7 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
                 resolution,
                 context_project=post.get("project", ""),
                 selected=_selected(post),
+                runner=_runner(post),
                 bound=Bound(_selected(post), post, show_errors=False),
             )
         try:
@@ -179,6 +214,8 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
             return _refused_page(request, pr, resolution, post, refused)
         except InvalidValues:
             return _invalid_page(request, pr, resolution, post)
+        if not prepared.starts:
+            return _command_page(request, prepared)
         try:
             check_limits(request.user, prepared)
         except Refused as refused:
@@ -207,6 +244,10 @@ def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRespo
             )
             _audit_refusal(request, pr, post, f"The values do not fit the form. {errors}")
             return _invalid_page(request, pr, resolution, post)
+        if not prepared.starts:
+            refused = Refused(f"{prepared.runner.label} starts nothing here: it gives a command.")
+            _audit_refusal(request, pr, post, refused.message)
+            return _refused_page(request, pr, resolution, post, refused)
         try:
             check_limits(request.user, prepared)
         except Refused as refused:
@@ -247,9 +288,10 @@ def _can_cancel(request: HttpRequest, run: TestRun) -> bool:
 
 
 def _rerun_url(run: TestRun) -> str:
+    runner = f"&runner={run.runner_key}" if run.runner_key else ""
     return (
         f"{run.pull.path}testing/?project={run.project_key}"
-        f"&strategy={run.project_key}/{run.strategy_key}&rerun={run.pk}"
+        f"&strategy={run.project_key}/{run.strategy_key}{runner}&rerun={run.pk}"
     )
 
 

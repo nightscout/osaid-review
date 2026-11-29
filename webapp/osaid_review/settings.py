@@ -210,6 +210,11 @@ FAKE_DRIVER_STEP_SECONDS = env.int("FAKE_DRIVER_STEP_SECONDS", default=5)
 RUN_START_TIMEOUT_SECONDS = env.int("RUN_START_TIMEOUT_SECONDS", default=600)
 FAKE_RUNS_FILE = BASE_DIR / "fixtures" / "fake_runs.toml"
 FAKE_ARTIFACTS_ROOT = BASE_DIR / "fixtures" / "artifacts"
+# Runners whose tests run on this machine (drivers/local_process.py): off unless LOCAL_RUNS is set,
+# here; settings_local turns them on unless LOCAL_RUNS=0. Each run's log, exit code and results go
+# in a folder of its own under LOCAL_RUNS_DIR.
+LOCAL_RUNS = env.bool("LOCAL_RUNS", default=False)
+LOCAL_RUNS_DIR = Path(env.str("LOCAL_RUNS_DIR", default=str(DATA_DIR / "local-runs")))
 
 # Following a run: how old a run's saved state may be before a page asks its driver again. A run
 # page and its status.json use the first; a list of runs uses the second, and checks at most

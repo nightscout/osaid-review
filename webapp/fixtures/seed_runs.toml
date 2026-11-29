@@ -8,6 +8,7 @@
 # pull           "owner/repo#number" of a pull request in fixtures/github.toml
 # project, strategy   a strategy of config/projects.toml, or, with a `snapshot` table, the key
 #                of a strategy that is not (a retired one) and the snapshot it ran under
+# runner         which of the strategy's runners ran it (default: its first)
 # state          starting | queued | running | finished | failed | cancelled | start_failed
 # outcome        which canned result the stand-in driver hands the adapter
 # results        collect (default) | missing | too_large

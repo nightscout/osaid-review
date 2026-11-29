@@ -97,11 +97,12 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     ]
     assert "You can start this: you are in nightscout/trio-codeowners" in html
     assert "View only. Starting Loop tests needs write access to LoopKit/LoopWorkspace." in html
-    # a Loop person: the other way round
+    # a Loop person: the other way round, except that Trio's test still gives them its command
+    # (it needs no access to start tests), while the one they can start is chosen first
     switch(local_client, "another-example")
     html = page(local_client, path + "?project=trio")
     assert radios(html) == [
-        ("trio/simulator", False, True),
+        ("trio/simulator", False, False),
         ("loop/check", True, False),
     ]
     assert "You can start this: you have write access to LoopKit/LoopWorkspace" in html
@@ -169,10 +170,10 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/TandemKit/1/"
     html = page(local_client, opened["Location"] + "testing/")
     # readable now, but a strategy only tests a private repository its machines can read: the
-    # fork is not on any strategy's list
-    assert radios(html) == [("trio/simulator", False, True), ("loop/check", False, True)]
-    for label in ("Simulator test", "Build check"):
-        assert f"The {label} cannot read this private repository, so it cannot test it yet." in html
+    # fork is not on any strategy's list. Trio's command, run with the person's own access, can.
+    assert radios(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
+    assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in html
+    assert "The Build check cannot read this private repository, so it cannot test it yet." in html
     # the original, which the first strategy lists, is testable with it and not with the other
     original = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
     assert radios(original) == [

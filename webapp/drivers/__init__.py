@@ -1,6 +1,6 @@
 """Drivers. Importing this package registers every shipped one."""
 
-from . import fake, github_workflow  # noqa: F401
+from . import command, fake, github_workflow, local_process  # noqa: F401
 from .base import (
     ArtifactSource,
     Driver,

@@ -286,6 +286,7 @@ def render_pull(
     *,
     context_project: str = "",
     selected: str | None = None,
+    runner: str = "",
     bound: Bound | None = None,
     error: str = "",
     rerun_note: str = "",
@@ -306,6 +307,7 @@ def render_pull(
             request.user.get_username(),
             context_key or None,
             selected,
+            runner,
         )
         forms = option_forms(request.user, registry, chosen, resolution, bound)
     data = PullData(pr)
@@ -324,7 +326,8 @@ def render_pull(
 
 @require_safe
 def testing(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """`?strategy=` preselects a strategy; `?rerun=<run id>` fills its form from an earlier run."""
+    """`?strategy=` preselects a strategy and `?runner=` one of its runners; `?rerun=<run id>`
+    fills its form from an earlier run."""
     try:
         resolution, pr = lookup.find(owner, repo, int(number), get_gateway())
     except GitHubUnavailable:
@@ -339,6 +342,7 @@ def testing(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
         resolution,
         context_project=request.GET.get("project", ""),
         selected=selected,
+        runner=request.GET.get("runner", "")[:64],
         bound=bound,
         rerun_note=note,
     )

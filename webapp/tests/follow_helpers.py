@@ -21,6 +21,9 @@ class ScriptedDriver:
     """A driver that answers what the test says, and remembers what it was asked."""
 
     key = "scripted"
+    label = "Scripted"
+    executes = True
+    runs_here = False
     capabilities = frozenset({"steps", "cancel"})
     config_keys: dict[str, bool] = {}
     needs_connection = False
@@ -34,7 +37,7 @@ class ScriptedDriver:
         self.source = InMemoryArtifactSource({})
         self.mutate = None
 
-    def validate(self, strategy):
+    def validate(self, strategy, runner):
         return None
 
     def start(self, run, inputs):
@@ -130,6 +133,7 @@ def make_run(user, pull=None, **kwargs) -> TestRun:
         "requested_login": user.get_username(),
         "project_key": "trio",
         "strategy_key": "simulator",
+        "runner_key": "actions",
         "strategy_snapshot": snapshot(),
         "pull": pull,
         "repo": pull.repo,

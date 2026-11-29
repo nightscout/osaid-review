@@ -7,7 +7,7 @@ from typing import Any
 
 from django.conf import settings
 
-from .model import Project, Registry, Strategy
+from .model import Project, Registry, Runner, Strategy
 
 PERMISSION_WORDS = {
     "write": "write access",
@@ -52,16 +52,29 @@ def listed(items: tuple[str, ...]) -> tuple[Item, ...]:
 
 
 @dataclass(frozen=True)
+class RunnerCard:
+    """One way to run a strategy, in words."""
+
+    key: str
+    label: str
+    runs_on: str
+    takes: str  # "" for a runner that starts nothing
+    limits: str  # likewise
+    live: str  # what it shows while running: "Live steps · cancel", ""
+    help: str
+    starts: bool
+    offered: bool  # whether this server offers it (a run on this computer may be off)
+    private: tuple[Item, ...]
+
+
+@dataclass(frozen=True)
 class StrategyCard:
     key: str
     label: str
     summary: str
-    runs_on: str
-    takes: str
-    limits: str
     applies_to: str
     gives: str
-    private: tuple[Item, ...]
+    runners: tuple[RunnerCard, ...]
 
 
 @dataclass(frozen=True)
@@ -133,17 +146,41 @@ def applies_to_words(project: Project, strategy: Strategy) -> str:
 
 
 def gives_words(strategy: Strategy) -> str:
-    # Imported here: the tables are filled in by importing the shipped drivers and adapters
+    """What a finished run of the strategy reports (its result adapter's outputs)."""
+    # Imported here: the table is filled in by importing the shipped adapters
     import adapters
-    import drivers
 
-    capabilities = drivers.get_driver(strategy.driver).capabilities
     provides = adapters.get_adapter(strategy.result).provides
-    words = [text for key, text in CAPABILITY_WORDS if key in capabilities]
-    words += [text for key, text in PROVIDES_WORDS if key in provides]
+    words = [text for key, text in PROVIDES_WORDS if key in provides]
     if not words:
         return "Only whether the run finished"
     return " · ".join([_capitalised(words[0]), *words[1:]])
+
+
+def runner_card(runner: Runner) -> RunnerCard:
+    # Imported here: the table is filled in by importing the shipped drivers
+    import drivers
+    from runs.execution import offered
+
+    driver = drivers.get_driver(runner.driver)
+    starts = bool(getattr(driver, "executes", True))
+    live = [text for key, text in CAPABILITY_WORDS if key in driver.capabilities]
+    return RunnerCard(
+        key=runner.key,
+        label=runner.label,
+        runs_on=runner.runs_on,
+        takes=minutes_words(*runner.typical_minutes) if runner.typical_minutes else "",
+        limits=(
+            f"{runner.max_active} at once · {runner.max_per_user_per_day} per person per day"
+            if starts
+            else ""
+        ),
+        live=" · ".join([_capitalised(live[0]), *live[1:]]) if live else "",
+        help=runner.help,
+        starts=starts,
+        offered=offered(runner),
+        private=listed(runner.can_read_private),
+    )
 
 
 def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
@@ -151,14 +188,9 @@ def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
         key=strategy.key,
         label=strategy.label,
         summary=strategy.summary,
-        runs_on=strategy.runs_on,
-        takes=minutes_words(*strategy.typical_minutes),
-        limits=(
-            f"{strategy.max_active} at once · {strategy.max_per_user_per_day} per person per day"
-        ),
         applies_to=applies_to_words(project, strategy),
         gives=gives_words(strategy),
-        private=listed(strategy.can_read_private),
+        runners=tuple(runner_card(r) for r in strategy.runners),
     )
 
 

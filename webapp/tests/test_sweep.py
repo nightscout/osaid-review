@@ -35,6 +35,11 @@ def strategy():
     return get_registry().project("trio").strategy("simulator")
 
 
+def runner():
+    """The runner the pressure runs are counted against: Actions, the strategy's first."""
+    return strategy().runner("actions")
+
+
 # ---------------------------------------------------------------- the demo configuration
 
 
@@ -45,7 +50,7 @@ def test_the_demo_configuration_is_valid_and_adds_what_the_shipped_one_lacks():
     assert demo.project("trio").forks and not shipped.project("trio").forks
     assert [s.key for s in demo.project("nocturne").strategies] == ["browser", "compare"]
     assert [s.key for s in demo.project("loop").strategies] == ["build"]
-    assert not demo.project("loop").strategy("build").can_read_private
+    assert not demo.project("loop").strategy("build").runners[0].can_read_private
     # Trio's strategy is the shipped one, word for word
     assert demo.project("trio").strategies == shipped.project("trio").strategies
 
@@ -72,24 +77,24 @@ def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
 
 
 def test_busy_fills_the_strategys_slots_and_clear_empties_them(seeded):
-    assert not limits.status(user("example-dev"), strategy()).busy
+    assert not limits.status(user("example-dev"), strategy(), runner()).busy
     call_command("demo_limits", "busy")
     call_command("demo_limits", "busy")  # idempotent
-    status = limits.status(user("example-dev"), strategy())
+    status = limits.status(user("example-dev"), strategy(), runner())
     assert status.busy and len(status.active) == 2 and "most its machines take" in status.blocked
     call_command("demo_limits", "clear")
-    assert not limits.status(user("example-dev"), strategy()).busy
+    assert not limits.status(user("example-dev"), strategy(), runner()).busy
 
 
 def test_used_up_uses_up_example_devs_day_and_only_theirs(seeded):
     call_command("demo_limits", "used-up")
-    status = limits.status(user("example-dev"), strategy())
+    status = limits.status(user("example-dev"), strategy(), runner())
     assert status.used_up and not status.busy
     assert status.used_up_message.startswith("You have started 6 Simulator tests in the last 24")
     assert "Your next one is available at" in status.used_up_message
-    assert not limits.status(user("sample-contributor"), strategy()).used_up
+    assert not limits.status(user("sample-contributor"), strategy(), runner()).used_up
     call_command("demo_limits", "clear")
-    assert not limits.status(user("example-dev"), strategy()).used_up
+    assert not limits.status(user("example-dev"), strategy(), runner()).used_up
 
 
 def test_clear_leaves_the_seeded_demo_alone(seeded):
@@ -104,7 +109,8 @@ def test_the_pages_say_it_and_the_button_is_off(seeded, local_client):
     call_command("demo_limits", "used-up")
     html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
     assert "You have started 6 Simulator tests in the last 24 hours." in html
-    assert 'btn" disabled' in html
+    # GitHub Actions, the selected runner, is used up: its button is off, and stays off for it
+    assert 'data-blocked="actions" disabled>Review and start</button>' in html
     call_command("demo_limits", "clear")
     call_command("demo_limits", "busy")
     html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))

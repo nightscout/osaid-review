@@ -2,7 +2,11 @@
 {% block content %}
   <p class="muted"><a href="{{ pr.path }}testing/">&larr; {{ pr.repo }} #{{ pr.number }}</a></p>
   <h1 class="m-h1">Start this test?</h1>
-{% if live_runs %}
+{% if runs_here_for_real %}
+  <div class="banner bad caution" role="alert">
+    <strong>This runs the test on this computer, for real.</strong> It checks out the pull request, builds it and runs it here, with your own logins (git, GitHub CLI, Claude), from <span class="mono">{{ runner.runs_on }}</span>.
+  </div>
+{% elif live_runs %}
   <div class="banner bad caution" role="alert">
     <strong>This starts a real run on real machines</strong>{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% elif local_mode == "real-sign-in" %}, through the strategy's own connection (its GitHub App, or your personal token where that App's credentials are not set){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, not the local stand-in.
   </div>
@@ -20,7 +24,8 @@
 {% endif %}
   <dl class="kv">
     <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
-    <dt>Runs on</dt><dd>{{ strategy.runs_on }}</dd>
+    <dt>Run with</dt><dd>{{ runner.label }}</dd>
+    <dt>Runs on</dt><dd>{{ runner.runs_on }}</dd>
     <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
     <dt>Author</dt><dd>{{ pr.author_login }}</dd>
     <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{{ pr.head_repo }}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
@@ -35,6 +40,7 @@
     {% csrf_token %}
     <input type="hidden" name="project" value="{{ project.key }}">
     <input type="hidden" name="strategy" value="{{ strategy.key }}">
+    <input type="hidden" name="runner" value="{{ runner.key }}">
 {% for name, value in carried %}
     <input type="hidden" name="{{ name }}" value="{{ value }}">
 {% endfor %}

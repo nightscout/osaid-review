@@ -150,7 +150,7 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     simulator_form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
     assert "You have 0 of 1 Quick check left today" in quick_form
     assert "You have 5 of 6 Simulator tests left today" in simulator_form
-    assert re.search(r'class="btn" disabled>Review and start', quick_form)
+    assert re.search(r"data-runner-button[^>]* disabled>Review and start", quick_form)
     assert "disabled" not in simulator_form
     assert "1 of 1 slots in use" in html and "1 of 2 slots in use" in html
     # the table names the strategy that ran each, and the next start is refused for quick only

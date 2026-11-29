@@ -1,4 +1,8 @@
-{# The form of one strategy, as a card: the strategy (when it is the only one, so the picker is not drawn), its fields, and the start button. Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. Shown when its picker entry is selected. #}
+{% comment %}
+The form of one strategy, as a card: the strategy (when it is the only one, so the picker is not drawn), how to run it, its fields, and the button.
+Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. Shown when its picker entry is selected.
+Each runner's details, help and limits carry data-for-runner; the page shows the selected runner's and sets the one button's words and whether it is disabled (static/js/app.js). Without JavaScript the selected runner's are shown and the server goes by the radio sent.
+{% endcomment %}
 <form method="post" action="{{ pr.path }}test/" class="strategy-form run-card" id="form-{{ option.entry.dom_id }}" data-strategy="{{ option.entry.value }}"{% if not option.entry.selected %} hidden{% endif %}>
   {% csrf_token %}
   <input type="hidden" name="project" value="{{ option.entry.project_key }}">
@@ -8,7 +12,6 @@
   <div class="run-card-head">
     <p class="run-card-title">{{ entry.title }}</p>
     <p>{{ entry.summary }}</p>
-    <p class="run-card-meta">{{ entry.runs_on }} · {{ entry.takes }} · {{ entry.slots }}</p>
     <p class="run-card-meta">{{ entry.access }}</p>
 {% for note in entry.notes %}
     <p class="run-card-meta">{{ note }}</p>
@@ -16,25 +19,55 @@
   </div>
 {% endwith %}
 {% endif %}
+  <div class="run-card-runner">
+    <fieldset class="field-set">
+      <legend>Run with</legend>
+{% if option.fixed_runner %}
+      <input type="hidden" name="runner" value="{{ option.fixed_runner.option.key }}">
+      <p class="field-fixed"><span class="field-fixed-value">{{ option.fixed_runner.option.label }}</span>{% if option.entry.runners|length > 1 %} <span class="muted">the only way open to you</span>{% endif %}</p>
+{% else %}
+      <div class="pick" data-runner-pick>
+{% for choice in option.runners %}
+        <label class="pick-opt" for="r-{{ option.entry.dom_id }}-{{ choice.option.key }}"><input type="radio" name="runner" value="{{ choice.option.key }}" id="r-{{ option.entry.dom_id }}-{{ choice.option.key }}"{% if choice.selected %} checked{% endif %}><span>{{ choice.option.label }}</span></label>
+{% endfor %}
+      </div>
+{% endif %}
+    </fieldset>
+{% for choice in option.runners %}
+    <div class="runner-info" data-for-runner="{{ choice.option.key }}"{% if not choice.selected %} hidden{% endif %}>
+{% if choice.option.meta %}
+      <p class="run-card-meta">{{ choice.option.meta }}</p>
+{% endif %}
+{% if not choice.option.starts %}
+      <p class="run-card-meta">Gives you a command to run on your own computer, with your own access. Nothing runs here.</p>
+{% endif %}
+{% if choice.option.help %}
+      <p class="hint">{{ choice.option.help }}</p>
+{% endif %}
+    </div>
+{% endfor %}
+  </div>
   <div class="run-card-body">
 {% for row in option.form.rows %}
 {% include "runs/_field.html" %}
 {% endfor %}
   </div>
-{% if option.limits.blocked %}
-  <div class="banner warn run-card-banner" role="status">
-    <p>{{ option.limits.blocked }}</p>
-{% if option.limits.busy %}
+{% for choice in option.runners %}{% if choice.blocked %}
+  <div class="banner warn run-card-banner" role="status" data-for-runner="{{ choice.option.key }}"{% if not choice.selected %} hidden{% endif %}>
+    <p>{{ choice.blocked }}</p>
+{% if choice.limits.busy %}
     <ul class="plain">
-{% for active in option.limits.active %}
+{% for active in choice.limits.active %}
       <li><a href="{{ active.path }}">{{ active.repo }} #{{ active.number }}</a> <span class="muted">started by {{ active.requested_login }}</span></li>
 {% endfor %}
     </ul>
 {% endif %}
   </div>
-{% endif %}
+{% endif %}{% endfor %}
   <div class="run-card-foot">
-    <button type="submit" class="btn"{% if option.limits.blocked %} disabled{% endif %}>Review and start</button>
-    <span class="muted">{{ option.limits.line }}</span>
+    <button type="submit" class="btn" data-runner-button data-labels="{{ option.button_labels }}" data-blocked="{{ option.blocked_keys }}"{% if option.selected.blocked %} disabled{% endif %}>{{ option.selected.option.button }}</button>
+{% for choice in option.runners %}{% if choice.limits %}
+    <span class="muted" data-for-runner="{{ choice.option.key }}"{% if not choice.selected %} hidden{% endif %}>{{ choice.limits.line }}</span>
+{% endif %}{% endfor %}
   </div>
 </form>

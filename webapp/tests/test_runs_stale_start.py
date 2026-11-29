@@ -84,7 +84,7 @@ def test_a_stuck_run_stops_counting_against_the_strategys_slots(me, fake_pair):
     for number in (9101, 9102):
         stuck = make_run(me, make_pull(number=number), state=STARTING)
         age(stuck, minutes=15)
-    assert limits.active_count("trio", "simulator") == 0
+    assert limits.active_count("trio", "simulator", "actions") == 0
     assert stale.expire_all() == 0  # nothing left to do
     assert TestRun.objects.filter(state=START_FAILED).count() == 2
 
@@ -102,4 +102,4 @@ def test_the_shipped_slots_are_freed_by_the_same_rule(me):
     strategy = get_registry().project("trio").strategy("simulator")
     stuck = make_run(me, state=STARTING)
     age(stuck, minutes=15)
-    assert limits.status(me, strategy).active == ()
+    assert limits.status(me, strategy, strategy.runner("actions")).active == ()

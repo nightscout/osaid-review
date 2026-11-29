@@ -1,7 +1,10 @@
 """What a driver is, and the table of the drivers that exist.
 
-A driver starts, follows and cancels a run on some backend. It holds no state between calls:
-anything it needs later goes in the run's `driver_state`. Strategies name a driver by key.
+A driver is one kind of way to run a test. Most start, follow and cancel a run on some backend
+(GitHub Actions, a process on this computer). One kind runs nothing: it hands the person a
+command to run themselves (`executes` is False, and only `script` is called). A driver holds no
+state between calls: anything it needs later goes in the run's `driver_state`. A strategy's
+runners name their driver by key.
 """
 
 from collections.abc import Mapping
@@ -14,6 +17,7 @@ CAPABILITIES = frozenset({"steps", "cancel"})
 # The run object is defined with the runs app; drivers are written against its attributes.
 Run = Any
 Strategy = Any
+Runner = Any
 
 
 @dataclass(frozen=True)
@@ -74,13 +78,21 @@ class ArtifactSource(Protocol):
 
 class Driver(Protocol):
     key: str
+    label: str  # what a runner using it is called unless it says otherwise: "GitHub Actions"
     capabilities: frozenset[str]  # a subset of CAPABILITIES
-    # The strategy keys only this driver understands, each mapped to whether it is required
+    # The runner keys only this driver understands, each mapped to whether it is required
     config_keys: Mapping[str, bool]
     needs_connection: bool
+    # False for a driver that runs nothing itself (it hands out a command): it has no duration,
+    # no limits and no runs, and only `validate` and `script` are called
+    executes: bool
+    # True for a driver whose runs execute on the machine this app runs on (settings.LOCAL_RUNS
+    # turns those on or off)
+    runs_here: bool
 
-    def validate(self, strategy: Strategy) -> None:
-        """Check the strategy's settings when the config loads. Raise ValueError to refuse."""
+    def validate(self, strategy: Strategy, runner: Runner) -> None:
+        """Check the runner's settings, against its strategy's inputs, when the config loads.
+        Raise ValueError to refuse."""
         ...
 
     def start(self, run: Run, inputs: dict[str, str]) -> Started: ...

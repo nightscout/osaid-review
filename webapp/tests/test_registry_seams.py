@@ -44,22 +44,33 @@ only_roles = ["root"]
 
 
 def test_the_shipped_drivers_and_adapters_are_registered():
-    assert drivers.driver_keys() == ["fake", "github_workflow"]
+    assert drivers.driver_keys() == ["command", "fake", "github_workflow", "local_process"]
     assert adapters.adapter_keys() == ["osaid_review_result", "trio_harness"]
     github = drivers.get_driver("github_workflow")
     assert github.capabilities == {"steps", "cancel"}
     assert github.needs_connection
     assert github.config_keys == {
         "repo": True,
-        "workflow": True,
+        "workflow": False,
+        "workflow_input": False,
+        "workflows": False,
+        "inputs": False,
+        "rename": False,
         "ref": True,
         "job": True,
         "match_run_name": False,
     }
+    assert (github.label, github.executes, github.runs_here) == ("GitHub Actions", True, False)
     fake = drivers.get_driver("fake")
     assert fake.capabilities == {"steps", "cancel"}
     assert not fake.needs_connection
     assert fake.config_keys == {}
+    local = drivers.get_driver("local_process")
+    assert (local.label, local.executes, local.runs_here) == ("This computer", True, True)
+    assert local.capabilities == {"steps", "cancel"} and not local.needs_connection
+    command = drivers.get_driver("command")
+    assert (command.label, command.executes, command.runs_here) == ("Command to copy", False, False)
+    assert command.capabilities == set() and not command.needs_connection
     for key in adapters.adapter_keys():
         assert adapters.get_adapter(key).provides == {
             "verdict",

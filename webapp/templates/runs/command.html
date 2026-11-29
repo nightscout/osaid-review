@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block content %}
+  <p class="muted"><a href="{{ pr.path }}testing/">&larr; {{ pr.repo }} #{{ pr.number }}</a></p>
+  <h1 class="m-h1">Run this test yourself</h1>
+  <p>Paste this into a terminal on your own computer. It runs the {{ project.name }} {{ strategy.label }} there, with your own access to GitHub and Claude. Nothing is recorded here, and no limit applies.</p>
+{% if runner.runs_on %}
+  <p class="muted">What it needs: {{ runner.runs_on }}</p>
+{% endif %}
+{% if runner.help %}
+  <p class="banner" role="note">{{ runner.help }}</p>
+{% endif %}
+  <section class="stack-s" aria-labelledby="command-title">
+    <div class="row">
+      <h2 class="m-h2" id="command-title">The command</h2>
+      <button type="button" class="btn quiet" data-copy="#command-text">Copy</button>
+      <span class="muted" data-copied hidden>Copied</span>
+    </div>
+    <pre class="pre mono command-text" id="command-text">{{ command }}</pre>
+  </section>
+  <p class="muted">It builds and runs the pull request's code on your computer. Read the changes on GitHub before you run it.</p>
+  <dl class="kv">
+    <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
+    <dt>Pull request</dt><dd><span class="mono">{{ pr.repo }} #{{ pr.number }}</span> · {{ pr.title }}</dd>
+    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> (the command tests whatever the head is when it runs)</dd>
+    <dt>Options</dt>
+    <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>
+    <dt>What to test</dt>
+    <dd>{% if instructions %}<div class="pre">{{ instructions }}</div>{% else %}<span class="muted">(nothing extra: the agent tests what the pull request describes)</span>{% endif %}</dd>
+  </dl>
+  <form method="post" action="{{ back_url }}" class="row">
+    {% csrf_token %}
+    <input type="hidden" name="project" value="{{ project.key }}">
+    <input type="hidden" name="strategy" value="{{ strategy.key }}">
+    <input type="hidden" name="runner" value="{{ runner.key }}">
+{% for name, value in carried %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
+    <button type="submit" class="btn quiet" name="back" value="1">Back to the form</button>
+  </form>
+{% endblock %}

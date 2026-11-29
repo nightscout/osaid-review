@@ -6,7 +6,7 @@
     <h1 class="m-h1">Test of {{ run.repo }} <span class="muted mono">#{{ run.number }}</span>
       {% include "partials/run_state.html" with run=run %}</h1>
     <div class="row muted">
-      <span>{{ run.title_line }}{% if run|retired %} <span class="tag">retired</span>{% endif %}</span>
+      <span>{{ run.title_line }}{% if run.runner_label %} on {{ run.runner_label }}{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</span>
       <span>started by {{ run.requested_login }} {{ ago }}</span>
 {% if run.took_seconds is not None and not run.is_active %}
       <span>took {{ run.took_seconds|took }}</span>

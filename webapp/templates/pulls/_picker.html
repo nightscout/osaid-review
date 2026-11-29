@@ -7,7 +7,7 @@
     <span class="opt-body">
       <span class="opt-name">{{ entry.title }}</span>
       <span>{{ entry.summary }}</span>
-      <span class="muted">{{ entry.runs_on }} · {{ entry.takes }} · {{ entry.slots }}</span>
+      <span class="muted">{% if entry.runners|length == 1 %}{{ entry.runners.0.meta }}{% else %}Run with {{ entry.ways }}{% endif %}</span>
       <span class="muted">{{ entry.access }}</span>
 {% for note in entry.notes %}
       <span class="muted">{{ note }}</span>

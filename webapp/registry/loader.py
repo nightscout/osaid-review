@@ -36,6 +36,7 @@ from .model import (
     Field,
     Project,
     Registry,
+    Runner,
     Strategy,
 )
 
@@ -58,20 +59,30 @@ RULE_KEYS = {"team", "permission", "repo"}
 STRATEGY_KEYS = {
     "label",
     "summary",
+    "only_repos",
+    "only_roles",
+    "result",
+    "pr_inputs",
+    "fixed_inputs",
+    "fields",
+    "runners",
+}
+# A runner's own keys, beside the ones its driver adds. A strategy with one way to run may write
+# them in its own table instead of under `runners` (its runner is then called "default").
+RUNNER_KEYS = {
+    "label",
+    "help",
     "runs_on",
     "typical_minutes",
     "max_active",
     "max_per_user_per_day",
     "can_read_private",
-    "only_repos",
-    "only_roles",
     "driver",
     "connection",
-    "result",
-    "pr_inputs",
-    "fixed_inputs",
-    "fields",
 }
+SHORTHAND_RUNNER_KEY = "default"
+# Only a runner that runs something itself has a duration and limits
+EXECUTING_KEYS = {"typical_minutes", "max_active", "max_per_user_per_day"}
 FIELD_KEYS = {"input", "label", "type", "help", "default", "required", "show_if"}
 FIELD_KEYS |= {"only_repos", "only_roles"}
 FIELD_TYPE_KEYS = {
@@ -363,6 +374,127 @@ def _input_table(p: _Problems, raw: object, location: str) -> dict[str, str]:
     return found
 
 
+def _runner(
+    p: _Problems,
+    location: str,
+    key: str,
+    table: Mapping[str, Any],
+    connection_names: set[str],
+    *,
+    shorthand: bool = False,
+) -> Runner | None:
+    """One runner, from a `runners.<key>` table, or with `shorthand` from the strategy's own
+    table (whose label is then the strategy's: the runner is called what its driver calls it)."""
+    before = len(p)
+    driver_key = _get_str(p, table, location, "driver")
+    driver = None
+    if driver_key and driver_key not in drivers.driver_keys():
+        known = drivers.driver_keys()
+        p.add(f"{location}.driver", f'unknown driver "{driver_key}"{_suggest(driver_key, known)}')
+    elif driver_key:
+        driver = drivers.get_driver(driver_key)
+    if driver is None:
+        return None
+
+    # Keys the driver adds are known only once its key is
+    own_keys = RUNNER_KEYS | STRATEGY_KEYS if shorthand else RUNNER_KEYS
+    _check_keys(p, table, location, own_keys | set(driver.config_keys))
+    for name, required in driver.config_keys.items():
+        if required and name not in table:
+            p.add(location, f'missing "{name}" (needed by the "{driver_key}" driver)')
+    options = {k: v for k, v in table.items() if k in driver.config_keys}
+
+    connection = None
+    if "connection" in table:
+        connection = _get_str(p, table, location, "connection")
+        if connection and connection not in connection_names:
+            known = sorted(connection_names)
+            p.add(
+                f"{location}.connection",
+                f'unknown connection "{connection}"{_suggest(connection, known)}',
+            )
+    elif driver.needs_connection:
+        p.add(location, f'missing "connection" (needed by the "{driver_key}" driver)')
+
+    typical: tuple[int, int] | None = None
+    max_active = max_per_user = 0
+    if driver.executes:
+        minutes = table.get("typical_minutes")
+        typical = (1, 1)
+        if minutes is None:
+            p.add(location, 'missing "typical_minutes"')
+        elif (
+            not isinstance(minutes, list)
+            or len(minutes) != 2
+            or not all(_is_int(m) for m in minutes)
+            or not 1 <= minutes[0] <= minutes[1]
+        ):
+            p.add(
+                f"{location}.typical_minutes", "must be [least, most] in whole minutes, least first"
+            )
+        else:
+            typical = (minutes[0], minutes[1])
+        max_active = _get_int(p, table, location, "max_active")
+        max_per_user = _get_int(p, table, location, "max_per_user_per_day")
+    else:
+        for name in sorted(EXECUTING_KEYS & set(table)):
+            p.add(
+                f"{location}.{name}",
+                f'the "{driver_key}" driver starts nothing, so it has no {name}',
+            )
+
+    label = driver.label if shorthand else table.get("label", driver.label)
+    if not isinstance(label, str) or not label.strip():
+        p.add(f"{location}.label", "must be a non-empty string")
+        label = driver.label
+    runner = Runner(
+        key=key,
+        label=label,
+        driver=driver_key,
+        runs_on=_get_str(p, table, location, "runs_on", required=driver.executes),
+        help=_get_str(p, table, location, "help", required=False) if not shorthand else "",
+        typical_minutes=typical,
+        max_active=max_active,
+        max_per_user_per_day=max_per_user,
+        connection=connection,
+        can_read_private=_repo_list(p, table, location, "can_read_private"),
+        options=MappingProxyType(options),
+    )
+    return None if len(p) > before else runner
+
+
+def _runners(
+    p: _Problems, table: Mapping[str, Any], location: str, connection_names: set[str]
+) -> tuple[Runner, ...]:
+    """The strategy's runners: its `runners` tables, or the one its own table describes."""
+    shorthand = (RUNNER_KEYS - STRATEGY_KEYS) & set(table)
+    if "runners" in table:
+        for name in sorted(shorthand):
+            p.add(
+                f"{location}.{name}",
+                'belongs to a runner: with "runners", each runner has its own',
+            )
+        raw = _table(p, table["runners"], f"{location}.runners") or {}
+        if not raw:
+            p.add(f"{location}.runners", "no runner is defined")
+        found = []
+        for key, body in raw.items():
+            where = f"{location}.runners.{key}"
+            if not KEY_PATTERN.fullmatch(key):
+                p.add(where, "the key must be lowercase letters, digits and hyphens")
+            runner_table = _table(p, body, where)
+            if runner_table is not None:
+                runner = _runner(p, where, key, runner_table, connection_names)
+                if runner is not None:
+                    found.append(runner)
+        return tuple(found)
+    if "driver" not in table:
+        p.add(location, 'missing "runners" (or, for one way to run, "driver")')
+        return ()
+    runner = _runner(p, location, SHORTHAND_RUNNER_KEY, table, connection_names, shorthand=True)
+    return () if runner is None else (runner,)
+
+
 def _strategy(
     p: _Problems, project_key: str, key: str, raw: object, connection_names: set[str]
 ) -> Strategy | None:
@@ -374,51 +506,13 @@ def _strategy(
         return None
     before = len(p)
 
-    driver_key = _get_str(p, table, location, "driver")
-    driver = None
-    if driver_key and driver_key not in drivers.driver_keys():
-        known = drivers.driver_keys()
-        p.add(f"{location}.driver", f'unknown driver "{driver_key}"{_suggest(driver_key, known)}')
-    elif driver_key:
-        driver = drivers.get_driver(driver_key)
+    runners = _runners(p, table, location, connection_names)
+    if "runners" in table:
+        _check_keys(p, table, location, STRATEGY_KEYS | RUNNER_KEYS)
     result_key = _get_str(p, table, location, "result")
     if result_key and result_key not in adapters.adapter_keys():
         known = adapters.adapter_keys()
         p.add(f"{location}.result", f'unknown adapter "{result_key}"{_suggest(result_key, known)}')
-
-    # Keys the driver adds are known only once its key is
-    if driver is not None:
-        _check_keys(p, table, location, STRATEGY_KEYS | set(driver.config_keys))
-        for name, required in driver.config_keys.items():
-            if required and name not in table:
-                p.add(location, f'missing "{name}" (needed by the "{driver_key}" driver)')
-    options = {k: v for k, v in table.items() if k not in STRATEGY_KEYS}
-
-    connection = None
-    if "connection" in table:
-        connection = _get_str(p, table, location, "connection")
-        if connection and connection not in connection_names:
-            known = sorted(connection_names)
-            p.add(
-                f"{location}.connection",
-                f'unknown connection "{connection}"{_suggest(connection, known)}',
-            )
-    elif driver is not None and driver.needs_connection:
-        p.add(location, f'missing "connection" (needed by the "{driver_key}" driver)')
-
-    minutes = table.get("typical_minutes")
-    typical: tuple[int, int] = (1, 1)
-    if minutes is None:
-        p.add(location, 'missing "typical_minutes"')
-    elif (
-        not isinstance(minutes, list)
-        or len(minutes) != 2
-        or not all(_is_int(m) for m in minutes)
-        or not 1 <= minutes[0] <= minutes[1]
-    ):
-        p.add(f"{location}.typical_minutes", "must be [least, most] in whole minutes, least first")
-    else:
-        typical = (minutes[0], minutes[1])
 
     pr_inputs: dict[str, dict[str, str]] = {}
     if "pr_inputs" in table:
@@ -449,30 +543,23 @@ def _strategy(
         key=key,
         label=_get_str(p, table, location, "label"),
         summary=_get_str(p, table, location, "summary"),
-        runs_on=_get_str(p, table, location, "runs_on"),
-        typical_minutes=typical,
-        max_active=_get_int(p, table, location, "max_active"),
-        max_per_user_per_day=_get_int(p, table, location, "max_per_user_per_day"),
-        driver=driver_key,
         result=result_key,
-        connection=connection,
-        can_read_private=_repo_list(p, table, location, "can_read_private"),
         only_repos=_repo_list(p, table, location, "only_repos"),
         only_roles=_str_list(p, table, location, "only_roles", choices=ROLES),
         pr_inputs=MappingProxyType({r: MappingProxyType(i) for r, i in pr_inputs.items()}),
         fixed_inputs=MappingProxyType(fixed_inputs),
         fields=fields,
-        options=MappingProxyType(options),
+        runners=runners,
     )
     if len(p) > before:
         return None
-    if driver is not None:
+    for runner in runners:
+        where = f"{location}.runners.{runner.key}" if "runners" in table else location
         try:
-            driver.validate(strategy)
+            drivers.get_driver(runner.driver).validate(strategy, runner)
         except ValueError as error:
-            p.add(location, str(error))
-            return None
-    return strategy
+            p.add(where, str(error))
+    return None if len(p) > before else strategy
 
 
 # ---------------------------------------------------------------- fields

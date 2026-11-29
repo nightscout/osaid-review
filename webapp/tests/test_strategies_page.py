@@ -41,7 +41,12 @@ def test_the_three_shipped_projects_are_described(local_client):
     assert "Usually takes</dt><dd>30 to 90 minutes" in html
     assert "2 at once · 6 per person per day" in html
     assert "Every Trio repository" in html
-    assert "Live steps · cancel · verdict · summary · report · comment text" in html
+    assert "Gives you</dt><dd>Verdict · summary · report · comment text" in html
+    assert "While it runs</dt><dd>Live steps · cancel" in html
+    # its three ways to run: Actions, this computer (off: LOCAL_RUNS is off in tests), a command
+    assert "Ways to run it" in html
+    assert 'This computer <span class="tag tag-off">off on this server</span>' in html
+    assert "What you get</dt><dd>A command to run on your own computer." in html
     assert "Private repositories its machines can read</dt><dd><span" in html
     assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in html
 

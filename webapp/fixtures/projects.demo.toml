@@ -32,24 +32,17 @@ forks = true
 [projects.trio.strategies.simulator]
 label = "Simulator test"
 summary = "Builds the pull request, installs it on an iOS Simulator with a simulated CGM and pump, and has an agent exercise what the pull request describes."
-runs_on = "Self-hosted macOS workers, through jwoglom/trio-test-harness"
-typical_minutes = [30, 90]
-max_active = 2
-max_per_user_per_day = 6
-can_read_private = ["jwoglom/TandemKit"]   # private repositories this strategy's machines can clone
-driver = "github_workflow"
-connection = "trio-harness"
 result = "trio_harness"
-repo = "jwoglom/trio-test-harness"
-workflow = "e2e.yml"
-ref = "main"
-job = "e2e"                         # the job whose steps are shown as progress
-match_run_name = "e2e: {inputs.trio}{inputs.submodules}"   # fallback correlation only
 
-# How the pull request itself becomes workflow inputs, by the repository's role in the project
+# How the pull request itself becomes inputs, by the repository's role in the project. The names
+# are those of the harness's Combined e2e workflow, which `job run` takes too: the app's own pull
+# request is `trio` whichever app it builds.
 [projects.trio.strategies.simulator.pr_inputs]
 root  = { trio = "{pr.url}" }
 other = { submodules = "{pr.repo}#{pr.number}" }
+
+[projects.trio.strategies.simulator.fixed_inputs]
+app = "trio"
 
 [[projects.trio.strategies.simulator.fields]]
 input = "agent_instructions"
@@ -64,8 +57,10 @@ label = "Pump"
 type = "choice"
 default = "simulator"
 choices = [   # TandemKit's pull requests always run on the emulated Tandem pump: its only choice
-  { value = "simulator",  label = "Pump Simulator", except_repos = ["jwoglom/TandemKit"] },
+  { value = "simulator",  label = "Pump Simulator",       except_repos = ["jwoglom/TandemKit"] },
   { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
+  { value = "pod-dash",   label = "Emulated Omnipod DASH", except_repos = ["jwoglom/TandemKit"] },
+  { value = "pod-o5",     label = "Emulated Omnipod 5",    except_repos = ["jwoglom/TandemKit"] },
 ]
 
 [[projects.trio.strategies.simulator.fields]]
@@ -73,13 +68,13 @@ input = "pump_setup"
 label = "Pump setup"
 type = "choice"
 default = "preseed"
-show_if = { pump = "faketandem" }
+show_if = { pump = ["faketandem", "pod-dash", "pod-o5"] }
 choices = [
   { value = "preseed", label = "Already paired" },
   { value = "walk",    label = "Agent pairs it" },
 ]
 
-# The workflow accepts more presets (scheduled-basal, pump-boluses, ...); these three are the ones offered here
+# The harness has more presets (scheduled-basal, pump-boluses, ...); these three are the ones offered here
 [[projects.trio.strategies.simulator.fields]]
 input = "pump_scenario"
 label = "Pump history"
@@ -130,7 +125,90 @@ input = "trio"
 label = "Trio branch"
 type = "branch"
 only_roles = ["other"]
-help = "The branch of Trio to build with this pull request. Leave it blank and the harness picks dev, or the branch that has this submodule."
+help = "The branch of Trio to build with this pull request. Leave it blank and the harness picks the pump's branch: dev, or the branch that has this submodule (feat/tandem for the Tandem pump)."
+
+# On the self-hosted macOS workers. The harness has a workflow per app and pump (its
+# ci/workflows.py writes them), each declaring only that pump's inputs, and GitHub refuses any
+# other: so the pump picks the workflow, and each is sent only what it takes.
+[projects.trio.strategies.simulator.runners.actions]
+driver = "github_workflow"
+label = "GitHub Actions"
+runs_on = "Self-hosted macOS workers, through jwoglom/trio-test-harness"
+typical_minutes = [30, 90]
+max_active = 2
+max_per_user_per_day = 6
+can_read_private = ["jwoglom/TandemKit"]   # private repositories its machines can clone
+connection = "trio-harness"
+repo = "jwoglom/trio-test-harness"
+ref = "main"
+job = "e2e"                         # the called job: GitHub names it "e2e / e2e"
+workflow_input = "pump"
+inputs = ["trio", "submodules", "devices", "claude_model", "agent_instructions", "agent_minutes"]
+
+# Each workflow's own inputs, and its run name (a fallback, used only when GitHub does not say
+# which run a dispatch started): the app's pull request or branch, " + " and the submodule's
+[projects.trio.strategies.simulator.runners.actions.workflows.simulator]
+file = "trio-e2e-simulator.yml"
+match_run_name = [
+  "Trio simulator: {inputs.trio}{inputs.submodules}",
+  "Trio simulator: {inputs.trio} + {inputs.submodules}",
+]
+
+[projects.trio.strategies.simulator.runners.actions.workflows.faketandem]
+file = "trio-e2e-tandemkit.yml"
+inputs = ["pump_setup", "pump_scenario"]
+match_run_name = [
+  "Trio TandemKit: feat/tandem + {inputs.submodules} ({inputs.pump_setup})",
+  "Trio TandemKit: {inputs.trio} + {inputs.submodules} ({inputs.pump_setup})",
+]
+
+[projects.trio.strategies.simulator.runners.actions.workflows.pod-dash]
+file = "trio-e2e-dash.yml"
+inputs = ["pump_setup"]
+match_run_name = [
+  "Trio DASH: {inputs.trio}{inputs.submodules} ({inputs.pump_setup})",
+  "Trio DASH: {inputs.trio} + {inputs.submodules} ({inputs.pump_setup})",
+]
+
+[projects.trio.strategies.simulator.runners.actions.workflows.pod-o5]
+file = "trio-e2e-o5.yml"
+inputs = ["pump_setup"]
+match_run_name = [
+  "Trio O5: {inputs.trio}{inputs.submodules} ({inputs.pump_setup})",
+  "Trio O5: {inputs.trio} + {inputs.submodules} ({inputs.pump_setup})",
+]
+
+# On the computer osaid-review itself runs on, through its own trio-test-harness checkout: the
+# CI job's stages (the build, the sandboxed agent, the highlights review, the report), with that
+# computer's logins. Offered only where LOCAL_RUNS is on (local mode, unless LOCAL_RUNS=0).
+[projects.trio.strategies.simulator.runners.local]
+driver = "local_process"
+label = "This computer"
+runs_on = "This computer's iOS Simulator, through its trio-test-harness checkout"
+help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names), and its job run command, which is still waiting to be merged into the harness."
+typical_minutes = [30, 90]
+max_active = 1                      # one simulator
+max_per_user_per_day = 6
+can_read_private = ["jwoglom/TandemKit"]   # through this computer's own git access
+directory = "~/repos/trio-test-harness"
+directory_env = "TRIO_TEST_HARNESS_DIR"
+command = ["./trio-test-harness", "job", "run"]
+input_flag = "-f"
+output_flag = "--output"
+
+# Nothing runs here: the person gets a command for a terminal on their own Mac
+[projects.trio.strategies.simulator.runners.command]
+driver = "command"
+label = "Command to copy"
+runs_on = "A Mac with Xcode, the GitHub CLI and Claude Code signed in (the harness's README lists the rest)"
+help = "Uses the harness's job run command, which is still waiting to be merged into trio-test-harness."
+setup = [
+  "[ -d trio-test-harness ] || gh repo clone jwoglom/trio-test-harness",
+  "cd trio-test-harness",
+  "./install.sh",
+]
+command = ["./trio-test-harness", "job", "run"]
+input_flag = "-f"
 
 # ------------------------------------------------------------------ Loop
 [projects.loop]

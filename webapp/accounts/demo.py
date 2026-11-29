@@ -67,12 +67,14 @@ def load_specs(path: Path | None = None) -> list[dict]:
 
 
 def _snapshot(spec: dict) -> dict:
-    """The strategy as the run kept it: the registry's, or the one the spec carries (a strategy
-    that has since been removed)."""
+    """The strategy and runner as the run kept them: the registry's (the spec's `runner`, else the
+    strategy's first), or the one the spec carries (a strategy that has since been removed)."""
     if "snapshot" in spec:
         return {**SNAPSHOT_DEFAULTS, **spec["snapshot"]}
     project = get_registry().project(spec["project"])
-    return strategy_snapshot(project, project.strategy(spec["strategy"]))
+    strategy = project.strategy(spec["strategy"])
+    runner = strategy.runner(spec["runner"]) if "runner" in spec else strategy.runners[0]
+    return strategy_snapshot(project, strategy, runner)
 
 
 def _times(spec: dict, now):
@@ -147,6 +149,7 @@ def _create(spec: dict, now, position: int) -> TestRun | None:
         requested_login=user.get_username(),
         project_key=spec["project"],
         strategy_key=spec["strategy"],
+        runner_key=snapshot.get("runner_key") or spec.get("runner") or "default",
         strategy_snapshot=snapshot,
         pull=pull,
         repo=pull.repo,

@@ -29,15 +29,35 @@
       <h3 class="strat-name">{{ strategy.label }}</h3>
       <p>{{ strategy.summary }}</p>
       <dl class="kv">
-        <dt>Runs on</dt><dd>{{ strategy.runs_on }}</dd>
-        <dt>Usually takes</dt><dd>{{ strategy.takes }}</dd>
-        <dt>Limits</dt><dd>{{ strategy.limits }}</dd>
         <dt>Applies to</dt><dd>{{ strategy.applies_to }}</dd>
         <dt>Gives you</dt><dd>{{ strategy.gives }}</dd>
-{% if strategy.private %}
-        <dt>Private repositories its machines can read</dt><dd>{% for repo in strategy.private %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}</dd>
-{% endif %}
       </dl>
+      <h4 class="strat-sub">Ways to run it</h4>
+{% for runner in strategy.runners %}
+      <div class="strat-runner">
+        <p class="strat-runner-name">{{ runner.label }}{% if not runner.offered %} <span class="tag tag-off">off on this server</span>{% endif %}</p>
+        <dl class="kv">
+{% if runner.runs_on %}
+          <dt>{% if runner.starts %}Runs on{% else %}Needs{% endif %}</dt><dd>{{ runner.runs_on }}</dd>
+{% endif %}
+{% if runner.starts %}
+          <dt>Usually takes</dt><dd>{{ runner.takes }}</dd>
+          <dt>Limits</dt><dd>{{ runner.limits }}</dd>
+{% if runner.live %}
+          <dt>While it runs</dt><dd>{{ runner.live }}</dd>
+{% endif %}
+{% else %}
+          <dt>What you get</dt><dd>A command to run on your own computer. Nothing runs here, and no limit applies.</dd>
+{% endif %}
+{% if runner.private %}
+          <dt>Private repositories its machines can read</dt><dd>{% for repo in runner.private %}<span class="mono">{{ repo.text }}</span>{{ repo.after }}{% endfor %}</dd>
+{% endif %}
+        </dl>
+{% if runner.help %}
+        <p class="hint">{{ runner.help }}</p>
+{% endif %}
+      </div>
+{% endfor %}
     </div>
 {% empty %}
     <div class="strat empty">

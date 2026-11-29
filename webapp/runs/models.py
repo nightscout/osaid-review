@@ -43,9 +43,12 @@ class TestRun(models.Model):
 
     project_key = models.CharField(max_length=64)
     strategy_key = models.CharField(max_length=64)
-    # The strategy as it was when the run began: project name, label, summary, runs_on,
-    # typical_minutes, driver, result (the adapter's key), capabilities, provides, driver_config,
-    # connection, max_active, max_per_user_per_day. Drivers read only this, never the registry.
+    # The way it was run: the key of one of the strategy's runners ("actions", "local", ...)
+    runner_key = models.CharField(max_length=64, blank=True, default="")
+    # The strategy and its runner as they were when the run began: project name, label, summary,
+    # runner_key, runner_label, runs_on, typical_minutes, driver, result (the adapter's key),
+    # capabilities, provides, driver_config, connection, max_active, max_per_user_per_day.
+    # Drivers read only this, never the registry.
     strategy_snapshot = models.JSONField(default=dict)
 
     pull = models.ForeignKey("pulls.PullRequest", on_delete=models.PROTECT, related_name="runs")
@@ -133,6 +136,11 @@ class TestRun(models.Model):
     @property
     def project_name(self) -> str:
         return self.snapshot.get("project_name", self.project_key)
+
+    @property
+    def runner_label(self) -> str:
+        """How it was run, "GitHub Actions" ("" for a run from before runners had names)."""
+        return str(self.snapshot.get("runner_label", ""))
 
     @property
     def title_line(self) -> str:

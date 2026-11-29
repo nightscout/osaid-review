@@ -451,8 +451,8 @@ def test_test_again_goes_to_the_pull_request_with_the_run_named(client, me):
     run = stored(me, verdict="works")
     html = body(client.get(run.path))
     assert (
-        f'href="/pr/nightscout/Trio/9001/testing/?project=trio&amp;strategy=trio/simulator&amp;rerun={run.pk}"'
-        in html
+        'href="/pr/nightscout/Trio/9001/testing/?project=trio&amp;strategy=trio/simulator'
+        f'&amp;runner=actions&amp;rerun={run.pk}"' in html
     )
 
 

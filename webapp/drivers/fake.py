@@ -28,7 +28,16 @@ from pathlib import Path
 from django.conf import settings
 
 from .artifacts import DirectoryArtifactSource
-from .base import ArtifactSource, Run, Started, Status, Step, Strategy, register_driver
+from .base import (
+    ArtifactSource,
+    Run,
+    Runner,
+    Started,
+    Status,
+    Step,
+    Strategy,
+    register_driver,
+)
 
 OUTCOMES = (
     "works",
@@ -93,11 +102,14 @@ def _failing_step(names: list[str]) -> int:
 
 class FakeDriver:
     key = "fake"
+    label = "Stand-in"
     capabilities = frozenset({"steps", "cancel"})
     config_keys: dict[str, bool] = {}
     needs_connection = False
+    executes = True
+    runs_here = False
 
-    def validate(self, strategy: Strategy) -> None:
+    def validate(self, strategy: Strategy, runner: Runner) -> None:
         return None
 
     @staticmethod

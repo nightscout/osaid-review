@@ -67,6 +67,9 @@ from .settings import *  # noqa: E402
 GITHUB_TOKEN = _github_token
 LOCAL_GITHUB_AUTH = _github_auth
 LOCAL_REAL_RUNS = _real_runs
+# Tests on this computer (a runner with the local_process driver) are offered unless LOCAL_RUNS=0.
+# Over offline fixtures the stand-in runs them, as it runs everything else there.
+LOCAL_RUNS = _env.bool("LOCAL_RUNS", default=True)
 LOCAL_REAL_SIGNIN = _real_signin
 if LOCAL_REAL_SIGNIN:
     # Asked for, so a missing credential is an error and not a quiet fall back to invented people

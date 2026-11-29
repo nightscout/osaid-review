@@ -27,6 +27,31 @@ document.querySelectorAll("form[data-picker]").forEach((picker) => {
   });
 });
 
+// A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
+// selected one's details, help and limits are shown (data-for-runner), and the one button takes
+// its words and is disabled while its limits are reached. Without JavaScript the server goes by
+// the radio sent.
+document.querySelectorAll("form.strategy-form").forEach((form) => {
+  const radios = Array.from(form.querySelectorAll("input[name=runner][type=radio]"));
+  if (radios.length === 0) return;
+  const button = form.querySelector("[data-runner-button]");
+  const update = () => {
+    const chosen = radios.find((radio) => radio.checked);
+    if (!chosen) return;
+    form.querySelectorAll("[data-for-runner]").forEach((element) => {
+      element.hidden = element.dataset.forRunner !== chosen.value;
+    });
+    if (button) {
+      const labels = JSON.parse(button.dataset.labels || "{}");
+      const blocked = (button.dataset.blocked || "").split(" ").filter(Boolean);
+      if (labels[chosen.value]) button.textContent = labels[chosen.value];
+      button.disabled = blocked.includes(chosen.value);
+    }
+  };
+  radios.forEach((radio) => radio.addEventListener("change", update));
+  update();
+});
+
 // A field with data-show-if (a JSON object: field name -> the values that show it) is shown
 // only while every field it names has one of those values. A hidden field's controls are
 // disabled, so nothing is sent for it; the server drops it as well. Fields can depend on

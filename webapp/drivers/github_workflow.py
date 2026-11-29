@@ -21,11 +21,22 @@ Limits worth knowing:
   repository's Actions tab before trying again.
 - When GitHub answers 204, the run is found by listing `workflow_dispatch` runs created at or
   after the dispatch (less a few seconds of clock skew) and matching its name against
-  `match_run_name`, rendered with `{inputs.<name>}` from the inputs sent. This driver cannot
+  `match_run_name` (one template, or a list of them for a workflow whose run name differs with
+  its inputs), rendered with `{inputs.<name>}` from the inputs sent. This driver cannot
   know which runs another osaid-review run already claimed, so two runs dispatched within
   seconds of each other with identical inputs can be mixed up (the run limits make that rare).
   `{pr.*}` placeholders render empty: put anything needed to tell runs apart in the inputs.
   Without `match_run_name` a run is adopted only if it is the only candidate.
+
+Which workflow, and which inputs. A runner names one `workflow`, or a `workflow_input` and a
+`workflows` table: the value of that input picks the file (a test runner with a workflow per
+device, say). GitHub refuses an input a workflow does not declare, so when `inputs` is given (on the
+runner, for every workflow, and on each workflow for its own) only those are sent; without it,
+every input is. `rename` sends an input under the workflow's own name for it. The file chosen is
+kept in `driver_state["workflow"]`, so following the run never depends on the config again.
+
+The job whose steps are progress is matched by name: exactly, or as the called job of a reusable
+workflow, which GitHub names "<caller job> / <job>".
 
 Run states and conclusions are mapped as in `_STATE` and `_CONCLUSION`.
 """
@@ -44,13 +55,14 @@ from github.connections import connection_token
 from github.gateway import GitHubUnavailable, NotFound
 from github.live import DownloadTooLarge, GitHubClient, split_repo, valid_name
 from registry import templates
-from registry.model import REPO_PATTERN
+from registry.model import INPUT_PATTERN, REPO_PATTERN
 
 from .artifacts import MAX_ARTIFACT_BYTES, check_artifact_size, read_member
 from .base import (
     ArtifactSource,
     ArtifactTooLarge,
     Run,
+    Runner,
     Started,
     Status,
     Step,
@@ -176,18 +188,64 @@ def _seconds(started: datetime | None, finished: datetime | None) -> int | None:
     return max(0, int((finished - started).total_seconds()))
 
 
+_WORKFLOW_KEYS = {"file", "inputs", "match_run_name"}
+
+
+def _templates(value: Any) -> tuple[str, ...]:
+    """`match_run_name` as a tuple of templates (it may be one string or a list)."""
+    if isinstance(value, str) and value:
+        return (value,)
+    if isinstance(value, list):
+        return tuple(item for item in value if isinstance(item, str) and item)
+    return ()
+
+
+def plan(
+    config: Mapping[str, Any],
+    inputs: Mapping[str, str],
+    defaults: Mapping[str, str] | None = None,
+) -> tuple[str, dict[str, str], tuple[str, ...]]:
+    """(workflow file, inputs to send, run name templates) for these inputs. An input that is
+    not sent (a field left at its default) chooses by its default. Raises KeyError when the
+    inputs pick a workflow the runner does not have."""
+    workflows = config.get("workflows")
+    if isinstance(workflows, Mapping) and workflows:
+        chooser = config["workflow_input"]
+        value = inputs.get(chooser) or (defaults or {}).get(chooser, "")
+        entry = workflows[str(value)]
+        listed = [*config.get("inputs", ()), *entry.get("inputs", ())]
+        limited = "inputs" in config or "inputs" in entry
+        file = entry["file"]
+        names = _templates(entry.get("match_run_name")) or _templates(config.get("match_run_name"))
+    else:
+        listed = list(config.get("inputs", ()))
+        limited = "inputs" in config
+        file = config["workflow"]
+        names = _templates(config.get("match_run_name"))
+    rename = config.get("rename") or {}
+    wanted = [n for n in inputs if n in listed] if limited else list(inputs)
+    sent = {str(rename.get(name, name)): str(inputs[name]) for name in wanted}
+    return file, sent, names
+
+
 class _Config:
-    """The strategy's settings as the run snapshotted them, checked before any URL is built."""
+    """The runner's settings as the run snapshotted them, checked before any URL is built. The
+    workflow is the one `start` chose (an older run's snapshot names it in `workflow`)."""
 
     def __init__(self, run: Run) -> None:
         snapshot = run.strategy_snapshot
         config = snapshot.get("driver_config") or {}
         self.full_name: str = config["repo"]
         self.owner, self.repo = split_repo(self.full_name)  # NotFound if not a name
-        self.workflow = valid_name(config["workflow"])
+        state = getattr(run, "driver_state", None) or {}
+        chosen = state.get("workflow") or config.get("workflow")
+        self.workflow = valid_name(chosen)
         self.ref: str = config["ref"]
         self.job: str = config.get("job") or ""
-        self.match_run_name: str | None = config.get("match_run_name") or None
+        self.match_run_names: tuple[str, ...] = tuple(
+            state.get("match_run_names") or _templates(config.get("match_run_name"))
+        )
+        self.rename: Mapping[str, str] = config.get("rename") or {}
         self.connection: str = snapshot.get("connection") or ""
 
     @property
@@ -205,37 +263,125 @@ class _Api(GitHubClient):
 _api = _Api()
 
 
+def _check_match(value: Any, names: frozenset[str], where: str) -> None:
+    if (
+        not isinstance(value, str | list)
+        or not _templates(value)
+        or (isinstance(value, list) and len(_templates(value)) != len(value))
+    ):
+        raise ValueError(f"{where}: must be a template or a list of templates")
+    for template in _templates(value):
+        problems = templates.check(template, names)
+        if problems:
+            raise ValueError(f"{where}: {'; '.join(problems)}")
+
+
+def _check_names(value: Any, names: frozenset[str], where: str) -> None:
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{where}: must be a list of input names")
+    unknown = [item for item in value if item not in names]
+    if unknown:
+        raise ValueError(f'{where}: "{unknown[0]}" is not an input of this strategy')
+
+
 class GithubWorkflowDriver:
     key = "github_workflow"
+    label = "GitHub Actions"
     capabilities = frozenset({"steps", "cancel"})
     # key -> required
     config_keys = {
         "repo": True,  # owner/name of the repository that holds the workflow
-        "workflow": True,  # the workflow's file name
+        "workflow": False,  # the workflow's file name (or `workflow_input` and `workflows`)
+        "workflow_input": False,  # the input whose value picks the workflow from `workflows`
+        "workflows": False,  # value -> {file, inputs, match_run_name}
+        "inputs": False,  # the inputs sent to every workflow (without it: all of them)
+        "rename": False,  # input -> the workflow's name for it
         "ref": True,  # the branch or tag of that repository to run it from
         "job": True,  # the job whose steps are shown as progress
         "match_run_name": False,  # fallback: how to recognise the run by its name
     }
     needs_connection = True
+    executes = True
+    runs_here = False
 
-    def validate(self, strategy: Strategy) -> None:
-        options = strategy.options
-        for name in ("repo", "workflow", "ref", "job"):
+    def validate(self, strategy: Strategy, runner: Runner) -> None:
+        options = runner.options
+        names = strategy.input_names()
+        for name in ("repo", "ref", "job"):
             value = options.get(name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f'"{name}" must be a non-empty string')
         if not REPO_PATTERN.fullmatch(options["repo"]):
             raise ValueError(f'"repo" must look like owner/name, not "{options["repo"]}"')
+        if ("workflow" in options) == ("workflows" in options):
+            raise ValueError('name one "workflow", or a "workflow_input" and its "workflows"')
+        if "workflow" in options:
+            _check_file(options["workflow"], '"workflow"')
+            if "workflow_input" in options:
+                raise ValueError('"workflow_input" goes with "workflows"')
+        else:
+            self._check_workflows(strategy, options, names)
+        if "inputs" in options:
+            _check_names(options["inputs"], names, "inputs")
+        rename = options.get("rename", {})
+        if not isinstance(rename, dict):
+            raise ValueError('"rename" must be a table: input = "the workflow\'s name for it"')
+        for name, other in rename.items():
+            if name not in names:
+                raise ValueError(f'rename: "{name}" is not an input of this strategy')
+            if not isinstance(other, str) or not INPUT_PATTERN.fullmatch(other):
+                raise ValueError(f"rename.{name}: must be an input name")
         if "match_run_name" in options:
-            template = options["match_run_name"]
-            if not isinstance(template, str):
-                raise ValueError('"match_run_name" must be a string')
-            problems = templates.check(template, strategy.input_names())
-            if problems:
-                raise ValueError(f"match_run_name: {'; '.join(problems)}")
+            _check_match(options["match_run_name"], names, "match_run_name")
+
+    @staticmethod
+    def _check_workflows(strategy: Strategy, options: Mapping[str, Any], names) -> None:
+        workflows = options["workflows"]
+        if not isinstance(workflows, dict) or not workflows:
+            raise ValueError('"workflows" must be a table: value = { file = "..." }')
+        chooser = options.get("workflow_input")
+        if not isinstance(chooser, str) or chooser not in names:
+            raise ValueError('"workflow_input" must name an input of this strategy')
+        for value, entry in workflows.items():
+            where = f"workflows.{value}"
+            if not isinstance(entry, dict):
+                raise ValueError(f"{where}: must be a table")
+            unknown = sorted(set(entry) - _WORKFLOW_KEYS)
+            if unknown:
+                raise ValueError(f'{where}: unknown key "{unknown[0]}"')
+            _check_file(entry.get("file"), f"{where}.file")
+            if "inputs" in entry:
+                _check_names(entry["inputs"], names, f"{where}.inputs")
+            if "match_run_name" in entry:
+                _check_match(entry["match_run_name"], names, f"{where}.match_run_name")
+        if chooser in strategy.fixed_inputs:
+            offered = {strategy.fixed_inputs[chooser]}
+        else:
+            try:
+                field = strategy.field(chooser)
+            except KeyError:
+                raise ValueError(
+                    f'"workflow_input" {chooser} must be a choice field or a fixed input'
+                ) from None
+            if field.type != "choice":
+                raise ValueError(f'"workflow_input" {chooser} must be a choice field')
+            offered = {str(choice.value) for choice in field.choices}
+        missing = sorted(offered - set(workflows))
+        if missing:
+            raise ValueError(f'workflows: no workflow for {chooser} = "{missing[0]}"')
 
     def start(self, run: Run, inputs: dict[str, str]) -> Started:
         """Dispatch the workflow once. Never retried, and never raises for what GitHub says."""
+        snapshot = run.strategy_snapshot or {}
+        config_table = snapshot.get("driver_config") or {}
+        try:
+            workflow, sent, match_names = plan(config_table, inputs, snapshot.get("input_defaults"))
+        except (KeyError, TypeError):
+            return Started(failure="This test has no workflow for the options chosen.")
+        state = run.driver_state
+        state["workflow"] = workflow
+        if match_names:
+            state["match_run_names"] = list(match_names)
         try:
             config = _Config(run)
         except (NotFound, KeyError, TypeError):
@@ -247,8 +393,6 @@ class GithubWorkflowDriver:
         except (ImproperlyConfigured, NotImplementedError) as error:
             logger.error("no GitHub connection for run %s: %s", run.pk, type(error).__name__)
             return Started(failure="This test's GitHub connection is not available here.")
-        sent = {str(key): str(value) for key, value in inputs.items()}
-        state = run.driver_state
         state["inputs"] = sent
         state["dispatched_at"] = _stamp(_now())
         path = f"{config.base}/actions/workflows/{config.workflow}/dispatches"
@@ -306,8 +450,9 @@ class GithubWorkflowDriver:
         if not isinstance(rows, list):
             raise GitHubUnavailable("GitHub sent runs in an unexpected shape")
         wanted = None
-        if config.match_run_name is not None:
-            wanted = templates.render(config.match_run_name, _placeholder_values(run, state))
+        if config.match_run_names:
+            values = _placeholder_values(run, state, config.rename)
+            wanted = {templates.render(template, values) for template in config.match_run_names}
         candidates = []
         for row in rows:
             if not isinstance(row, dict) or _run_id_of(row.get("id")) is None:
@@ -315,7 +460,7 @@ class GithubWorkflowDriver:
             created = _parse(row.get("created_at"))
             if created is None or created < since or row.get("event") != "workflow_dispatch":
                 continue
-            if wanted is not None and wanted not in (row.get("name"), row.get("display_title")):
+            if wanted is not None and not wanted & {row.get("name"), row.get("display_title")}:
                 continue
             candidates.append((created, row))
         if not candidates or (wanted is None and len(candidates) > 1):
@@ -387,7 +532,7 @@ class GithubWorkflowDriver:
         jobs = _json_object(response).get("jobs") if response.status_code == 200 else None
         if not isinstance(jobs, list):
             return None
-        job = next((j for j in jobs if isinstance(j, dict) and j.get("name") == job_name), None)
+        job = _job_named(jobs, job_name)
         if job is None or not isinstance(job.get("steps"), list):
             return None
         rows = [row for row in job["steps"] if isinstance(row, dict)]
@@ -437,11 +582,39 @@ class GithubWorkflowDriver:
         return WorkflowArtifactSource(config, token, run_id)
 
 
-def _placeholder_values(run: Run, state: Mapping[str, Any]) -> dict[str, str]:
-    """Every name `templates.render` may be asked for. Inputs come from what was sent; the
-    pull request's values are not known to a driver and render empty."""
+def _check_file(value: Any, where: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where} must be a non-empty string")
+    try:
+        valid_name(value)
+    except NotFound:
+        raise ValueError(f'{where}: "{value}" is not a workflow file name') from None
+
+
+def _job_named(jobs: list, name: str) -> dict | None:
+    """The job called `name`, or else the one a reusable workflow call names "<caller> / name"."""
+    rows = [j for j in jobs if isinstance(j, dict) and isinstance(j.get("name"), str)]
+    exact = next((j for j in rows if j["name"] == name), None)
+    return exact or next((j for j in rows if j["name"].endswith(f" / {name}")), None)
+
+
+def _placeholder_values(
+    run: Run, state: Mapping[str, Any], rename: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Every name `templates.render` may be asked for. Inputs come from what was sent, under the
+    strategy's own names (a renamed one is renamed back), and an input not sent is its field's
+    default, as the workflow's own default would be; the pull request's values are not known to
+    a driver and render empty."""
     sent = state.get("inputs") or {}
-    values = {f"{templates.INPUT_PREFIX}{name}": str(value) for name, value in sent.items()}
+    back = {other: name for name, other in (rename or {}).items()}
+    defaults = (getattr(run, "strategy_snapshot", None) or {}).get("input_defaults") or {}
+    values = {f"{templates.INPUT_PREFIX}{name}": str(value) for name, value in defaults.items()}
+    values.update(
+        {
+            f"{templates.INPUT_PREFIX}{back.get(name, name)}": str(value)
+            for name, value in sent.items()
+        }
+    )
     values.update({name: "" for name in templates.PR_NAMES})
     values["project.key"] = str(getattr(run, "project_key", "") or "")
     values["run.id"] = str(run.pk)

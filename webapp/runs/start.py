@@ -6,14 +6,19 @@ saved pull request, in this order, refusing at the first thing that is wrong:
 
     the pull request is open
     the strategy exists in that project, and applies to this pull request's repository
-    the person may start tests in the project (a rule on the project's own repository or team,
-        never on the repository the pull request lives in)
-    a private repository is one the strategy's machines can read
+    the runner (the way to run it) exists and this server offers it
+    for a runner that starts something: the person may start tests in the project (a rule on the
+        project's own repository or team, never on the repository the pull request lives in),
+        and a private repository is one the runner's machines can read
     the values fit the form (values for undeclared inputs are never read)
 
 Then `check_limits`, and `start_run`. The repository, workflow, ref and connection of the
-backend come from the strategy's snapshot, and the pull request's repository and number from
-its saved row. A dispatch is never retried.
+backend come from the runner's snapshot, and the pull request's repository and number from its
+saved row. A dispatch is never retried.
+
+A runner that starts nothing (it hands out a command) needs no access to start tests, reads no
+private repository and has no limits: the person runs the command on their own computer, with
+their own access. `command_for` gives it.
 """
 
 import json
@@ -30,19 +35,18 @@ from drivers import Started, get_driver
 from pulls.access import applicable, view_only_reason
 from pulls.membership import Member, Resolution
 from pulls.models import PullRequest
-from pulls.picker import reads_private
 from registry import get_registry
-from registry.model import Project, Strategy
+from registry.model import Project, Runner, Strategy
 
 from . import limits
-from .execution import executor_key, local_mode, offers_outcome, valid_outcome
+from .execution import executes, executor_key, local_mode, offered, offers_outcome, valid_outcome
 from .forms import StrategyForm
 from .inputs import build_inputs
 from .models import QUEUED, START_FAILED, AuditEvent, TestRun
 
 logger = logging.getLogger(__name__)
 
-DUPLICATE = "This pull request is already being tested with this strategy and these options."
+DUPLICATE = "This pull request is already being tested this way, with these options."
 
 
 class Refused(Exception):
@@ -79,10 +83,16 @@ class Prepared:
     resolution: Resolution
     pr: PullRequest
     form: StrategyForm
+    runner: Runner
 
     @property
     def entry_value(self) -> str:
         return f"{self.project.key}/{self.strategy.key}"
+
+    @property
+    def starts(self) -> bool:
+        """Whether going on starts a run (and not only shows a command)."""
+        return executes(self.runner)
 
     @property
     def values(self) -> dict[str, Any]:
@@ -104,63 +114,119 @@ def prepare(request: HttpRequest, resolution: Resolution, pr: PullRequest, post:
     if member is None or strategy not in applicable(project, member):
         raise Refused(f"The {strategy.label} does not apply to this pull request.")
     decision = project_decisions(request).get(project.key)
-    if decision is None or not decision.allowed:
-        login = request.user.get_username()
-        raise Refused(
-            f"You cannot start {project.name} tests. "
-            + view_only_reason(decision, member, resolution.repo, login),
-            status=403,
-        )
-    if resolution.private and not reads_private(strategy, resolution.repo):
-        raise Refused(
-            f"The {strategy.label} cannot read this private repository, so it cannot test it.",
-            status=403,
-        )
+    allowed = decision is not None and decision.allowed
+    runner = _runner(strategy, post.get("runner", ""), allowed, resolution)
+    if executes(runner):
+        if not allowed:
+            login = request.user.get_username()
+            raise Refused(
+                f"You cannot start {project.name} tests. "
+                + view_only_reason(decision, member, resolution.repo, login),
+                status=403,
+            )
+        if resolution.private and not runner.reads_private(resolution.repo):
+            raise Refused(
+                f"The {strategy.label} on {runner.label} cannot read this private repository, "
+                "so it cannot test it.",
+                status=403,
+            )
     form = StrategyForm(strategy, member.counts_as, member.role, data=post)
     if not form.is_valid():
         raise InvalidValues(form)
-    return Prepared(project, strategy, member, resolution, pr, form)
+    return Prepared(project, strategy, member, resolution, pr, form, runner)
+
+
+def usable(runner: Runner, allowed: bool, resolution: Resolution) -> bool:
+    """Whether a person whose access decision is `allowed` can use the runner on this pull
+    request: offered here, and for one that starts something, access and a readable repository."""
+    if not offered(runner):
+        return False
+    if not executes(runner):
+        return True
+    return allowed and (not resolution.private or runner.reads_private(resolution.repo))
+
+
+def _runner(strategy: Strategy, key: str, allowed: bool, resolution: Resolution) -> Runner:
+    """The runner asked for. With none named (the page always names one), a request to start: the
+    first runner that starts something and this person can use, else the first that starts
+    something (which the checks after this refuse, with the reason), else the first offered."""
+    if key:
+        try:
+            runner = strategy.runner(key)
+        except KeyError:
+            raise Refused("That way of running the test does not exist.") from None
+        if not offered(runner):
+            raise Refused(f"{runner.label} is not available on this server.")
+        return runner
+    candidates = [r for r in strategy.runners if offered(r)]
+    if not candidates:
+        raise Refused(f"The {strategy.label} cannot be run on this server.")
+    starting = [r for r in candidates if executes(r)]
+    found = next((r for r in starting if usable(r, allowed, resolution)), None)
+    return found or (starting or candidates)[0]
 
 
 def check_limits(user: Any, prepared: Prepared) -> None:
-    """Refuse a start that repeats an active run or goes over the strategy's limits."""
-    strategy = prepared.strategy
+    """Refuse a start that repeats an active run or goes over the runner's limits. A runner that
+    starts nothing has none."""
+    if not prepared.starts:
+        return
+    strategy, runner = prepared.strategy, prepared.runner
     duplicate = limits.duplicate_of(
-        prepared.pr.pk, prepared.project.key, strategy.key, prepared.values
+        prepared.pr.pk, prepared.project.key, strategy.key, runner.key, prepared.values
     )
     if duplicate is not None:
         raise Refused(DUPLICATE, status=409, duplicate=duplicate)
-    state = limits.status(user, strategy)
+    state = limits.status(user, strategy, runner)
     if state.busy:
         raise Refused(state.busy_message, status=429, runs=state.active)
     if state.used_up:
         raise Refused(state.used_up_message, status=429)
 
 
-def snapshot(project: Project, strategy: Strategy) -> dict[str, Any]:
-    """The strategy as a run keeps it: what its page shows, and what its driver needs. The
-    driver is the strategy's own, whichever one executes the run."""
-    driver = get_driver(strategy.driver)
-    config = {k: strategy.options[k] for k in driver.config_keys if k in strategy.options}
+def snapshot(project: Project, strategy: Strategy, runner: Runner) -> dict[str, Any]:
+    """The strategy and the runner as a run keeps them: what its page shows, and what its driver
+    needs. The driver is the runner's own, whichever one executes the run."""
+    driver = get_driver(runner.driver)
+    config = {k: runner.options[k] for k in driver.config_keys if k in runner.options}
     return json.loads(
         json.dumps(
             {
                 "project_name": project.name,
                 "label": strategy.label,
                 "summary": strategy.summary,
-                "runs_on": strategy.runs_on,
-                "typical_minutes": list(strategy.typical_minutes),
-                "driver": strategy.driver,
+                "runner_key": runner.key,
+                "runner_label": runner.label,
+                "runs_on": runner.runs_on,
+                "typical_minutes": list(runner.typical_minutes or (0, 0)),
+                "driver": runner.driver,
                 "result": strategy.result,
                 "capabilities": sorted(driver.capabilities),
                 "provides": sorted(get_adapter(strategy.result).provides),
                 "driver_config": config,
-                "connection": strategy.connection,
-                "max_active": strategy.max_active,
-                "max_per_user_per_day": strategy.max_per_user_per_day,
+                # what a field left at its default means (such a value is not sent): a driver
+                # that chooses by an input's value reads it from here
+                "input_defaults": {
+                    f.input: str(f.default).lower()
+                    if isinstance(f.default, bool)
+                    else str(f.default)
+                    for f in strategy.fields
+                    if f.default is not None
+                },
+                "connection": runner.connection,
+                "max_active": runner.max_active,
+                "max_per_user_per_day": runner.max_per_user_per_day,
             }
         )
     )
+
+
+def command_for(prepared: Prepared) -> str:
+    """The command a runner that starts nothing hands out, for these values."""
+    inputs = build_inputs(
+        prepared.strategy, prepared.member.role, prepared.pr, 0, prepared.form.inputs()
+    )
+    return get_driver(prepared.runner.driver).script(prepared.runner, inputs)
 
 
 def audit(
@@ -199,11 +265,11 @@ def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
     The row exists before the driver is called (its inputs may name the run's id). A driver that
     refuses, or raises, leaves the run as "could not start" with the reason: nothing is retried.
     `outcome` is how a stand-in run should end; it is kept only when a stand-in executes it."""
-    strategy, pr = prepared.strategy, prepared.pr
+    strategy, runner, pr = prepared.strategy, prepared.runner, prepared.pr
     login = user.get_username()
-    executor = executor_key(strategy.driver)
+    executor = executor_key(runner.driver)
     state: dict[str, Any] = {}
-    if offers_outcome(strategy.driver) and valid_outcome(outcome):
+    if offers_outcome(runner.driver) and valid_outcome(outcome):
         state["outcome"] = outcome
     with transaction.atomic():
         run = TestRun.objects.create(
@@ -211,7 +277,8 @@ def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
             requested_login=login,
             project_key=prepared.project.key,
             strategy_key=strategy.key,
-            strategy_snapshot=snapshot(prepared.project, strategy),
+            runner_key=runner.key,
+            strategy_snapshot=snapshot(prepared.project, strategy, runner),
             pull=pr,
             repo=pr.repo,
             number=pr.number,

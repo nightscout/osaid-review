@@ -133,27 +133,52 @@ class Field:
 
 
 @dataclass(frozen=True)
+class Runner:
+    """One way to run a strategy's test: a driver and its settings, with what a person is told
+    about it (where it runs, how long it takes) and its own limits. A runner whose driver runs
+    nothing itself (one that hands the person a command) has no minutes and no limits."""
+
+    key: str
+    label: str  # "GitHub Actions", "This computer", "Command to copy"
+    driver: str
+    runs_on: str = ""
+    help: str = ""  # anything more a person should know before using it
+    typical_minutes: tuple[int, int] | None = None
+    max_active: int = 0
+    max_per_user_per_day: int = 0
+    connection: str | None = None
+    can_read_private: tuple[str, ...] = ()
+    # The keys only the driver understands, as written in the file
+    options: Mapping[str, Any] = EMPTY
+
+    def reads_private(self, repo: str) -> bool:
+        return _listed(repo, self.can_read_private)
+
+
+@dataclass(frozen=True)
 class Strategy:
+    """A test: what it is, which pull requests it applies to, the inputs it takes and how its
+    result is read. How it is run is its runners' business: one or more, in the order the page
+    offers them."""
+
     project_key: str
     key: str
     label: str
     summary: str
-    runs_on: str
-    typical_minutes: tuple[int, int]
-    max_active: int
-    max_per_user_per_day: int
-    driver: str
     result: str
-    connection: str | None = None
-    can_read_private: tuple[str, ...] = ()
     only_repos: tuple[str, ...] = ()
     only_roles: tuple[str, ...] = ()
     # role -> input -> template
     pr_inputs: Mapping[str, Mapping[str, str]] = EMPTY
     fixed_inputs: Mapping[str, str] = EMPTY
     fields: tuple[Field, ...] = ()
-    # The keys only the driver understands, as written in the file
-    options: Mapping[str, Any] = EMPTY
+    runners: tuple[Runner, ...] = ()
+
+    def runner(self, key: str) -> Runner:
+        for candidate in self.runners:
+            if candidate.key == key:
+                return candidate
+        raise KeyError(key)
 
     def applies_to(self, repo: str, role: str) -> bool:
         return _applies(self.only_repos, self.only_roles, repo, role)

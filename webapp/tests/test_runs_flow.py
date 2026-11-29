@@ -237,6 +237,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     # TandemKit's pump is always the emulated Tandem one, which is not the field's default: sent
     assert run.inputs == {
         "submodules": "jwoglom/TandemKit#9004",
+        "app": "trio",
         "agent_instructions": "look",
         "pump": "faketandem",
     }
@@ -434,7 +435,7 @@ def test_all_slots_busy_refuses_with_links_to_the_runs(local_client):
     assert f'href="{first.path}"' in html and f'href="{second.path}"' in html
     assert TestRun.objects.count() == 2
     # the form is drawn with its button off
-    assert re.search(r'<button type="submit" class="btn" disabled>Review and start', html)
+    assert re.search(r'data-blocked="actions" disabled>Review and start', html)
     # the confirm step stops there too, back at the form
     assert ask(local_client, f_agent_minutes="60").status_code == 429
     refused = AuditEvent.objects.filter(action="start_refused")
@@ -469,7 +470,7 @@ def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, us
     assert TestRun.objects.count() == 2
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert "You have 0 of 2 Simulator tests left today" in html
-    assert re.search(r'<button type="submit" class="btn" disabled>Review and start', html)
+    assert re.search(r'data-blocked="actions" disabled>Review and start', html)
     # once the oldest is more than 24 hours old it no longer counts
     age(first, hours=25)
     assert start(local_client, f_agent_minutes="60").status_code == 302
@@ -496,10 +497,7 @@ def test_the_same_pull_request_with_the_same_options_is_not_started_twice(
         response = ask(local_client, path, f_agent_instructions="look", f_agent_minutes="15")
         assert response.status_code == 409
         html = body(response)
-        assert (
-            "This pull request is already being tested with this strategy and these options."
-            in html
-        )
+        assert "This pull request is already being tested this way, with these options." in html
         assert f'<a href="{run.path}">Open that run.</a>' in html
         assert "Start test</button>" not in html and "Back</button>" in html
     assert TestRun.objects.count() == 1

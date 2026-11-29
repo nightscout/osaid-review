@@ -35,13 +35,17 @@ def shipped_strategy():
 def test_the_root_repository_gets_its_pull_request_url(shipped_strategy):
     pr = make_pr("nightscout/Trio", 9001)
     inputs = build_inputs(shipped_strategy, "root", pr, 5, {"pump": "faketandem"})
-    assert inputs == {"trio": "https://github.com/nightscout/Trio/pull/9001", "pump": "faketandem"}
+    assert inputs == {
+        "trio": "https://github.com/nightscout/Trio/pull/9001",
+        "app": "trio",  # a fixed input: the harness's job run takes the app by name
+        "pump": "faketandem",
+    }
 
 
 def test_another_repository_gets_the_submodule_input_instead(shipped_strategy):
     pr = make_pr("jwoglom/TandemKit", 9004)
     inputs = build_inputs(shipped_strategy, "other", pr, 5, {"trio": "dev"})
-    assert inputs == {"submodules": "jwoglom/TandemKit#9004", "trio": "dev"}
+    assert inputs == {"submodules": "jwoglom/TandemKit#9004", "app": "trio", "trio": "dev"}
     assert all(isinstance(v, str) for v in inputs.values())
 
 
@@ -49,11 +53,13 @@ def test_a_pull_request_in_a_fork_sends_the_forks_own_repository_and_number(ship
     # a fork of the root counts as the root (its role) but is fetched from where it is
     pr = make_pr("example-dev/Trio", 12)
     assert build_inputs(shipped_strategy, "root", pr, 1, {}) == {
-        "trio": "https://github.com/example-dev/Trio/pull/12"
+        "trio": "https://github.com/example-dev/Trio/pull/12",
+        "app": "trio",
     }
     pr = make_pr("sample-contributor/TandemKit", 7)
     assert build_inputs(shipped_strategy, "other", pr, 1, {}) == {
-        "submodules": "sample-contributor/TandemKit#7"
+        "submodules": "sample-contributor/TandemKit#7",
+        "app": "trio",
     }
 
 
