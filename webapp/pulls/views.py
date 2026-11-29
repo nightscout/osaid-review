@@ -1,6 +1,7 @@
 import contextlib
 import re
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime
 
 from django.conf import settings
 from django.db.models import Case, Q, When
@@ -25,6 +26,7 @@ PULL_LINK = re.compile(
 )
 MAX_LINK_LENGTH = 300
 FORKS_KEY = "mine_forks"
+REFRESHED_KEY = "list_refreshed"  # a Refresh press within the cooldown, for the next page
 UNREACHABLE = "GitHub could not be reached just now."
 
 
@@ -45,6 +47,29 @@ def _notice(repos: list[str]) -> str:
 def _updated(repos: list[str]) -> str:
     as_of = sync.status(repos).as_of
     return f"Updated {text.ago(as_of)}" if as_of else ""
+
+
+def _refreshed(moment: datetime) -> str:
+    """What the Refresh line says after a press within the cooldown: it read nothing new."""
+    return f"Refreshed {text.seconds_ago(moment)}"
+
+
+def _press_refresh(request: HttpRequest, repos: list[str], gateway) -> None:
+    """The Refresh button of a list. When some repositories were refreshed too recently to be
+    read again, the page drawn after the redirect says when (once)."""
+    held = sync.press_refresh(repos, gateway=gateway)
+    if held is not None:
+        request.session[REFRESHED_KEY] = {"path": request.path, "at": held.timestamp()}
+
+
+def _refreshed_note(request: HttpRequest) -> str:
+    note = request.session.pop(REFRESHED_KEY, None)
+    if not isinstance(note, dict) or note.get("path") != request.path:
+        return ""
+    try:
+        return _refreshed(datetime.fromtimestamp(float(note["at"]), tz=UTC))
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return ""
 
 
 # ---------------------------------------------------------------- the lists
@@ -68,9 +93,10 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     listings = Listings.load(registry, gateway)
     filters = Filters.from_query(request.GET)
     repos = listing.shown_repos(projects, listings, filters)
-    sync.refresh(repos, force=request.method == "POST", gateway=gateway)
     if request.method == "POST":
+        _press_refresh(request, repos, gateway)
         return HttpResponseRedirect(request.get_full_path())
+    sync.refresh(repos, gateway=gateway)
 
     tested = projects if key else [p for p in projects if p.strategies]
     everything = listing.shown_repos(tested, listings, Filters())
@@ -95,7 +121,7 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
             "sorts": listing.SORTS,
             "repo_options": sorted(everything, key=str.lower),
             "notice": _notice(repos),
-            "updated": _updated(repos),
+            "updated": _refreshed_note(request) or _updated(repos),
             "clear_url": request.path,
         },
     )
@@ -213,7 +239,11 @@ def _forks(request: HttpRequest, gateway, force: bool) -> dict:
     ]
     inside = [res for res in resolved if res.members]
     readable = [res.repo for res in inside if res.readable]
-    sync.refresh(readable, force=force, gateway=gateway)
+    held = None
+    if force:  # the Refresh button
+        held = sync.press_refresh(readable, gateway=gateway)
+    else:
+        sync.refresh(readable, gateway=gateway)
     pulls = listing.open_pulls(readable)
     rows = []
     for res in inside:
@@ -232,6 +262,7 @@ def _forks(request: HttpRequest, gateway, force: bool) -> dict:
         "rows": rows,
         "reasons": list(reasons),
         "notice": _notice(readable),
+        "refreshed": _refreshed(held) if held is not None else "",
     }
 
 

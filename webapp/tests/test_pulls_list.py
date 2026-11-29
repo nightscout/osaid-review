@@ -464,6 +464,98 @@ def test_refresh_needs_the_csrf_token(local_client, spy):
     assert local_client.post("/").status_code == 403
 
 
+# ---------------------------------------------------------------- Refresh's cooldown
+
+
+def reads(spy):
+    """The GitHub reads behind the lists, since the spy was last reset."""
+    return [c for c in spy.calls if c[0] in ("list_open_pulls", "row_facts")]
+
+
+def refresh_line(html):
+    return html.split('class="list-refresh"')[1].split("</form>")[0]
+
+
+def test_a_second_refresh_within_a_minute_reads_nothing_and_says_when_it_was(
+    local_client, spy, clock, settings
+):
+    assert settings.PULLS_REFRESH_COOLDOWN_SECONDS == 60
+    page(local_client, "/p/trio/")
+    post(local_client, "/p/trio/")
+    assert "Updated just now · " in refresh_line(page(local_client, "/p/trio/"))
+    spy.reset()
+    clock.advance(20)
+    response = post(local_client, "/p/trio/")
+    assert response.status_code == 302 and response["Location"] == "/p/trio/"
+    assert reads(spy) == []
+    html = page(local_client, "/p/trio/")
+    assert "Refreshed 20 seconds ago · " in refresh_line(html)
+    assert "Updated" not in refresh_line(html)
+    assert reads(spy) == []
+    # said once, on the page the press led to
+    assert "Updated just now · " in refresh_line(page(local_client, "/p/trio/"))
+
+
+def test_a_refresh_after_the_cooldown_reads_everything_facts_too(local_client, spy, clock):
+    post(local_client, "/p/trio/")
+    spy.reset()
+    clock.advance(61)  # the facts are a minute old: well within their own ten minutes
+    post(local_client, "/p/trio/")
+    assert spy.count("list_open_pulls") == 18
+    assert sorted(c[1:] for c in spy.calls if c[0] == "row_facts") == sorted(
+        [(TRIO, 3), ("jwoglom/TandemKit", 1), ("loopandlearn/OmnipodKit", 1)]
+    )
+    assert "Updated just now · " in refresh_line(page(local_client, "/p/trio/"))
+
+
+def test_everyone_shares_the_cooldown(local_client, spy, clock):
+    from django.test import Client
+
+    post(local_client, "/p/trio/")  # example-dev
+    other = Client(HTTP_HOST="localhost", enforce_csrf_checks=True)
+    switch(other, "sample-contributor")
+    spy.reset()
+    clock.advance(30)
+    post(other, "/p/trio/")
+    assert reads(spy) == []
+    assert "Refreshed 30 seconds ago · " in refresh_line(page(other, "/p/trio/"))
+
+
+def test_the_cooldown_is_per_repository(local_client, spy, clock):
+    post(local_client, "/p/nocturne/")
+    spy.reset()
+    clock.advance(10)
+    post(local_client, "/")  # every repository but Nocturne's, which was refreshed just now
+    listed = [c[1] for c in spy.calls if c[0] == "list_open_pulls"]
+    assert len(listed) == RepoSync.objects.count() - 1 and NOCTURNE not in listed
+    assert NOCTURNE not in [c[1] for c in spy.calls if c[0] == "row_facts"]
+    assert "Refreshed 10 seconds ago · " in refresh_line(page(local_client))
+    spy.reset()
+    clock.advance(10)
+    post(local_client, "/p/trio/")  # all of Trio's were refreshed by the press on /
+    assert reads(spy) == []
+    clock.advance(41)  # Nocturne's press is a minute old, the others' not yet
+    post(local_client, "/")
+    assert [c[1] for c in reads(spy)] == [NOCTURNE, NOCTURNE]
+
+
+def test_the_cooldown_is_a_setting_and_sync_prs_ignores_it(local_client, spy, clock, settings):
+    from django.core.management import call_command
+
+    settings.PULLS_REFRESH_COOLDOWN_SECONDS = 5
+    post(local_client, "/p/nocturne/")
+    spy.reset()
+    clock.advance(6)
+    post(local_client, "/p/nocturne/")
+    assert [c[0] for c in reads(spy)] == ["list_open_pulls", "row_facts"]
+    spy.reset()
+    call_command("sync_prs", "nocturne")  # an operator's "now" is not held back
+    assert [c[0] for c in reads(spy)] == ["list_open_pulls", "row_facts"]
+    spy.reset()
+    post(local_client, "/p/nocturne/")  # but it counts as a refresh
+    assert reads(spy) == []
+
+
 def test_a_github_outage_shows_the_saved_list_and_says_when_it_is_from(local_client, spy, clock):
     page(local_client)
     saved = RepoSync.objects.get(repo=TRIO).fetched_at

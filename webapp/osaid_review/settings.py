@@ -213,6 +213,10 @@ PULLS_FRESH_SECONDS = env.int(
 # checks live; and a list watched all day then reads every repository's facts at most six times
 # an hour, not twenty (GraphQL points are the budget the lists spend: GraphQL has no 304).
 PULLS_FACTS_SECONDS = env.int("PULLS_FACTS_SECONDS", default=600)
+# The lists' Refresh button reads a repository again, facts and all, at most this often, whoever
+# presses it: a press within it reads nothing for that repository, and the page says when it was
+# refreshed. Kept per repository in the database, so every worker and every person shares it.
+PULLS_REFRESH_COOLDOWN_SECONDS = env.int("PULLS_REFRESH_COOLDOWN_SECONDS", default=60)
 PULLS_DISCOVERY_SECONDS = env.int(
     "PULLS_DISCOVERY_SECONDS", default=3600
 )  # a project's repository list

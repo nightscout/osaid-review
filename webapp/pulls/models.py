@@ -49,12 +49,16 @@ class KnownRepo(models.Model):
 
 
 class RepoSync(models.Model):
-    """When a repository's open pull requests were last read, and the ETag GitHub gave then."""
+    """When a repository's open pull requests were last read, and the ETag GitHub gave then.
+    `refreshed_at` is when they were last read on purpose, whatever their age (the Refresh
+    button, or sync_prs): saved here rather than in a process, so that every worker and every
+    person shares the Refresh button's cooldown."""
 
     repo = models.CharField(max_length=200, unique=True)
     etag = models.CharField(max_length=200, blank=True, default="")
     fetched_at = models.DateTimeField(null=True, blank=True)
     last_error_at = models.DateTimeField(null=True, blank=True)
+    refreshed_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return self.repo

@@ -181,6 +181,24 @@ def test_the_forks_pull_requests_and_facts_are_read_now_and_then_not_every_time(
     assert spy.count("list_open_pulls") == 2
 
 
+def test_refresh_shares_the_lists_cooldown(local_client, use_registry, spy, clock):
+    use_registry(WITH_ALL_STRATEGIES)
+    html = body(post(local_client, OPEN))
+    assert "Refreshed" not in html
+    spy.reset()
+    clock.advance(15)
+    html = body(post(local_client, OPEN))
+    assert spy.count("user_forks") == 1  # the person's own forks are asked for again
+    assert spy.count("list_open_pulls") == 0 and spy.count("row_facts") == 0
+    assert "Refreshed 15 seconds ago · " in html.split('class="list-refresh"')[1]
+    assert "{#" not in html and "#}" not in html
+    spy.reset()
+    clock.advance(46)
+    html = body(post(local_client, OPEN))
+    assert spy.count("list_open_pulls") == 2 and spy.count("row_facts") == 2
+    assert "Refreshed" not in html
+
+
 def test_an_outage_when_listing_forks_says_so(local_client, use_registry, spy, clock):
     use_registry(WITH_ALL_STRATEGIES)
     local_client.get("/strategies/")

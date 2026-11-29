@@ -16,6 +16,10 @@ they get). A forced refresh reads them whatever their age. A repository with not
 never asked, and the query asks for as many pull requests as are open. Failing to read facts is
 not a failure of the repository: the old facts stay, and the head commit they were read at says
 whether they still apply.
+
+The lists' Refresh button forces a repository at most once per
+settings.PULLS_REFRESH_COOLDOWN_SECONDS, whoever presses it: the time is saved on RepoSync, so
+every worker and every person shares it.
 """
 
 from collections.abc import Iterable
@@ -195,10 +199,42 @@ def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | Non
     their facts whatever their age, when `force`), in parallel, and save them. Never raises for
     a GitHub failure."""
     wanted = _unique(repos)
+    _read(wanted, set(wanted) if force else set(), gateway)
+
+
+def press_refresh(repos: Iterable[str], *, gateway: Gateway | None = None) -> datetime | None:
+    """The lists' Refresh button: read each repository now, facts and all, unless anyone pressed
+    it for that repository in the last settings.PULLS_REFRESH_COOLDOWN_SECONDS. Those are left
+    as a page view leaves them (read only if stale), so a press within the cooldown asks GitHub
+    nothing about them. Returns the oldest of those recent presses, for the page to say when
+    they were refreshed, or None when no repository was held back."""
+    wanted = _unique(repos)
+    since = clock.now() - timedelta(seconds=settings.PULLS_REFRESH_COOLDOWN_SECONDS)
+    held: list[datetime] = []
+    forced: set[str] = set()
+    for repo in wanted:
+        row = _sync_row(repo)
+        if row is not None and row.refreshed_at is not None and row.refreshed_at > since:
+            held.append(row.refreshed_at)
+        else:
+            forced.add(repo)
+    _read(wanted, forced, gateway)
+    return min(held) if held else None
+
+
+def _read(wanted: list[str], forced: set[str], gateway: Gateway | None) -> None:
+    """Read the repositories that are stale or `forced`, and save what came back. A forced one
+    is marked refreshed before it is read, so that a press meanwhile is held back."""
     etags: dict[str, str | None] = {}
     for repo in wanted:
         row = _sync_row(repo)
-        if force or is_stale(row):
+        if repo in forced:
+            if row is None:
+                row = RepoSync.objects.create(repo=repo, refreshed_at=clock.now())
+            else:
+                row.refreshed_at = clock.now()
+                row.save(update_fields=["refreshed_at"])
+        if repo in forced or is_stale(row):
             etags[repo] = (row.etag or None) if row else None
     if not etags:
         return
@@ -210,7 +246,7 @@ def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | Non
             page = gateway.list_open_pulls(repo, etags[repo])
         except GitHubError as error:
             return _Read(error=error)
-        count = _facts_count(page, saved[repo], force)
+        count = _facts_count(page, saved[repo], repo in forced)
         if not count:
             return _Read(page=page)
         try:

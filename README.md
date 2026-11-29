@@ -101,7 +101,9 @@ Settings from the environment: `PROJECTS_CONFIG` (another config file), `GITHUB_
 (default `osaid-review`, for the install link), `DOCS_BASE_URL` (where the docs are linked from),
 `PULLS_FRESH_SECONDS` (how old a repository's pull request list may get before it is read again,
 default 180), `PULLS_FACTS_SECONDS` (how old the rows' CI checks and reviews may get while the
-list itself has not changed, default 600), and, in local mode only, `GITHUB_TOKEN`, `LOCAL_REAL_RUNS=1` and `LOCAL_REAL_SIGNIN=1`.
+list itself has not changed, default 600), `PULLS_REFRESH_COOLDOWN_SECONDS` (how often the lists'
+Refresh button may read a repository again, shared by everyone, default 60), and, in local mode
+only, `GITHUB_TOKEN`, `LOCAL_REAL_RUNS=1` and `LOCAL_REAL_SIGNIN=1`.
 Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` and
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
 `GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing

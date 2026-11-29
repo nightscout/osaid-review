@@ -10,7 +10,7 @@
       </nav>
       <form method="post" class="list-refresh">
         {% csrf_token %}
-        <button type="submit" class="linkbtn">Refresh</button>
+        <span class="muted">{% if refreshed %}{{ refreshed }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>
       </form>
     </div>
   </div>

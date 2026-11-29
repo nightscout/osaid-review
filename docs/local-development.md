@@ -98,6 +98,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] "Loop, Nocturne: no test set up yet (2 open)" folded at the bottom of `/`, and "No test set up" on `/p/loop/` and `/p/nocturne/`.
 - [ ] No Test button or "View only" on the rows: a test is started from the pull request's Agentic testing tab.
 - [ ] "No open pull requests match": `/?repo=nobody/nothing`.
+- [ ] Refresh twice within a minute: the second press reads nothing from GitHub, and the line says "Refreshed 20 seconds ago · Refresh" instead of "Updated …". The minute (`PULLS_REFRESH_COOLDOWN_SECONDS`) is per repository and shared by everyone: Refresh on `/p/nocturne/`, then on `/`, and `/` reads every repository but Nocturne's.
 - [ ] "Showing the list as of 14:02. GitHub could not be reached": needs two browser sessions, because turning the outage on makes your own next page ask GitHub about you. In window 1 (a private window, as anyone) open `/`. In window 2 press "Simulate GitHub outage". In window 1 press Refresh, within ten minutes.
 
 **Search** (the box in the top bar; press `/` to reach it). It looks at saved pull requests, so open `/` first.
