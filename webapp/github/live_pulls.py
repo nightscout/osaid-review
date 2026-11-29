@@ -32,7 +32,15 @@ import requests
 
 from osaid_review import caching
 
-from .client import CHUNK, MAX_PULL_PAGES, MAX_REDIRECTS, TIMEOUT, GitHubClient, _split
+from .client import (
+    CHUNK,
+    MAX_PULL_PAGES,
+    MAX_REDIRECTS,
+    PULLS_PER_PAGE,
+    TIMEOUT,
+    GitHubClient,
+    _split,
+)
 from .gateway import (
     CHECK_CONCLUSIONS,
     CHECK_STATUSES,
@@ -187,10 +195,14 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 }
 """
 
+# The list rows' facts. GitHub charges a query by the most nodes it could return: `first` pull
+# requests, each with four connections and a commit's check counts, cost about 1 + 5 x first
+# requests, a point per hundred (at least one). So `first` is the open count the list just gave
+# (row_facts' `count`): up to 29 open pull requests cost 1 point instead of the 5 of a page of 100.
 _ROWS_QUERY = """
-query($owner: String!, $name: String!, $after: String) {
+query($owner: String!, $name: String!, $first: Int!, $after: String) {
   repository(owner: $owner, name: $name) {
-    pullRequests(states: OPEN, first: 100, after: $after,
+    pullRequests(states: OPEN, first: $first, after: $after,
                  orderBy: {field: UPDATED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
@@ -746,15 +758,19 @@ class PullReadsMixin(GitHubClient):
         with _shape("review threads"):
             return [t for t in (_thread(node) for node in nodes) if t is not None]
 
-    def row_facts(self, full_name: str) -> RowFactsPage:
+    def row_facts(self, full_name: str, count: int | None = None) -> RowFactsPage:
         owner, repo = _split(full_name)
+        if count is None:
+            count = PULLS_PER_PAGE * MAX_PULL_PAGES
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            return RowFactsPage({})  # nothing open: nothing to ask
         nodes, complete = self._graphql_pages(
             self._read_token(full_name),
             _ROWS_QUERY,
-            {"owner": owner, "name": repo},
+            {"owner": owner, "name": repo, "first": min(count, PULLS_PER_PAGE)},
             full_name,
             walk=("pullRequests",),
-            max_pages=MAX_PULL_PAGES,
+            max_pages=min(-(-count // PULLS_PER_PAGE), MAX_PULL_PAGES),
         )
         with _shape("pull requests"):
             facts = {f.number: f for f in map(_row_facts, nodes)}

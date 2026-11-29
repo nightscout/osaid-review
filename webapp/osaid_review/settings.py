@@ -204,6 +204,15 @@ DOCS_BASE_URL = env.str(
 PULLS_FRESH_SECONDS = env.int(
     "PULLS_FRESH_SECONDS", default=180
 )  # a repository's open pull requests
+# The facts beside each row (CI checks, reviews, people, size) when the list itself has not
+# changed. The list's ETag and updated_at do not move when a check run finishes, so this is the
+# longest a list's CI or review cell can lag (plus up to PULLS_FRESH_SECONDS until the list is
+# looked at again); a pull request that is new, updated or at another head commit gets fresh
+# facts with the list. Ten minutes because: a build of these apps takes several minutes itself,
+# so a finished run shows within about one more run's length; the pull request page reads its
+# checks live; and a list watched all day then reads every repository's facts at most six times
+# an hour, not twenty (GraphQL points are the budget the lists spend: GraphQL has no 304).
+PULLS_FACTS_SECONDS = env.int("PULLS_FACTS_SECONDS", default=600)
 PULLS_DISCOVERY_SECONDS = env.int(
     "PULLS_DISCOVERY_SECONDS", default=3600
 )  # a project's repository list

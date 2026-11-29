@@ -447,9 +447,11 @@ class PullReads(Protocol):
         or the log has expired)."""
         ...
 
-    def row_facts(self, full_name: str) -> RowFactsPage:
-        """Facts for the repository's open pull requests, most recently updated first, at most
-        as many as list_open_pulls pages through."""
+    def row_facts(self, full_name: str, count: int | None = None) -> RowFactsPage:
+        """Facts for the repository's open pull requests, most recently updated first: at most
+        `count` of them (the open count the list just gave, so that the query is no larger than
+        it needs to be), or when `count` is None as many as list_open_pulls pages through. A
+        `count` below 1 asks GitHub nothing and finds nothing."""
         ...
 
     def fetch_media(self, url: str, byte_range: str | None = None) -> Media:

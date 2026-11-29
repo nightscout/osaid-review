@@ -73,8 +73,8 @@ def test_not_modified_keeps_everything_and_bumps_the_time(spy, clock):
     spy.reset()
     clock.advance(200)
     sync.refresh([TRIO])
-    # the saved ETag went along, and the facts were read though the list had not changed
-    assert spy.calls == [("list_open_pulls", TRIO, etag), ("row_facts", TRIO)]
+    # the saved ETag went along; the facts are younger than their own window: not read
+    assert spy.calls == [("list_open_pulls", TRIO, etag)]
     assert PullRequest.objects.get(number=9001).title == "Edited locally"  # not touched
     assert RepoSync.objects.get(repo=TRIO).fetched_at > before
     assert RepoSync.objects.get(repo=TRIO).etag == etag
@@ -254,26 +254,158 @@ def test_the_facts_are_saved_with_the_pull_request(spy):
     assert (other.checks_state, other.review_decision) == ("success", "approved")
 
 
-def test_facts_are_read_even_when_the_list_is_not_modified(spy, clock):
+def checks_pending(spy, number=9001):
+    """GitHub now says one pull request's checks are running (as when a run starts or ends:
+    nothing in the list changes)."""
+    head = spy.inner.get_pull(TRIO, number).head_sha
+    spy.inner.facts[(TRIO, number)] = RowFacts(number, head, "pending", 0, 2, 4, "", 0, 1, 1)
+
+
+def edit(spy, which, **changes):
+    """GitHub now describes one pull request differently."""
+    gateway = spy.inner
+    pull = gateway.get_pull(TRIO, which)
+    gateway.pulls[gateway.pulls.index(pull)] = PullInfo(**{**pull.__dict__, **changes})
+
+
+def facts_calls(spy):
+    return [call for call in spy.calls if call[0] == "row_facts"]
+
+
+def test_the_facts_query_asks_for_as_many_as_are_open(spy):
     sync.refresh([TRIO])
-    changed = spy.inner.get_pull(TRIO, 9001)
-    spy.inner.facts[(TRIO, 9001)] = RowFacts(
-        9001, changed.head_sha, "pending", 0, 2, 4, "", 0, 1, 1
-    )
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
+
+
+def test_a_repository_with_nothing_open_is_never_asked_for_facts(spy, clock):
+    workspace = "LoopKit/LoopWorkspace"
+    sync.refresh([workspace])
+    sync.refresh([workspace], force=True)
+    clock.advance(10_000)
+    sync.refresh([workspace])
+    assert spy.count("list_open_pulls") == 3 and spy.count("row_facts") == 0
+    assert RepoSync.objects.get(repo=workspace).last_error_at is None
+
+
+def test_an_unchanged_list_reads_no_facts_until_they_are_older_than_their_window(
+    spy, clock, settings
+):
+    assert settings.PULLS_FACTS_SECONDS == 600
+    sync.refresh([TRIO])
+    checks_pending(spy)
     spy.reset()
-    clock.advance(200)
+    for _ in range(3):  # three list refreshes, each a "not modified", within ten minutes
+        clock.advance(181)
+        sync.refresh([TRIO])
+    assert spy.count("list_open_pulls") == 3 and spy.count("row_facts") == 0
+    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "success"
+    clock.advance(181)  # 724 s since the facts were read
     sync.refresh([TRIO])
-    assert spy.count("row_facts") == 1
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
     pr = PullRequest.objects.get(repo=TRIO, number=9001)
     assert (pr.checks_state, pr.checks_running, pr.review_decision) == ("pending", 2, "")
+
+
+def test_the_facts_window_is_a_setting(spy, clock, settings):
+    settings.PULLS_FACTS_SECONDS = 180
+    sync.refresh([TRIO])
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert spy.count("row_facts") == 1
+
+
+def test_a_new_pull_request_in_the_list_reads_the_facts_with_it(spy, clock):
+    sync.refresh([TRIO])
+    opened = spy.inner.get_pull(TRIO, 9001)
+    spy.inner.pulls.append(PullInfo(**{**opened.__dict__, "number": 9005, "head_sha": "d" * 40}))
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert facts_calls(spy) == [("row_facts", TRIO, 4)]
+    assert PullRequest.objects.get(repo=TRIO, number=9005).facts_current
+
+
+def test_an_updated_pull_request_reads_the_facts_with_the_list(spy, clock):
+    """A review or a comment moves the pull request's updated_at (and the list's ETag)."""
+    sync.refresh([TRIO])
+    checks_pending(spy)
+    edit(spy, 9002, title="Retitled", updated_at=clock.current)
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
+    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "pending"
+
+
+def test_a_list_that_answers_anew_with_the_same_pull_requests_reads_no_facts(spy, clock):
+    """The list's ETag also moves for what the lists do not show (each entry carries its
+    repository, whose push time and counts change all day): only numbers, heads and updates
+    count as a change."""
+    sync.refresh([TRIO])
+    edit(spy, 9002, title="Retitled, and nothing else moved")
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert spy.count("list_open_pulls") == 1 and spy.count("row_facts") == 0
+    assert PullRequest.objects.get(repo=TRIO, number=9002).title.startswith("Retitled")
+
+
+def test_a_pull_request_at_a_new_head_gets_its_facts_at_once(spy, clock):
+    sync.refresh([TRIO])
+    edit(spy, 9001, head_sha="e" * 40)
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
+    pr = PullRequest.objects.get(repo=TRIO, number=9001)
+    assert pr.head_sha == pr.facts_sha == "e" * 40 and pr.facts_current
+
+
+def test_what_the_pull_request_page_saved_first_still_brings_fresh_facts(spy, clock):
+    """The pull request page saves a new head, or a newer update, that it reads before the list
+    does. The list then has nothing new to say, but the facts no longer apply."""
+    sync.refresh([TRIO])
+    edit(spy, 9001, head_sha="e" * 40)
+    sync.store_pull(spy.inner.get_pull(TRIO, 9001))  # as the pull request page does
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
+    assert PullRequest.objects.get(repo=TRIO, number=9001).facts_current
+
+    etag = RepoSync.objects.get(repo=TRIO).etag
+    checks_pending(spy, 9002)
+    clock.advance(30)
+    edit(spy, 9002, updated_at=clock.current)  # a new comment
+    sync.store_pull(spy.inner.get_pull(TRIO, 9002))
+    spy.reset()
+    clock.advance(151)
+    sync.refresh([TRIO])
+    assert spy.calls == [("list_open_pulls", TRIO, etag), ("row_facts", TRIO, 3)]
+    assert PullRequest.objects.get(repo=TRIO, number=9002).checks_state == "pending"
+    spy.reset()
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert spy.count("row_facts") == 0  # read since that update: not again
+
+
+def test_forcing_reads_the_facts_whatever_their_age(spy):
+    sync.refresh([TRIO])
+    checks_pending(spy)
+    spy.reset()
+    sync.refresh([TRIO], force=True)
+    assert facts_calls(spy) == [("row_facts", TRIO, 3)]
+    assert PullRequest.objects.get(repo=TRIO, number=9001).checks_state == "pending"
 
 
 def test_failing_to_read_facts_keeps_the_old_ones_and_is_no_failure_of_the_repository(spy, clock):
     sync.refresh([TRIO])
     before = PullRequest.objects.get(repo=TRIO, number=9001)
     spy.inner.facts_down = True
-    clock.advance(200)
+    clock.advance(601)
     sync.refresh([TRIO])
+    assert spy.count("row_facts") == 2  # asked for, and failed
     row = RepoSync.objects.get(repo=TRIO)
     assert row.last_error_at is None
     assert sync.status([TRIO]).failed is False

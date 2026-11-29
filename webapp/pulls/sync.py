@@ -6,10 +6,16 @@ thread pool and touch no database; every write happens on the calling thread. A 
 that is no longer in a complete open list is marked closed, never deleted: runs refer to it. If
 GitHub cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
 
-The facts the lists show beside each pull request (checks, review, size, comments) are read with
-the list, every time a repository is refreshed: checks change without the list changing, so an
-unchanged list does not skip them. Failing to read facts is not a failure of the repository: the
-old facts stay, and the head commit they were read at says whether they still apply.
+The facts the lists show beside each pull request (checks, review, size, comments) are one
+GraphQL query per repository, and GraphQL has no "not modified": every query costs points. So
+they are read with the list only when they may have changed: the list changed (a pull request
+is new, gone, updated or at another head commit), a saved fact is missing, about an older head
+commit or older than the pull request's last update, or the repository's facts are older than
+settings.PULLS_FACTS_SECONDS (checks finish without the list changing, so this bounds how stale
+they get). A forced refresh reads them whatever their age. A repository with nothing open is
+never asked, and the query asks for as many pull requests as are open. Failing to read facts is
+not a failure of the repository: the old facts stay, and the head commit they were read at says
+whether they still apply.
 """
 
 from collections.abc import Iterable
@@ -38,6 +44,15 @@ class _Read:
     page: PullPage | None = None
     error: GitHubError | None = None
     facts: RowFactsPage | None = None
+
+
+@dataclass(frozen=True)
+class _Saved:
+    """A repository's saved open pull requests, as the reads see them (they touch no database):
+    each one's head commit and last update by number, and whether their facts are due anyway."""
+
+    pulls: dict[int, tuple[str, datetime]]
+    facts_due: bool
 
 
 def _unique(repos: Iterable[str]) -> list[str]:
@@ -133,6 +148,42 @@ def _save_facts(repo: str, page: RowFactsPage) -> None:
             )
 
 
+def _saved(repos: Iterable[str]) -> dict[str, _Saved]:
+    """What is saved of each repository's open pull requests, in one query."""
+    names = {repo.lower(): repo for repo in repos}
+    pulls: dict[str, dict[int, tuple[str, datetime]]] = {key: {} for key in names}
+    due = dict.fromkeys(names, False)
+    oldest = clock.now() - timedelta(seconds=settings.PULLS_FACTS_SECONDS)
+    rows = (
+        PullRequest.objects.annotate(lowered=Lower("repo"))
+        .filter(lowered__in=list(names), state="open")
+        .values_list("lowered", "number", "head_sha", "updated_at", "facts_sha", "facts_at")
+    )
+    for key, number, head, updated, facts_sha, facts_at in rows:
+        pulls[key][number] = (head, updated)
+        if facts_at is None or facts_sha != head or updated > facts_at or facts_at <= oldest:
+            due[key] = True
+    return {repo: _Saved(pulls[key], due[key]) for key, repo in names.items()}
+
+
+def _facts_count(page: PullPage, saved: _Saved, force: bool) -> int:
+    """How many pull requests' facts to read with this list: the open count, or 0 for none.
+    Never when nothing is open; otherwise only when forced, when the list differs from the saved
+    copy, or when the saved facts are due."""
+    if page.pulls is None:  # not modified: the saved copy is the list
+        count, changed = len(saved.pulls), False
+    else:
+        listed = {info.number: (info.head_sha, info.updated_at) for info in page.pulls}
+        count = len(listed)
+        if page.complete:
+            changed = listed != saved.pulls
+        else:  # a cut-off list cannot say what is gone
+            changed = any(saved.pulls.get(number) != seen for number, seen in listed.items())
+    if count and (force or changed or saved.facts_due):
+        return count
+    return 0
+
+
 def _record_failure(repo: str) -> None:
     sync = _sync_row(repo) or RepoSync(repo=repo)
     sync.last_error_at = clock.now()
@@ -140,8 +191,9 @@ def _record_failure(repo: str) -> None:
 
 
 def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | None = None) -> None:
-    """Read the open pull requests of each repository whose copy is stale (all of them when
-    `force`), in parallel, and save them. Never raises for a GitHub failure."""
+    """Read the open pull requests of each repository whose copy is stale (all of them, and
+    their facts whatever their age, when `force`), in parallel, and save them. Never raises for
+    a GitHub failure."""
     wanted = _unique(repos)
     etags: dict[str, str | None] = {}
     for repo in wanted:
@@ -151,14 +203,18 @@ def refresh(repos: Iterable[str], *, force: bool = False, gateway: Gateway | Non
     if not etags:
         return
     gateway = gateway or get_gateway()
+    saved = _saved(etags)
 
     def fetch(repo: str) -> _Read:
         try:
             page = gateway.list_open_pulls(repo, etags[repo])
         except GitHubError as error:
             return _Read(error=error)
+        count = _facts_count(page, saved[repo], force)
+        if not count:
+            return _Read(page=page)
         try:
-            return _Read(page=page, facts=gateway.row_facts(repo))
+            return _Read(page=page, facts=gateway.row_facts(repo, count))
         except GitHubError:
             return _Read(page=page)
 

@@ -264,7 +264,7 @@ class FixturePullReads:
 
     # ---- the lists
 
-    def row_facts(self, full_name: str) -> RowFactsPage:
+    def row_facts(self, full_name: str, count: int | None = None) -> RowFactsPage:
         self._down()
         repo = self._visible(full_name).info.full_name
         open_pulls = sorted(
@@ -272,6 +272,8 @@ class FixturePullReads:
             key=lambda p: p.updated_at,
             reverse=True,
         )
+        if count is not None:
+            open_pulls = open_pulls[: max(count, 0)]
         facts = {}
         for info in open_pulls:
             record = self._record(repo, info.number)

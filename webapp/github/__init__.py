@@ -136,8 +136,8 @@ class CompositeGateway:
     def job_log(self, full_name, job_id):
         return self._data.job_log(full_name, job_id)
 
-    def row_facts(self, full_name):
-        return self._data.row_facts(full_name)
+    def row_facts(self, full_name, count=None):
+        return self._data.row_facts(full_name, count)
 
     def fetch_media(self, url, byte_range=None):
         return self._data.fetch_media(url, byte_range)

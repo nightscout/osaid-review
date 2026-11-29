@@ -606,7 +606,8 @@ def test_row_facts_count_checks_the_way_the_rows_show_them(gw, mocked):
     nine = page.facts[9]
     assert (nine.checks, nine.review) == ("success", "approved")
     variables = sent_graphql(mocked.calls[0])["variables"]
-    assert variables == {"owner": "nightscout", "name": "Trio", "after": None}
+    assert variables == {"owner": "nightscout", "name": "Trio", "first": 100, "after": None}
+    assert "first: $first" in sent_graphql(mocked.calls[0])["query"]
 
 
 @pytest.mark.parametrize(
@@ -697,6 +698,28 @@ def test_row_facts_stop_at_the_page_cap(gw, mocked):
     assert len(mocked.calls) == 5
     assert page.complete is False
     assert list(page.facts) == [1]
+
+
+def test_the_facts_query_asks_for_as_many_pull_requests_as_are_open(gw, mocked):
+    """GitHub charges a query by the most nodes it could return: three open pull requests are
+    asked for as three, which costs 1 point where a page of 100 costs 5."""
+    mocked.post(GRAPHQL, json=rows_reply([row_node(1), row_node(2), row_node(3)], True))
+    page = gw.row_facts(REPO, 3)
+    assert len(mocked.calls) == 1  # one page holds them all; one opened since waits
+    assert sent_graphql(mocked.calls[0])["variables"]["first"] == 3
+    assert sorted(page.facts) == [1, 2, 3] and page.complete is False
+
+
+def test_a_facts_query_for_many_pull_requests_takes_pages_of_100_up_to_what_they_need(gw, mocked):
+    mocked.post(GRAPHQL, json=rows_reply([row_node(1)], True))
+    gw.row_facts(REPO, 250)
+    assert len(mocked.calls) == 3
+    assert {sent_graphql(c)["variables"]["first"] for c in mocked.calls} == {100}
+
+
+def test_no_facts_query_for_a_repository_with_nothing_open(gw, mocked):
+    assert gw.row_facts(REPO, 0).facts == {}
+    assert len(mocked.calls) == 0
 
 
 def test_row_facts_of_an_unreadable_repository(gw, mocked):

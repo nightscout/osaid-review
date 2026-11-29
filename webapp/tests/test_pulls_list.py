@@ -25,6 +25,7 @@ from tests.pulls_helpers import (
 )
 
 TRIO = "nightscout/Trio"
+NOCTURNE = "nightscout/nocturne"
 
 
 @pytest.fixture(autouse=True)
@@ -415,12 +416,22 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
     assert spy.count("list_open_pulls") == 0 and spy.count("row_facts") == 0
     clock.advance(2)
     page(local_client, "/?repo=nightscout/Trio")
-    assert spy.count("list_open_pulls") == 1 and spy.count("row_facts") == 1
-    # a whole-list view reads every repository once, in parallel
+    # the list is read again; nothing in it changed, and its facts are younger than ten minutes
+    assert spy.count("list_open_pulls") == 1 and spy.count("row_facts") == 0
+    # a whole-list view reads every repository once, in parallel, and the facts of those that
+    # have something open and no facts yet
     spy.reset()
     page(local_client)
-    assert spy.count("list_open_pulls") == 30 == spy.count("row_facts")
-    assert "nightscout/nocturne" in set(read("list_open_pulls"))
+    listed = read("list_open_pulls")
+    assert len(listed) == 30 and "nightscout/nocturne" in set(listed)
+    with_open = {p.repo for p in spy.inner.pulls if p.state == "open"}
+    assert set(read("row_facts")) == {r for r in listed if r in with_open} - {TRIO, NOCTURNE}
+    assert 0 < spy.count("row_facts") < 30
+    # once the facts are older than ten minutes, a list view reads them again
+    spy.reset()
+    clock.advance(600)
+    page(local_client, "/?repo=nightscout/Trio")
+    assert read("row_facts") == [TRIO]
 
 
 def test_the_age_of_the_list_is_shown(local_client, spy, clock):
@@ -438,7 +449,13 @@ def test_refresh_reads_again_now_and_returns_to_the_same_view(local_client, spy)
     assert response.status_code == 302
     assert response["Location"] == "/p/trio/?mine=1&hide_drafts=1"
     assert spy.count("list_open_pulls") == 18  # every Trio repository, however fresh
-    assert spy.count("row_facts") == 18
+    # and the facts of each one with something open, however fresh
+    with_open = {p.repo for p in spy.inner.pulls if p.state == "open"}
+    read = [c[1] for c in spy.calls if c[0] == "list_open_pulls"]
+    assert sorted(c[1] for c in spy.calls if c[0] == "row_facts") == sorted(
+        r for r in read if r in with_open
+    )
+    assert spy.count("row_facts") == 3
     assert "Refresh</button>" in page(local_client, "/p/trio/")
 
 
