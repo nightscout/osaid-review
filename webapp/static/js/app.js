@@ -143,9 +143,15 @@ function selectText(element) {
 // While a run is active its page asks <status.json> every 20 seconds and rewrites the progress
 // region from the answer (as text, never markup). When the state changes or the run is over, it
 // fetches the page itself and swaps the main content in, so the result appears without a reload.
+// Each check can cost the server GitHub API calls, so nothing is asked while the page is hidden
+// (another tab, a minimised window). When it is shown again it checks at once if the last check
+// was more than 20 seconds ago, then carries on every 20 seconds. This is the only polling page.
 (function followRun() {
   const INTERVAL = 20000;
   let timer = null;
+  let lastPoll = Date.now(); // the page as served, or as last swapped in, is as fresh as a poll
+
+  const hidden = () => document.visibilityState === "hidden";
 
   const region = () => document.querySelector("[data-run-poll]");
 
@@ -234,6 +240,7 @@ function selectText(element) {
   const poll = async () => {
     const root = region();
     if (!root) return stop();
+    lastPoll = Date.now();
     try {
       const response = await fetch(root.dataset.runPoll, {
         credentials: "same-origin",
@@ -260,8 +267,19 @@ function selectText(element) {
   const start = () => {
     stop();
     readChecked();
-    if (region()) timer = window.setInterval(poll, INTERVAL);
+    lastPoll = Date.now();
+    if (region() && !hidden()) timer = window.setInterval(poll, INTERVAL);
   };
+
+  document.addEventListener("visibilitychange", () => {
+    if (hidden()) return stop();
+    if (!region()) return;
+    const overdue = Date.now() - lastPoll > INTERVAL;
+    stop();
+    timer = window.setInterval(poll, INTERVAL);
+    tick();
+    if (overdue) poll();
+  });
 
   start();
   window.setInterval(tick, 1000);
