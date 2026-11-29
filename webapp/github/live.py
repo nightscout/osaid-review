@@ -92,7 +92,8 @@ def _when(value: str) -> datetime:
 class LiveGateway(PullReadsMixin):
     def __init__(self) -> None:
         super().__init__()
-        self._login: tuple[str, str] | None = None  # (token, login)
+        # (token, login): in this process only, as every token is (osaid_review/caching.py)
+        self._login: tuple[str, str] | None = None
 
     # ---- the one place that chooses a token
 

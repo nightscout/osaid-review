@@ -16,8 +16,9 @@ import logging
 from datetime import datetime, timedelta
 
 from django.conf import settings
-from django.core.cache import cache
 from django.utils import timezone
+
+from osaid_review import caching
 
 from . import results, stale
 from .execution import driver_for
@@ -65,7 +66,7 @@ def _failed_key(run: TestRun) -> str:
 
 def check_failed(run: TestRun) -> bool:
     """Whether the last check of this run's driver failed (and has not succeeded since)."""
-    return bool(cache.get(_failed_key(run)))
+    return bool(caching.get(_failed_key(run)))
 
 
 def sync_run(run: TestRun) -> TestRun:
@@ -75,7 +76,7 @@ def sync_run(run: TestRun) -> TestRun:
     status = driver_for(run).sync(run)
     apply_status(run, status)
     run.save()
-    cache.delete(_failed_key(run))
+    caching.delete(_failed_key(run))
     results.collect_if_due(run)
     return run
 
@@ -97,7 +98,7 @@ def follow(run: TestRun, max_age: int | None = None) -> bool:
         except Exception:
             # A message from a driver may hold anything: log it, tell the person plainly
             logger.exception("Could not check run %s", run.pk)
-            cache.set(_failed_key(run), True, FAILED_CHECK_SECONDS)
+            caching.set(_failed_key(run), True, FAILED_CHECK_SECONDS)
             run.save(update_fields=["driver_state"])
             return False
         return True

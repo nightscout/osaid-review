@@ -14,12 +14,10 @@ Offline local mode keeps nothing: its fixtures are instant, and the simulated ou
 once.
 """
 
-import hashlib
 from collections.abc import Callable
 from typing import Any, TypeVar
 
 from django.conf import settings
-from django.core.cache import cache
 
 from github import GitHubUnavailable, NotFound, get_gateway
 from github.gateway import (
@@ -36,6 +34,7 @@ from github.gateway import (
     Step,
     Timeline,
 )
+from osaid_review import caching
 from osaid_review.localmode import OFFLINE
 
 from .models import PullRequest
@@ -64,19 +63,19 @@ class PullData:
     # ---- reading, once per request and briefly across requests
 
     def _key(self, name: str, args: tuple) -> str:
-        return (
-            "pulldata:"
-            + hashlib.sha256(
-                repr((self.repo.lower(), self.number, name, args)).encode()
-            ).hexdigest()
-        )
+        # The key leaves the token out, and a hit is served without asking GitHub. That is safe
+        # only while every pull request read uses the same token for everyone (App A's, or the
+        # one personal token of the local modes), across every process sharing the cache. Reading
+        # with a person's own token would serve one person's reads to another: such a read must
+        # not be kept here, or its key must name who may see it.
+        return caching.key("pulldata", self.repo.lower(), self.number, name, args)
 
     def _read(self, name: str, seconds: int, call: Callable[..., T], *args: Any) -> T | None:
         memo_key = (name, *args)
         if memo_key in self._memo:
             return self._memo[memo_key]
         key = self._key(name, args)
-        value = cache.get(key, _MISSING) if self._keep else _MISSING
+        value = caching.get(key, _MISSING) if self._keep else _MISSING
         if value is _MISSING and self.unavailable:
             # GitHub already failed once in this request: a hanging GitHub would otherwise cost
             # a full timeout for every read the page makes
@@ -91,7 +90,7 @@ class PullData:
                 value = None
             else:
                 if self._keep:
-                    cache.set(key, value, seconds)
+                    caching.set(key, value, seconds)
         self._memo[memo_key] = value
         return value
 
@@ -117,7 +116,7 @@ class PullData:
         args = (self.repo, self.number)
         self._memo[("detail", *args)] = detail
         if self._keep:
-            cache.set(self._key("detail", args), detail, DETAIL)
+            caching.set(self._key("detail", args), detail, DETAIL)
 
     def _is_behind(self, info: PullInfo) -> bool:
         saved = self.pr

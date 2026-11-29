@@ -15,8 +15,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
+
+from osaid_review import caching
 
 from .fixture_pulls import FixturePullReads
 from .gateway import (
@@ -36,13 +37,13 @@ OUTAGE_KEY = "github-fixtures-simulated-outage"
 def simulate_outage(on: bool) -> None:
     """Make every FixtureGateway call raise GitHubUnavailable (or stop doing so)."""
     if on:
-        cache.set(OUTAGE_KEY, True, None)
+        caching.set(OUTAGE_KEY, True, None)
     else:
-        cache.delete(OUTAGE_KEY)
+        caching.delete(OUTAGE_KEY)
 
 
 def outage_active() -> bool:
-    return bool(cache.get(OUTAGE_KEY, False))
+    return bool(caching.get(OUTAGE_KEY, False))
 
 
 @dataclass

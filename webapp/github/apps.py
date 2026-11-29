@@ -16,6 +16,10 @@ Hygiene is the HTTP client's (github.live.GitHubClient): only api.github.com, ti
 and 15 s, and logs of method, path and status only. This module adds that no token, key, JWT or
 response body is ever logged or put in an exception message, that installation tokens live only
 in this process's memory, and that every cache is safe to use from the pull request thread pool.
+
+Which installation covers a repository or organisation, and whether the home installation reads
+a public repository, are facts about GitHub, the same for every process and every person: they
+are kept in Django's cache (osaid_review.caching), shared by every process when it is Redis.
 """
 
 import logging
@@ -31,6 +35,7 @@ import jwt
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from django.core.exceptions import ImproperlyConfigured
 
+from osaid_review import caching
 from osaid_review.localmode import connection_env_prefix
 
 from .gateway import GitHubUnavailable
@@ -120,10 +125,11 @@ class GitHubApp(GitHubClient):
         self.creds = creds
         # Re-entrant: a 401 inside a fetch asks `renew`, which takes this lock again (finds nothing)
         self._token_lock = threading.RLock()
+        # Tokens stay in this process's memory, never in Django's cache: a shared cache server
+        # (Redis, memcached) usually has no authentication or encryption, so a token there could
+        # be read by anything on its network. Each process asks GitHub for its own.
         self._tokens: dict[int, tuple[str, float]] = {}  # installation -> (token, expires_at)
         self._retired: OrderedDict[str, int] = OrderedDict()  # replaced token -> installation
-        self._lookup_lock = threading.Lock()
-        self._lookups: dict[str, tuple[Any, float]] = {}  # question -> (answer, valid until)
 
     # ---- the App itself
 
@@ -193,15 +199,16 @@ class GitHubApp(GitHubClient):
 
     # ---- which installation is where
 
-    def _lookup(self, key: str, ask) -> Any:
-        """Answers kept for LOOKUP_SECONDS, found or not. An error is not kept."""
-        with self._lookup_lock:
-            hit = self._lookups.get(key)
-            if hit and hit[1] > now():
-                return hit[0]
+    def _lookup(self, question: str, ask) -> Any:
+        """Answers kept for LOOKUP_SECONDS, found or not, in Django's cache under this App's id
+        (another App has other installations). An error is not kept. The answer is stored with
+        the moment it stops being valid, so `now()` decides, as it does for the tokens."""
+        name = caching.key("github-app-lookup", self.creds.app_id, question)
+        hit = caching.get(name)
+        if isinstance(hit, tuple) and len(hit) == 2 and hit[1] > now():
+            return hit[0]
         answer = ask()
-        with self._lookup_lock:
-            self._lookups[key] = (answer, now() + LOOKUP_SECONDS)
+        caching.set(name, (answer, now() + LOOKUP_SECONDS), LOOKUP_SECONDS)
         return answer
 
     def _installation_at(self, path: str) -> int | None:
@@ -259,7 +266,7 @@ class GitHubApp(GitHubClient):
             data = self._json(response)
             return isinstance(data, dict) and data.get("private") is False
 
-        return self._lookup(f"public:{owner}/{repo}".lower(), ask)
+        return self._lookup(f"public:{self.creds.installation_id}:{owner}/{repo}".lower(), ask)
 
 
 # ---------------------------------------------------------------- the clients, by connection
@@ -298,6 +305,7 @@ def renew_token(token: str) -> str | None:
 
 
 def reset() -> None:
-    """Forget every client and everything they cached. For tests."""
+    """Forget every client and the tokens they hold. For tests, which clear Django's cache (the
+    lookups) as well."""
     with _apps_lock:
         _apps.clear()

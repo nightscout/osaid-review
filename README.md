@@ -77,7 +77,9 @@ Each is one branch in the code, so either answer needs a setting at most:
 
 - Phase 3, deployment: Postgres, object storage, container, infrastructure. Nothing is written.
   When it is, the reverse proxy must keep the query string of `/media/` out of its access log:
-  it carries GitHub's short-lived signed address of an image or video.
+  it carries GitHub's short-lived signed address of an image or video. It also needs a shared
+  cache: `CACHE_URL` pointing at Redis, and the `redis` package in the image (see
+  [Cache](#cache)).
 - The follow-ups for the test harness (plan section 11): emit `osaid-review-result`, pin the
   commit, build pull requests that live in a fork, attribution, no secrets in the build step.
 - Trio has `forks = false` until the harness is confirmed to build a pull request in a fork.
@@ -102,7 +104,43 @@ default 180), and, in local mode only, `GITHUB_TOKEN`, `LOCAL_REAL_RUNS=1` and `
 Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` and
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
 `GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing
-one stops start-up and names the variable.
+one stops start-up and names the variable. `CACHE_URL` and `CACHE_KEY_PREFIX` choose the cache
+(below).
+
+### Cache
+
+The app keeps what GitHub said in Django's cache: REST replies with their ETags (so reading one
+again is a free 304), a pull request's parsed reads (30 seconds to an hour), which installation
+of the App covers a repository or organisation and whether the home installation reads a public
+repository (10 minutes), and the short pause after a failed run check. `CACHE_URL` says where:
+
+- Unset, as in local development and the tests: each process's own memory, up to 5000 entries,
+  lost on restart. Nothing to set up.
+- A deployment: a Redis server, shared by every process and kept across restarts, for example
+  `CACHE_URL=redis://cache.internal:6379/0`, or `rediss://:password@cache.internal:6380/0` for
+  TLS with a password. This is Django's built-in `RedisCache`, which needs the `redis` package.
+  It is not in `requirements.txt`: install it in the deployment's image, pinned with its hash.
+  Backend options go in the query string (`?socket_timeout=2`); connect and read timeouts
+  default to 1 second. `CACHE_KEY_PREFIX` (default `osaid-review`) keeps two deployments that
+  share a server apart. Other django-environ cache URLs work too, such as memcached through
+  `pymemcache://host:11211` with the `pymemcache` package.
+
+No token goes in the cache, because a cache server is usually reachable without authentication
+or encryption by anything on its network. App installation tokens and the personal token of the
+local modes stay in each process's memory, so each process asks GitHub for its own installation
+tokens. The token GitHub gives a person at sign-in stays encrypted in their session, in the
+database.
+
+A cache server that is down or slow costs misses, and a warning in the log at most once a
+minute, never an error page. After a connection error or a timeout each process leaves the cache
+alone for 30 seconds, so a server that does not answer costs one timeout rather than one per
+read. (allauth's own rate limits use the cache directly; they guard its password and signup
+forms, which sign-in with GitHub alone does not show.)
+
+Code reaches the cache only through `osaid_review/caching.py`, whose `key()` hashes anything
+built from a URL or a name. When the shape of a cached value changes (the dataclasses in
+`github/gateway.py`), bump `VERSION` in `osaid_review/cacheconfig.py` so that a shared cache
+that outlives the deploy is not read by the new code.
 
 ### GitHub App permissions
 

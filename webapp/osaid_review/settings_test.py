@@ -12,6 +12,7 @@ for _name, _value in _TEST_ENV.items():
 
 from cryptography.fernet import Fernet  # noqa: E402
 
+from .cacheconfig import caches_from_url  # noqa: E402
 from .settings import *  # noqa: E402
 
 DEBUG = False
@@ -19,6 +20,8 @@ GITHUB_STARTUP_CHECKS = False  # tests set up the credentials they need
 SESSION_TOKEN_KEY = Fernet.generate_key().decode()
 SECURE_SSL_REDIRECT = False
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+# The default cache, in this process's memory, whatever CACHE_URL says (conftest clears it)
+CACHES = caches_from_url("", key_prefix="osaid-review-tests")
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},

@@ -35,6 +35,8 @@ GH_TIMEOUT = 10  # seconds; it reads a keyring or a file, so it answers quickly 
 GH_KEEP = 60.0  # seconds a token from the CLI is used before the CLI is asked again
 
 _lock = threading.Lock()
+# In this process's memory only, never in Django's cache, which may be a shared server without
+# authentication or encryption (see osaid_review/caching.py)
 _cached: tuple[str, float] | None = None  # (token, when the CLI gave it, on time.monotonic())
 
 

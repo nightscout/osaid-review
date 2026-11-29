@@ -249,7 +249,7 @@ def test_pull_detail_without_a_body_has_an_empty_html(gw, mocked):
 
 def test_pull_detail_is_kept_for_four_minutes_only(gw, mocked):
     mocked.get(f"{BASE}/pulls/7", json=pull_json(), headers={"ETag": 'W/"p"'})
-    with mock.patch.object(pulls_module.cache, "set", wraps=pulls_module.cache.set) as stored:
+    with mock.patch.object(pulls_module.caching, "set", wraps=pulls_module.caching.set) as stored:
         gw.get_pull_detail(REPO, 7)
     assert stored.call_args.args[2] == 240
 

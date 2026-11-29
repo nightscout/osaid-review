@@ -20,7 +20,6 @@ Three things are particular to this module.
   only to an address `media_redirect_allowed` accepts.
 """
 
-import hashlib
 import logging
 import re
 from collections.abc import Iterator
@@ -30,7 +29,8 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin, urlsplit
 
 import requests
-from django.core.cache import cache
+
+from osaid_review import caching
 
 from .client import CHUNK, MAX_PULL_PAGES, MAX_REDIRECTS, TIMEOUT, GitHubClient, _split
 from .gateway import (
@@ -561,7 +561,7 @@ class PullReadsMixin(GitHubClient):
     @staticmethod
     def _cache_key(path: str, params: dict[str, Any] | None, accept: str | None) -> str:
         asked = "&".join(f"{k}={v}" for k, v in sorted((params or {}).items()))
-        return "github-etag:" + hashlib.sha256(f"{path}\n{asked}\n{accept}".encode()).hexdigest()
+        return caching.key("github-etag", path, asked, accept)
 
     def _fetch(
         self,
@@ -577,10 +577,7 @@ class PullReadsMixin(GitHubClient):
         path and query of the next page, if any. Any status but 200 and 304 means `what` is not
         there for us."""
         key = self._cache_key(path, params, accept)
-        try:
-            kept = cache.get(key)
-        except Exception:  # a cache that is down must not take GitHub reads with it
-            kept = None
+        kept = caching.get(key)  # a cache that is down is a miss, never an error
         headers = {}
         if accept:
             headers["Accept"] = accept
@@ -597,10 +594,7 @@ class PullReadsMixin(GitHubClient):
         following = self._next_link(response, path)
         etag = response.headers.get("ETag")
         if etag and len(response.content) <= MAX_CACHED_BYTES:
-            try:
-                cache.set(key, (etag, data, following), ttl)
-            except Exception:
-                logger.warning("github etag cache could not store a reply")
+            caching.set(key, (etag, data, following), ttl)
         return data, following
 
     def _pages(

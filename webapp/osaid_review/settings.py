@@ -9,6 +9,8 @@ from pathlib import Path
 
 import environ
 
+from .cacheconfig import caches_from_url
+
 # BASE_DIR is webapp/, the Django project: its apps, settings, templates, static files, fixtures and
 # config. REPO_DIR is the repository's top, beside manage.py, where .env, data/ and the collected
 # static files are kept.
@@ -87,6 +89,14 @@ DATABASES = {
     "default": env.db_url("DATABASE_URL", default=f"sqlite:///{DATA_DIR / 'local.sqlite3'}")
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# The cache: each process's memory unless CACHE_URL names a shared server, such as
+# redis://cache:6379/0 (Django's built-in RedisCache, which needs the `redis` package). It holds
+# what GitHub said, never a token: see osaid_review/caching.py and cacheconfig.py.
+CACHES = caches_from_url(
+    env.str("CACHE_URL", default=""),
+    key_prefix=env.str("CACHE_KEY_PREFIX", default="osaid-review"),
+)
 
 AUTH_PASSWORD_VALIDATORS = []  # Nobody has a password: sign-in is by GitHub, or automatic locally
 
