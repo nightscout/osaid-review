@@ -31,7 +31,9 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def gh_mode(settings, local_mode, monkeypatch, clock):
-    """Live read with the CLI's session, the URLs routed for it, and a fresh live gateway."""
+    """Live read with the CLI's session, the URLs routed for it, and a fresh live gateway. No
+    `gh` is installed until a test says what it answers (FakeGh): the real one is never asked."""
+    monkeypatch.setattr(personal.shutil, "which", lambda name: None)
     settings.LOCAL_GITHUB_AUTH = "gh"
     settings.GITHUB_TOKEN = ""
     monkeypatch.setattr(github, "_live", None)
@@ -166,7 +168,11 @@ def test_a_signed_out_cli_signs_nobody_in_and_says_what_to_check(
     assert len(mocked.calls) == 0
 
 
-def test_there_is_no_switcher_or_simulated_outage_to_post_to(gh_mode, local_client):
+def test_there_is_no_switcher_or_simulated_outage_to_post_to(
+    gh_mode, local_client, monkeypatch, mocked
+):
+    FakeGh(monkeypatch, (0, CLI_TOKEN))
+    github_says(mocked)
     with pytest.raises(NoReverseMatch):
         reverse("local_switch")
     with pytest.raises(NoReverseMatch):
