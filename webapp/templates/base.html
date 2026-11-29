@@ -10,7 +10,7 @@
   <script src="{% static 'js/app.js' %}" defer></script>
 </head>
 <body>
-{% if local_mode %}
+{% if local_strip %}
   <div class="strip strip-{{ local_mode }}" role="status">{{ local_mode_label }}</div>
 {% endif %}
   <header class="app-head">
@@ -43,8 +43,8 @@
 {% block content %}{% endblock %}
   </main>
   <footer class="app-foot">
-{% if user.is_authenticated %}
-    <span>Signed in as {{ user.get_username }}{% if local_gh_identity %}, the GitHub CLI's account{% endif %}</span>
+{% if user.is_authenticated and not local_gh_identity %}
+    <span>Signed in as {{ user.get_username }}</span>
 {% endif %}
 {% if local_switcher %}
     <form method="post" action="{% url 'local_switch' %}" class="switcher" data-autosubmit>

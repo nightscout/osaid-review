@@ -8,8 +8,9 @@
 No configuration, beyond a signed-in GitHub CLI for the second. Each builds `.venv` from the
 locked requirements, migrates its SQLite database under `data/` and loads invented demo data.
 `run_local_testdata.sh` signs you in as an invented person; `run_local_gh.sh` as the GitHub CLI's
-account. A strip at the top of
-every page names the mode, so a screenshot is never mistaken for the deployed tool.
+account. With `run_local_testdata.sh` a strip at the top of every page names the mode, so a
+screenshot is never mistaken for the deployed tool; with `run_local_gh.sh` the pages look as they
+do deployed, with a strip only when starting a test starts a real run.
 
 ## Modes
 
@@ -34,7 +35,7 @@ or `gh auth switch` is picked up without a restart, and a signed-out CLI shows o
 GitHub being unreachable. `LOCAL_GITHUB_AUTH=gh` is what `run_local_gh.sh` sets for this; a
 `GITHUB_TOKEN` set without it is read instead, for running `manage.py` by hand.
 
-With the CLI's session you are the CLI's account, not an invented person: the footer says so, and
+With the CLI's session you are the CLI's account, not an invented person: the header names it, and
 there is no user switcher and no simulated outage. What you may do is read from GitHub with the
 CLI's token, by the projects' rules as the deployed tool reads them: a team rule asks GitHub
 whether you are in the team, and a permission rule asks about you as a collaborator, or, where

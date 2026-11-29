@@ -86,8 +86,12 @@ def test_the_browser_is_signed_in_as_the_clis_account(gh_mode, local_client, mon
     page = local_client.get("/runs/")
     assert page.status_code == 200
     html = page.content.decode()
-    assert f"Signed in as {ME}, the GitHub CLI's account" in html
-    assert 'class="switcher"' not in html  # nobody to switch to, no simulated outage
+    assert f'<div class="app-user">\n      <span>{ME}</span>' in html  # the header names them
+    # As the deployed tool looks: no local-mode strip, no footer line, nobody to switch to and
+    # no simulated outage
+    assert 'class="strip' not in html and "Local:" not in html
+    assert "Signed in as" not in html
+    assert 'class="switcher"' not in html
     users = get_user_model().objects
     assert users.filter(username=ME).exists()
     assert not users.filter(username="example-dev").exists()  # no invented person
@@ -135,8 +139,20 @@ def test_a_gh_auth_switch_signs_the_browser_in_as_the_other_account(
     assert local_client.session["access"]["login"] == ME
     clock.now += personal.GH_KEEP  # the CLI is asked again, and now names the other account
     page = local_client.get("/runs/").content.decode()
-    assert f"Signed in as {OTHER}," in page
+    assert f"<span>{OTHER}</span>" in page and f"<span>{ME}</span>" not in page
     assert local_client.session["access"]["login"] == OTHER
+
+
+def test_the_strip_stays_when_starting_a_test_starts_a_real_run(
+    gh_mode, local_client, local_mode, monkeypatch, mocked
+):
+    FakeGh(monkeypatch, (0, CLI_TOKEN))
+    github_says(mocked)
+    local_mode("live-runs")
+    page = local_client.get("/runs/").content.decode()
+    assert 'class="strip strip-live-runs"' in page
+    assert "starts real runs on real machines" in page
+    assert "Signed in as" not in page
 
 
 def test_a_signed_out_cli_signs_nobody_in_and_says_what_to_check(
