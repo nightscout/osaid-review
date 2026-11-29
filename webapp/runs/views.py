@@ -61,7 +61,7 @@ HEAD_NOTE = (
 # The start reads the pull request (and its repository) from GitHub there and then, and starts
 # nothing on a saved copy
 UNCONFIRMED = (
-    "GitHub couldn't confirm this pull request is still open, so nothing was started. "
+    "GitHub could not confirm this pull request is still open, so nothing was started. "
     "Try again in a moment."
 )
 
