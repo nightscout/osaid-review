@@ -185,5 +185,13 @@ class PullData:
     def steps(self, job_id: int) -> list[Step] | None:
         return self._read("steps", CHANGING, self._gateway.job_steps, self.repo, job_id)
 
-    def log_tail(self, job_id: int, max_lines: int = 80) -> str | None:
-        return self._read("log", CHANGING, self._gateway.job_log_tail, self.repo, job_id, max_lines)
+    def log_tail(self, job_id: int, max_lines: int = 80, *, finished: bool = False) -> str | None:
+        """A finished job's log does not change (a re-run is another job), so it is kept longer."""
+        return self._read(
+            "log",
+            FIXED if finished else CHANGING,
+            self._gateway.job_log_tail,
+            self.repo,
+            job_id,
+            max_lines,
+        )

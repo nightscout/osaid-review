@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -11,9 +11,11 @@ from github.fixtures import simulate_outage
 from github.gateway import (
     COMMENT,
     REVIEW,
+    Annotation,
     CheckRun,
     CommitChecks,
     StatusContext,
+    Step,
     Timeline,
     TimelineEvent,
 )
@@ -230,10 +232,14 @@ def test_agentic_runs_are_in_the_conversation_and_the_rail(local_client, spy):
 
 def test_the_rail_says_where_a_failed_check_broke_and_lists_its_errors(local_client, spy):
     rail = page(local_client, HAND).split('<aside class="pr-rail')[1]
-    assert "Failed at “Run SwiftLint”, 1m 12s" in rail
+    assert "Failed at “Run SwiftLint”</span>" in rail
+    assert '<span class="check-took">1m 12s</span>' in rail  # beside the name, never split
     assert "<summary>2 errors</summary>" in rail
-    assert "LastContactRow.swift:22</span>Line should be 120 characters" in rail
-    assert "Running, " in rail and "4 passed" in rail
+    assert (
+        '<span class="annot-file">LastContactRow.swift</span><span>:22</span></span>'
+        "Line should be 120"
+    ) in rail
+    assert '<span class="check-meta">Running</span>' in rail and "4 passed" in rail
     assert "Not tested yet." in rail
 
 
@@ -252,7 +258,7 @@ def test_a_failed_check_with_no_step_or_errors_still_says_it_failed(local_client
     pr = PullRequest(repo=info.repo, number=info.number, head_sha=info.head_sha)
     checks = CommitChecks("a" * 40, (), (StatusContext("legacy", "failure", "", "", None),))
     built = rail.build(PullData(pr, spy), summarise(checks))
-    assert [(row.meta, row.errors) for row in built.attention] == [("Failed", ())]
+    assert [(row.word, row.errors) for row in built.attention] == [("Failed", ())]
     assert rail.build(PullData(pr, spy), None) is None
 
 
@@ -267,6 +273,103 @@ def test_only_the_first_five_failures_are_looked_into(local_client, spy):
     spy.reset()
     built = rail.build(PullData(pr, spy), summarise(CommitChecks("a" * 40, runs, ())))
     assert len(built.attention) == 8 and spy.count("job_steps") == rail.LIMIT
+
+
+# A build that, as Swift on Linux does, writes its errors only to the log: GitHub's one
+# annotation is its own "exit code" note. Invented paths.
+SWIFT_LOG = [
+    "[12/40] Compiling ExampleKit Clock.swift",
+    "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Clock.swift:12:9: error: cannot assign to"
+    " property: 'zone' setter is inaccessible",
+    " 12 |         schedule.zone = zone",
+    "    |                  `- error: cannot assign to property: 'zone' setter is inaccessible",
+    "[13/40] Compiling ExampleKit Pump.swift",
+    "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Clock.swift:12:9: error: cannot assign to"
+    " property: 'zone' setter is inaccessible",
+    "/__w/ExampleKit/ExampleKit/Sources/ExampleKit/Pump/Pump.swift:2172:42: error: value of type"
+    " 'Pump' has no member 'reading'",
+    "##[error]Process completed with exit code 1.",
+]
+
+
+class FailedBuild(Spy):
+    """The invented GitHub, except that every commit's one check is a failed build whose errors
+    are only in its log."""
+
+    def __init__(self, inner, log=SWIFT_LOG):
+        super().__init__(inner)
+        self.log = "\n".join(log)
+        self.now = datetime.now(tz=UTC)
+
+    def commit_checks(self, full_name, sha):
+        run = CheckRun(
+            81000, "Linux / plain build + tests", "CI", "completed", "failure",
+            self.now - timedelta(seconds=70), self.now, "", True, 1,
+        )  # fmt: skip
+        return CommitChecks(sha, (run,), ())
+
+    def check_annotations(self, full_name, check_id):
+        return [Annotation(".github", 1472, 1472, "failure", "Process completed with exit code 1.")]
+
+    def job_steps(self, full_name, job_id):
+        return [
+            Step(7, "Build, including test targets", "completed", "failure", self.now, self.now)
+        ]
+
+    def job_log_tail(self, full_name, job_id, max_lines=80):
+        self.calls.append(("job_log_tail", full_name, job_id))
+        return self.log
+
+
+def test_errors_only_in_the_log_are_read_from_it_and_githubs_exit_code_note_is_left_out(
+    local_client, use_gateway
+):
+    use_gateway(FailedBuild(hand_gateway()))
+    rail = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    assert "Failed at “Build, including test targets”</span>" in rail
+    assert '<span class="check-took">1m 10s</span>' in rail
+    assert "<summary>2 errors</summary>" in rail  # the repeated one counted once
+    assert (
+        'title="Sources/ExampleKit/Clock.swift:12"><span class="annot-file">Clock.swift</span>'
+        "<span>:12</span></span>cannot assign to property: &#x27;zone&#x27; setter is inaccessible"
+    ) in rail
+    assert (
+        'title="Sources/ExampleKit/Pump/Pump.swift:2172"><span class="annot-file">Pump.swift</span>'
+        "<span>:2172</span></span>value of type &#x27;Pump&#x27; has no member &#x27;reading&#x27;"
+    ) in rail
+    assert "exit code" not in rail and ".github" not in rail
+    assert "more on the Checks tab" not in rail
+
+
+def test_beyond_three_errors_the_rail_says_how_many_more_are_on_the_checks_tab(
+    local_client, use_gateway
+):
+    log = [
+        f"/__w/ExampleKit/ExampleKit/Sources/File{n}.swift:{n}:1: error: problem {n}"
+        for n in range(5)
+    ]
+    use_gateway(FailedBuild(hand_gateway(), log))
+    shown = page(local_client, HAND).split('<aside class="pr-rail')[1]
+    errors = shown.split('<details class="annots">')[1].split("</details>")[0]
+    assert "<summary>5 errors</summary>" in errors
+    assert errors.count("<li>") == rail.SHOWN
+    assert (
+        "File0.swift</span><span>:0</span></span>problem 0" in errors and "problem 3" not in errors
+    )
+    assert "2 more on the Checks tab</a>" in errors and "check=" in errors
+
+
+def test_only_the_first_three_failures_have_their_log_read(local_client, spy):
+    info = spy.inner.get_pull("jwoglom/TandemKit", 9004)
+    pr = PullRequest(repo=info.repo, number=info.number, head_sha=info.head_sha)
+    now = datetime.now(tz=UTC)
+    runs = tuple(
+        CheckRun(70000 + i, f"job {i}", "ci", "completed", "failure", now, now, "", True, 0)
+        for i in range(8)
+    )
+    spy.reset()
+    rail.build(PullData(pr, spy), summarise(CommitChecks("a" * 40, runs, ())))
+    assert spy.count("job_log_tail") == rail.LOG_LIMIT
 
 
 # ---------------------------------------------------------------- old addresses and tabs

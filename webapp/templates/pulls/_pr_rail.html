@@ -12,16 +12,19 @@
           <li class="check-row">
             <span class="ci ci-{{ row.item.glyph }}"><span class="sr-only">{{ row.item.word }}</span></span>
             <div>
-              <a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.item.full_name }}</a>
-              <span class="check-meta">{{ row.meta }}</span>
+              <div class="check-head"><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.item.full_name }}</a>{% if row.item.took %}<span class="check-took">{{ row.item.took }}</span>{% endif %}</div>
+              <span class="check-meta">{{ row.word }}</span>
 {% if row.errors %}
               <details class="annots">
-                <summary>{{ row.errors|length }} error{{ row.errors|length|pluralize }}</summary>
+                <summary>{{ row.found }} error{{ row.found|pluralize }}</summary>
                 <ul>
 {% for error in row.errors %}
-                  <li><span class="mono">{{ error.path }}:{{ error.start_line }}</span>{{ error.message }}</li>
+                  <li>{% if error.where %}<span class="mono annot-where" title="{{ error.full_where }}"><span class="annot-file">{{ error.file }}</span><span>:{{ error.line }}</span></span>{% endif %}{{ error.message }}</li>
 {% endfor %}
                 </ul>
+{% if row.more %}
+                <a class="annots-more" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.more }} more on the Checks tab</a>
+{% endif %}
               </details>
 {% endif %}
             </div>
@@ -33,7 +36,7 @@
               <summary>{% if rail.passed_count %}<span class="ci ci-success">{{ rail.passed_count }} passed</span>{% endif %}{% if rail.skipped_count %} <span class="ci ci-skipped">{{ rail.skipped_count }} skipped</span>{% endif %}</summary>
               <ul class="checks">
 {% for item in rail.passed %}
-                <li class="check-row"><span class="ci ci-{{ item.glyph }}"><span class="sr-only">{{ item.word }}</span></span><div><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ item.key|urlencode }}">{{ item.full_name }}</a>{% if item.took %}<span class="check-meta">{{ item.took }}</span>{% endif %}</div></li>
+                <li class="check-row"><span class="ci ci-{{ item.glyph }}"><span class="sr-only">{{ item.word }}</span></span><div class="check-head"><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ item.key|urlencode }}">{{ item.full_name }}</a>{% if item.took %}<span class="check-took">{{ item.took }}</span>{% endif %}</div></li>
 {% endfor %}
               </ul>
             </details>

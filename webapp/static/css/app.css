@@ -281,11 +281,22 @@ label { font-weight: 600; }
 .check-name { display: block; color: var(--ink); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .check-name:hover, .check-name:focus-visible { text-decoration: underline; color: var(--accent); }
 .check-meta { display: block; color: var(--muted); font-size: 12.5px; }
+/* The name, and how long it took on the right of its first line, never split */
+.check-head { display: flex; align-items: baseline; gap: 10px; }
+.check-head > .check-name { flex: 1 1 auto; min-width: 0; }
+.check-took { flex: none; color: var(--muted); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .annots { margin-top: 4px; }
 .annots summary, details.passed summary, .ci-commit summary, .tl-bot summary { cursor: pointer; }
 .annots summary { font-size: 12.5px; font-weight: 600; color: var(--bad); }
 .annots ul { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--bad-bg); display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .annots .mono { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+/* file:line on one line: a long file name ends in "…" (the whole path is its title), the line
+   number is always shown */
+.annots .annot-where { display: flex; min-width: 0; overflow-wrap: normal; }
+.annot-file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.annot-where > :last-child { flex: none; }
+.annots li { overflow-wrap: anywhere; }
+.annots-more { display: inline-block; margin: 6px 0 0 12px; font-size: 12.5px; }
 details.passed > .checks { margin-top: 10px; }
 
 /* A post: the description, a comment, a review's text */

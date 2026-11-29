@@ -158,7 +158,7 @@ def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
             steps = step_rows(found or ())
             if run.annotation_count:
                 annotations = data.annotations(run.id, finished=done) or []
-            if done and (tail := data.log_tail(run.id)):
+            if done and (tail := data.log_tail(run.id, finished=True)):
                 failed = next((s for s in found or () if _step_state(s) == "failure"), None)
                 log_title = f"End of the log of “{failed.name if failed else run.name}”"
                 log = log_html(tail)
