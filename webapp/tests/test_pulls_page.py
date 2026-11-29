@@ -118,15 +118,18 @@ def test_a_pull_request_in_a_repository_of_no_project_is_not_found(local_client,
 def test_the_pull_request_is_fetched_once_and_saved_then_read_again_when_old(
     local_client, spy, clock
 ):
+    """(How many reads that takes is in test_pulls_reads.py: offline mode keeps no copy of
+    GitHub's answers between reads, so it reads the invented GitHub freely.)"""
     assert not PullRequest.objects.exists()
     page(local_client, "/pr/nightscout/nocturne/9020/")
-    assert spy.count("get_pull") == 1
-    assert PullRequest.objects.get().number == 9020
+    saved = PullRequest.objects.get()
+    assert saved.number == 9020 and saved.seen_at == clock.current
+    clock.advance(60)
     page(local_client, "/pr/nightscout/nocturne/9020/")
-    assert spy.count("get_pull") == 1
-    clock.advance(181)
+    assert PullRequest.objects.get().seen_at == saved.seen_at  # fresh: not saved again
+    clock.advance(121)
     page(local_client, "/pr/nightscout/nocturne/9020/")
-    assert spy.count("get_pull") == 2
+    assert PullRequest.objects.get().seen_at == clock.current  # old: read again and saved
     # with GitHub gone the saved copy is shown
     clock.advance(1000)
     local_client.get("/strategies/")

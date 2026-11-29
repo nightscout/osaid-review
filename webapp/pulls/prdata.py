@@ -63,16 +63,19 @@ class PullData:
 
     # ---- reading, once per request and briefly across requests
 
-    def _read(self, name: str, seconds: int, call: Callable[..., T], *args: Any) -> T | None:
-        memo_key = (name, *args)
-        if memo_key in self._memo:
-            return self._memo[memo_key]
-        key = (
+    def _key(self, name: str, args: tuple) -> str:
+        return (
             "pulldata:"
             + hashlib.sha256(
                 repr((self.repo.lower(), self.number, name, args)).encode()
             ).hexdigest()
         )
+
+    def _read(self, name: str, seconds: int, call: Callable[..., T], *args: Any) -> T | None:
+        memo_key = (name, *args)
+        if memo_key in self._memo:
+            return self._memo[memo_key]
+        key = self._key(name, args)
         value = cache.get(key, _MISSING) if self._keep else _MISSING
         if value is _MISSING and self.unavailable:
             # GitHub already failed once in this request: a hanging GitHub would otherwise cost
@@ -106,6 +109,15 @@ class PullData:
             sync.store_pull(detail.info)
             self.pr.refresh_from_db()
         return detail
+
+    def keep_detail(self, detail: PullDetail) -> None:
+        """Take a detail read elsewhere, just now, as `detail()`'s own answer, so the page does
+        not read the same address again: lookup.load_pull reads the pull request this way when
+        the saved copy is old, and hands its answer over."""
+        args = (self.repo, self.number)
+        self._memo[("detail", *args)] = detail
+        if self._keep:
+            cache.set(self._key("detail", args), detail, DETAIL)
 
     def _is_behind(self, info: PullInfo) -> bool:
         saved = self.pr

@@ -8,6 +8,7 @@ from github.gateway import Gateway
 from . import membership, sync
 from .membership import Listings, Resolution, resolve
 from .models import PullRequest
+from .prdata import PullData
 
 
 class Unconfirmed(Exception):
@@ -25,6 +26,14 @@ def _saved(repo: str, number: int) -> PullRequest | None:
     return PullRequest.objects.filter(repo__iexact=repo, number=number).first()
 
 
+def _read(resolution: Resolution, number: int, gateway: Gateway) -> PullRequest:
+    """The pull request from GitHub now, saved, and its answer handed to the page's reads."""
+    detail = gateway.get_pull_detail(resolution.repo, number)
+    pr = sync.store_pull(detail.info)
+    PullData(pr, gateway).keep_detail(detail)
+    return pr
+
+
 def load_pull(
     resolution: Resolution,
     number: int,
@@ -38,17 +47,22 @@ def load_pull(
     copy and GitHub cannot be reached; with a saved copy, a failed read keeps it, and marks it
     `saved_copy`.
 
+    The read is the one the pull request's page makes for itself (PullData.detail: the full
+    pull request, asked with the ETag of the last answer, so an unchanged one costs nothing),
+    and its answer is handed to the page, which then does not ask again.
+
     `strict` (the start of a run) always reads from GitHub and never keeps the saved copy: any
-    failure raises Unconfirmed."""
+    failure raises Unconfirmed. Its read is never answered from the page's copy either; GitHub
+    is asked each time (an ETag only lets it answer "unchanged")."""
     pr = _saved(resolution.repo, number)
     if strict:
         try:
-            return sync.store_pull(gateway.get_pull(resolution.repo, number))
+            return _read(resolution, number, gateway)
         except (GitHubUnavailable, NotFound):
             raise Unconfirmed(resolution, pr) from None
     if pr is None or (pr.is_open and (force or sync.is_stale_at(pr.seen_at))):
         try:
-            pr = sync.store_pull(gateway.get_pull(resolution.repo, number))
+            pr = _read(resolution, number, gateway)
         except NotFound:
             if pr is None:
                 raise Http404("No such pull request.") from None
