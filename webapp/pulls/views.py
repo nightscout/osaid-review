@@ -1,6 +1,6 @@
 import contextlib
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 from django.conf import settings
 from django.db.models import Case, Q, When
@@ -14,7 +14,7 @@ from registry import describe, get_registry
 
 from . import clock, listing, sync, text
 from .listing import Filters, make_row
-from .membership import Listings, Resolution, resolve
+from .membership import Listings, Resolution, could_belong, resolve
 from .models import PullRequest
 
 # The one pattern a pasted link is matched against, whole. ASCII only: GitHub names are, and
@@ -175,9 +175,11 @@ def _cached_forks(request: HttpRequest, force: bool) -> list[RepoInfo] | None:
     ):
         return None
     try:
-        return [RepoInfo(**row) for row in stored["forks"]]
+        forks = [RepoInfo(**row) for row in stored["forks"]]
     except (KeyError, TypeError):
         return None
+    # the session keeps JSON, so the parents come back as a list
+    return [f if f.parents is None else replace(f, parents=tuple(f.parents)) for f in forks]
 
 
 def _own_forks(request: HttpRequest, gateway, force: bool) -> list[RepoInfo]:
@@ -202,11 +204,14 @@ def _forks(request: HttpRequest, gateway, force: bool) -> dict:
     login = _login(request)
     listings = Listings.load(registry, gateway)
     infos = sorted(_own_forks(request, gateway, force), key=lambda f: f.full_name.lower())
+    # Only the forks that can belong are looked up: GitHub named each one's parents with it, so
+    # the others (all of them, when no project takes forks) cost nothing
     resolved = [
-        (info, resolve(info.full_name, known=info, listings=listings, gateway=gateway))
+        resolve(info.full_name, known=info, listings=listings, gateway=gateway)
         for info in infos
+        if could_belong(info, listings)
     ]
-    inside = [res for _, res in resolved if res.members]
+    inside = [res for res in resolved if res.members]
     readable = [res.repo for res in inside if res.readable]
     sync.refresh(readable, force=force, gateway=gateway)
     pulls = listing.open_pulls(readable)

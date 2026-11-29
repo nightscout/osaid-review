@@ -10,7 +10,7 @@ survives from one request to the next in a running development server.
 
 import hashlib
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,7 @@ from osaid_review import caching
 
 from .fixture_pulls import FixturePullReads
 from .gateway import (
+    MAX_PARENTS,
     PERMISSION_LEVELS,
     CannotCheck,
     GitHubUnavailable,
@@ -255,10 +256,23 @@ class FixtureGateway(FixturePullReads):
     def user_forks(self, login: str, user_token: str | None) -> list[RepoInfo]:
         self._down()
         return [
-            r.info
+            replace(r.info, parents=self._parents(r.info))
             for r in self._repos.values()
             if _same(r.info.owner, login) and r.info.fork and (not r.info.private or r.installed)
         ]
+
+    def _parents(self, info: RepoInfo) -> tuple[str, ...]:
+        """The parents GitHub's forks query names along with a fork: the parent, then each
+        one's parent while it can be read, at most MAX_PARENTS."""
+        names: list[str] = []
+        parent = info.parent
+        while parent and len(names) < MAX_PARENTS:
+            names.append(parent)
+            above = self._repos.get(parent.lower())
+            if above is None or (above.info.private and not above.installed):
+                break
+            parent = above.info.parent
+        return tuple(names)
 
     def team_membership(self, org: str, team_slug: str, login: str) -> bool:
         self._down()

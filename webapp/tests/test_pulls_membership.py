@@ -1,13 +1,17 @@
 """Which projects a repository belongs to: listed, or through its nearest listed ancestor."""
 
+from dataclasses import replace
+
 import pytest
 
 from github import GitHubUnavailable
 from github.fixtures import simulate_outage
-from pulls.membership import Member, resolve
+from pulls.membership import Listings, Member, could_belong, resolve
 from pulls.models import KnownRepo
 from tests.pulls_helpers import (
     FORKS_ON,
+    NO_FORKS,
+    NO_LOOP_TEST,
     PRIVATE_FORKS_ON,
     Spy,
     gateway_from,
@@ -196,3 +200,71 @@ def test_member_lookup_by_project(spy, forks_on):
     assert shared.member("loop") == Member("loop", "other", "jwoglom/TandemKit")
     assert shared.member("nocturne") is None
     assert shared.project_keys == ("trio", "loop")
+
+
+# ---------------------------------------------------------------- parents GitHub already named
+
+
+def with_parents(spy, name):
+    """The repository as the forks query describes it: with its parents."""
+    info = spy.inner._repos[name.lower()].info
+    return replace(info, parents=spy.inner._parents(info))
+
+
+@pytest.mark.parametrize(
+    "name", ["someone-else/Trio", "chain/a", "chain/e", "chain/c", "example-dev/LoopKit"]
+)
+def test_named_parents_give_the_walks_answer_with_no_call(spy, forks_on, name):
+    walked = resolve(name)
+    walked_row = KnownRepo.objects.get(full_name=name)
+    walked_chain, walked_ancestor = walked_row.chain, walked_row.ancestor
+    KnownRepo.objects.all().delete()
+    spy.reset()
+    told = resolve(name, known=with_parents(spy, name))
+    assert spy.count("get_repo") == 0
+    assert members(told) == members(walked)
+    row = KnownRepo.objects.get(full_name=name)
+    assert (row.chain, row.ancestor) == (walked_chain, walked_ancestor)
+
+
+def test_a_private_fork_is_still_asked_about_but_its_named_parents_are_not(spy, forks_on):
+    name = "sample-contributor/private-kit"
+    resolved = resolve(name, known=with_parents(spy, name))
+    assert [c[:2] for c in spy.calls if c[0] == "get_repo"] == [("get_repo", name)]
+    assert resolved.readable and members(resolved)
+
+
+def test_parents_that_do_not_start_at_the_parent_are_not_trusted(spy, forks_on):
+    info = replace(spy.inner.get_repo("someone-else/Trio"), parents=("x/y",))
+    spy.reset()
+    assert members(resolve("someone-else/Trio", known=info)) == {
+        ("trio", "root", "nightscout/Trio")
+    }
+    assert spy.count("get_repo") == 1  # walked as before
+
+
+def test_could_belong_answers_from_what_github_said_alone(spy, use_registry):
+    use_registry(PRIVATE_FORKS_ON)
+    listings = Listings.load()
+    spy.reset()
+    assert could_belong(with_parents(spy, "chain/a"), listings)  # three steps up: Trio's root
+    assert not could_belong(with_parents(spy, "chain/e"), listings)  # four
+    assert could_belong(with_parents(spy, "example-dev/Trio"), listings)
+    assert not could_belong(with_parents(spy, "example-dev/sample-chart-lib"), listings)
+    assert could_belong(spy.inner.get_repo("chain/e"), listings)  # parents not named: maybe
+    assert could_belong(spy.inner.get_repo("nightscout/Trio"), listings)  # listed itself
+    # the nearest listed ancestor decides: Trio's, and Trio takes no forks here
+    use_registry(with_private_kit(NO_LOOP_TEST))
+    listings = Listings.load()
+    assert not could_belong(with_parents(spy, "example-dev/LoopKit"), listings)
+    assert could_belong(with_parents(spy, "example-dev/UpstreamKit"), listings)  # Loop's
+    assert spy.count("get_repo") == 0
+
+
+def test_with_no_project_taking_forks_only_a_listed_repository_could_belong(spy, use_registry):
+    use_registry(NO_FORKS)
+    listings = Listings.load()
+    assert not listings.any_take_forks
+    assert not could_belong(with_parents(spy, "example-dev/Trio"), listings)
+    assert not could_belong(spy.inner.get_repo("example-dev/nocturne"), listings)
+    assert could_belong(spy.inner.get_repo("loopandlearn/LoopKit"), listings)  # listed, a fork

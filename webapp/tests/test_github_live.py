@@ -464,6 +464,45 @@ def test_user_forks_uses_the_given_token_in_place_of_the_personal_one(gw, mocked
     assert mocked.calls[0].request.headers["Authorization"] == "Bearer ghu_theirs"
 
 
+def test_the_forks_query_names_each_forks_parents_as_far_up_as_resolution_walks(gw, mocked):
+    from pulls.membership import MAX_STEPS
+
+    deep = fork_node("example-dev/Deep")
+    deep["parent"] = {
+        "nameWithOwner": "middle/Loop",
+        "parent": {"nameWithOwner": "LoopKit/Loop", "parent": {"nameWithOwner": "top/Loop"}},
+    }
+    hidden = fork_node("example-dev/Hidden")
+    hidden["parent"] = {"nameWithOwner": "middle/Kit", "parent": None}  # not visible above
+    odd = fork_node("example-dev/Odd")
+    odd["parent"] = {"nameWithOwner": "middle/Odd", "parent": {"nameWithOwner": "not a name"}}
+    orphan = fork_node("example-dev/Orphan")
+    orphan["parent"] = None
+    mocked.post(
+        f"{API}/graphql",
+        json={"data": {"viewer": {"repositories": {"nodes": [deep, hidden, odd, orphan]}}}},
+    )
+    forks = gw.user_forks("x", None)
+    assert [(f.parent, f.parents) for f in forks] == [
+        ("middle/Loop", ("middle/Loop", "LoopKit/Loop", "top/Loop")),
+        ("middle/Kit", ("middle/Kit",)),
+        ("middle/Odd", ("middle/Odd",)),
+        (None, ()),
+    ]
+    assert len(mocked.calls) == 1
+    query = json.loads(mocked.calls[0].request.body)["query"]
+    assert query.count("parent {") == MAX_STEPS == 3
+
+
+def test_forks_found_without_graphql_leave_their_parents_to_be_asked(gw, mocked):
+    mocked.post(f"{API}/graphql", status=502)
+    rest_fallback(mocked)
+    forks = gw.user_forks("x", None)
+    assert [(f.full_name, f.parent, f.parents) for f in forks] == [
+        ("example-dev/Loop", "LoopKit/Loop", None)
+    ]
+
+
 def test_the_forks_query_orders_by_the_latest_push(gw, mocked):
     mocked.post(
         f"{API}/graphql",

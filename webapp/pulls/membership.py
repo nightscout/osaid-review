@@ -4,23 +4,26 @@ A repository belongs to every project that lists it, in the role it is listed wi
 project lists belongs through its nearest ancestor (its parent, then that one's parent, at most
 three steps) that some project lists, in the ancestor's role, to the projects that have
 `forks = true`. The nearest listed ancestor wins, not the root of the fork network. What GitHub
-said about the repository and its parents is saved, so the walk happens once.
+said about the repository and its parents is saved, so the walk happens once, and it takes no
+call at all when GitHub already named the parents (RepoInfo.parents, as the forks query does).
+`could_belong` answers from those alone, so a person's forks that cannot belong to any project
+are never looked up.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from django.conf import settings
 
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
-from github.gateway import Gateway
+from github.gateway import MAX_PARENTS, Gateway
 from registry import get_registry
 from registry.model import Registry, same_repo
 
 from . import clock, discovery
 from .models import KnownRepo
 
-MAX_STEPS = 3
+MAX_STEPS = MAX_PARENTS  # 3
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,10 @@ class Listings:
         forks."""
         return [m for m in self.listing(ancestor) if self.registry.project(m.project).forks]
 
+    @property
+    def any_take_forks(self) -> bool:
+        return any(project.forks for project in self.registry.projects)
+
 
 def _members(chain: list[str], repo: str, listings: Listings) -> list[Member]:
     own = listings.listing(repo)
@@ -83,10 +90,29 @@ def _members(chain: list[str], repo: str, listings: Listings) -> list[Member]:
     return []
 
 
+def _known_parents(info: RepoInfo | None) -> tuple[str, ...] | None:
+    """The parents GitHub named along with the repository, if it did and they start at its
+    parent."""
+    if info is None or info.parents is None:
+        return None
+    parents = tuple(info.parents)
+    if (parents[0] if parents else None) != info.parent:
+        return None
+    return parents
+
+
 def _walk(info: RepoInfo | None, listings: Listings, gateway: Gateway) -> tuple[list[str], str]:
     """The parents of a repository, nearest first, stopping at the first that a project lists.
-    Returns (chain, nearest listed ancestor or "")."""
+    Returns (chain, nearest listed ancestor or ""). Parents GitHub already named are not asked
+    for again."""
     chain: list[str] = []
+    known = _known_parents(info)
+    if known is not None:
+        for parent in known[:MAX_STEPS]:
+            chain.append(parent)
+            if listings.listing(parent):
+                return chain, parent
+        return chain, ""
     parent = info.parent if info else None
     while parent and len(chain) < MAX_STEPS:
         chain.append(parent)
@@ -99,6 +125,23 @@ def _walk(info: RepoInfo | None, listings: Listings, gateway: Gateway) -> tuple[
         except NotFound:
             break
     return chain, ""
+
+
+def could_belong(info: RepoInfo, listings: Listings) -> bool:
+    """Whether a repository can belong to a project, from what GitHub said with it and no call:
+    a project lists it; or some project takes forks and it is a fork whose parents, where GitHub
+    named them, lead to a listed ancestor that gives a membership. Unnamed parents: it can."""
+    if listings.listing(info.full_name):
+        return True
+    if not info.parent or not listings.any_take_forks:
+        return False
+    known = _known_parents(info)
+    if known is None:
+        return True
+    for parent in known[:MAX_STEPS]:
+        if listings.listing(parent):
+            return bool(listings.through(parent))  # the nearest one decides
+    return False
 
 
 def _is_fresh(row: KnownRepo) -> bool:
@@ -155,6 +198,8 @@ def resolve(
     try:
         if known is None or known.private:
             info = gateway.get_repo(full_name)
+            if _known_parents(known) is not None and info.parent == known.parent:
+                info = replace(info, parents=known.parents)  # still true: not asked again
     except NotFound:
         readable = False  # `info` stays what the caller knew, if anything
     except GitHubUnavailable:

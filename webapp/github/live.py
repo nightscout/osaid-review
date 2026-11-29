@@ -31,6 +31,7 @@ from .client import (  # noqa: F401  (re-exported: other modules import these fr
     valid_name,
 )
 from .gateway import (
+    MAX_PARENTS,
     CannotCheck,
     GitHubUnavailable,
     NotFound,
@@ -54,6 +55,8 @@ _PERMISSION_FLAGS = (
     ("pull", "read"),
 )
 
+# Each fork with its parents to MAX_PARENTS (not a connection: still 1 point), so that "Your
+# repositories" can tell which forks belong to a project without asking about each parent.
 _FORKS_QUERY = """
 query {
   viewer {
@@ -66,7 +69,7 @@ query {
         isFork
         url
         defaultBranchRef { name }
-        parent { nameWithOwner }
+        parent { nameWithOwner parent { nameWithOwner parent { nameWithOwner } } }
         owner { login }
       }
     }
@@ -87,6 +90,22 @@ def _file_path(path: str) -> str:
 
 def _when(value: str) -> datetime:
     return datetime.fromisoformat(value)
+
+
+def _parents(node: dict[str, Any]) -> tuple[str, ...]:
+    """The chain of `parent { nameWithOwner parent { ... } }` in a forks query node, nearest
+    first. A parent GitHub does not show (null), or a name that is not one, ends it."""
+    names: list[str] = []
+    parent = node.get("parent")
+    while isinstance(parent, dict) and len(names) < MAX_PARENTS:
+        name = parent.get("nameWithOwner")
+        try:
+            split_repo(name)
+        except NotFound:
+            break
+        names.append(name)
+        parent = parent.get("parent")
+    return tuple(names)
 
 
 class LiveGateway(PullReadsMixin):
@@ -317,16 +336,17 @@ class LiveGateway(PullReadsMixin):
             for node in nodes:
                 if not node or not node.get("isFork"):
                     continue
-                parent = (node.get("parent") or {}).get("nameWithOwner")
+                parents = _parents(node)
                 forks.append(
                     RepoInfo(
                         full_name=node["nameWithOwner"],
                         private=bool(node["isPrivate"]),
                         fork=True,
-                        parent=parent,
+                        parent=parents[0] if parents else None,
                         default_branch=(node.get("defaultBranchRef") or {}).get("name") or "main",
                         html_url=node["url"],
                         owner=node["owner"]["login"],
+                        parents=parents,
                     )
                 )
             return forks[:FORK_LIMIT]

@@ -28,6 +28,17 @@ NO_LOOP_TEST = _without_loops_strategy(SHIPPED_CONFIG.read_text())
 # Those projects with fork support on for all of them
 FORKS_ON = NO_LOOP_TEST.replace("forks = false", "forks = true")
 
+
+def _no_forks(text: str) -> str:
+    """The shipped projects with every one's forks off (Nocturne's are on unless it says)."""
+    anchor = 'discover = "none"'
+    assert text.count(anchor) == 1
+    return text.replace(anchor, f"forks = false\n{anchor}")
+
+
+# The shipped projects, none of which takes forks
+NO_FORKS = _no_forks(SHIPPED_CONFIG.read_text())
+
 # A strategy for the second project, so one repository (listed by both) offers two, each with its
 # own access rule
 SECOND_STRATEGY = """

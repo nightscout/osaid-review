@@ -54,6 +54,11 @@ def at_least(actual: str, wanted: str) -> bool:
     )
 
 
+# How far up a fork's parents are followed: fork resolution (pulls.membership) walks no further,
+# and user_forks says this many along with each fork (RepoInfo.parents)
+MAX_PARENTS = 3
+
+
 @dataclass(frozen=True)
 class RepoInfo:
     full_name: str
@@ -63,6 +68,10 @@ class RepoInfo:
     default_branch: str
     html_url: str
     owner: str
+    # The parent, its parent and so on, nearest first, at most MAX_PARENTS, when GitHub said them
+    # along with the repository (user_forks does); a parent that cannot be read ends it. None
+    # when they were not said, and are asked for one at a time.
+    parents: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -112,8 +121,8 @@ class CoreReads(Protocol):
     def get_pull(self, full_name: str, number: int) -> PullInfo: ...
 
     def user_forks(self, login: str, user_token: str | None) -> list[RepoInfo]:
-        """Repositories the person owns that are forks. A private one only where the app is
-        installed."""
+        """Repositories the person owns that are forks, each with its `parents`. A private one
+        only where the app is installed."""
         ...
 
     def team_membership(self, org: str, team_slug: str, login: str) -> bool:

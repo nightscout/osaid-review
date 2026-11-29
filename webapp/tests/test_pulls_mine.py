@@ -5,7 +5,9 @@ import re
 import pytest
 
 from github.fixtures import FixtureGateway, simulate_outage
+from pulls.models import KnownRepo
 from tests.pulls_helpers import (
+    NO_FORKS,
     PRIVATE_WITH_ALL_STRATEGIES,
     WITH_ALL_STRATEGIES,
     Spy,
@@ -194,6 +196,80 @@ def test_a_person_with_no_forks_in_any_project_is_told_so(local_client, use_regi
     html = mine(local_client)
     assert "None of your repositories is a fork of a project's repository." in html
     assert "Private forks are listed once" in html  # the standing note is always there
+
+
+def test_with_no_project_taking_forks_no_fork_is_looked_up(local_client, use_registry, spy):
+    use_registry(NO_FORKS)
+    html = mine(local_client)
+    assert "None of your repositories is a fork of a project's repository." in html
+    assert spy.count("user_forks") == 1
+    assert [c[0] for c in spy.calls if c[0] in ("get_repo", "list_open_pulls")] == []
+    assert not KnownRepo.objects.exists()
+
+
+def test_a_fork_a_project_lists_itself_is_shown_when_no_project_takes_forks(
+    local_client, use_registry, spy
+):
+    extra = 'extra_repos = ["jwoglom/TandemKit"]'
+    use_registry(
+        NO_FORKS.replace(extra, 'extra_repos = ["jwoglom/TandemKit", "example-dev/Trio"]', 1)
+    )
+    html = mine(local_client)
+    assert chips(html) == [("example-dev/Trio", "nightscout/Trio")]
+    assert "Try a compact layout for the bolus sheet" in row(html, 12)
+    assert spy.count("get_repo") == 0
+    assert list(KnownRepo.objects.values_list("full_name", flat=True)) == ["example-dev/Trio"]
+
+
+def fork_of_a_fork_gateway():
+    """The shipped data, and a fork of the person's whose parent is itself a fork of Trio."""
+    data = shipped_data()
+    data["repos"] += [
+        {"full_name": "example-dev/Trio-twice", "parent": "another-org/Trio"},
+        {"full_name": "another-org/Trio", "parent": "nightscout/Trio"},
+    ]
+    return Spy(gateway_from(data))
+
+
+def test_each_forks_parents_come_with_the_one_forks_query(local_client, use_registry, use_gateway):
+    use_registry(WITH_ALL_STRATEGIES)  # every project takes forks
+    spy = use_gateway(fork_of_a_fork_gateway())
+    html = mine(local_client)
+    assert chips(html) == [
+        ("example-dev/nocturne", "nightscout/nocturne"),
+        ("example-dev/Trio", "nightscout/Trio"),
+        ("example-dev/Trio-twice", "another-org/Trio"),
+    ]
+    assert spy.count("user_forks") == 1 and spy.count("get_repo") == 0  # no parent asked about
+    twice = KnownRepo.objects.get(full_name="example-dev/Trio-twice")
+    assert (twice.chain, twice.ancestor) == (
+        ["another-org/Trio", "nightscout/Trio"],
+        "nightscout/Trio",
+    )
+    # forks that cannot belong to any project are not looked up at all
+    assert sorted(KnownRepo.objects.values_list("full_name", flat=True)) == [
+        "example-dev/Trio",
+        "example-dev/Trio-twice",
+        "example-dev/nocturne",
+    ]
+    # the forks kept in the session still carry their parents
+    KnownRepo.objects.all().delete()
+    spy.reset()
+    assert chips(mine(local_client)) == chips(html)
+    assert spy.count("user_forks") == 0 and spy.count("get_repo") == 0
+
+
+def test_a_private_fork_costs_one_call_for_itself_and_none_for_its_parents(
+    local_client, use_registry, spy
+):
+    use_registry(PRIVATE_WITH_ALL_STRATEGIES)
+    switch(local_client, "sample-contributor")
+    spy.reset()
+    html = mine(local_client)
+    assert ("sample-contributor/private-kit", "example-org/private-kit") in chips(html)
+    assert [c[:2] for c in spy.calls if c[0] == "get_repo"] == [
+        ("get_repo", "sample-contributor/private-kit")
+    ]
 
 
 def test_forks_with_nothing_open_say_so(local_client, use_registry, use_gateway):
