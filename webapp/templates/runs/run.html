@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% load static run_tags repo_tags %}
 {% block content %}
-  <p class="muted run-back"><a href="{{ pr_url }}">&larr; {% if run.pull.title %}{{ run.pull.title }}{% else %}{% repo_label run.repo %} #{{ run.number }}{% endif %}</a></p>
+  <p class="muted run-back"><a href="{{ pr_url }}">&larr; Pull request{% if run.pull.title %}: {{ run.pull.title }}{% endif %}</a></p>
   <div class="run-head">
     <div class="pr-pin-titlerow">
-      <h1 class="m-h1">{{ run.label }} of {% repo_label run.repo %} <span class="muted mono">#{{ run.number }}</span></h1>
+      <h1 class="m-h1">{{ run.label }} of <a class="run-pr-link" href="{{ pr_url }}">{% repo_label run.pull.repo %} <span class="muted mono">#{{ run.pull.number }}</span></a></h1>
       {% include "partials/run_state.html" with run=run %}
 {% if retired %}      <span class="tag">retired</span>
-{% endif %}{% if run.safe_external_url %}      <a class="run-log" href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log on GitHub ↗</a>
-{% endif %}    </div>
+{% endif %}      <span class="run-links">
+        <a class="run-log" href="{{ run.pull.github_url }}" target="_blank" rel="noopener noreferrer">Pull request on GitHub ↗</a>
+{% if run.safe_external_url %}        <a class="run-log" href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log on GitHub ↗</a>
+{% endif %}      </span>
+    </div>
     <div class="facts">
       <span>{{ run.project_name }}</span>
 {% if run.runner_label %}      <span>{{ run.runner_label }}</span>

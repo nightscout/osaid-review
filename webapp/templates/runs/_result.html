@@ -41,9 +41,6 @@
           <h3 class="sr-only" id="summary-title">Summary</h3>
           <div class="verdict-summary">{{ run.summary }}</div>
 {% endif %}
-{% if "tested" in provides and tested and tested.same %}
-          <p class="verdict-foot">Tested <span class="mono">{{ tested.tested_short }}</span>, the commit this test was started on.</p>
-{% endif %}
         </article>
 {% if "tested" in provides and tested and not tested.same %}
         <p class="banner warn" role="status">Tested <span class="mono">{{ tested.tested_short }}</span>, which is newer than <span class="mono">{{ tested.requested_short }}</span>, the commit this test was started on. Read the newer commits on GitHub before trusting the verdict.</p>

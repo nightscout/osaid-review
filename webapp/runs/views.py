@@ -346,7 +346,7 @@ def _rerun_url(run: TestRun) -> str:
 
 def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
     return {
-        "title": f"Test of {repo_names.display(run.repo)} #{run.number}",
+        "title": f"Test of {repo_names.display(run.pull.repo)} #{run.pull.number}",
         "run": run,
         "pr_url": f"{run.pull.path}?project={run.project_key}",
         "ago": text.ago(run.created_at),

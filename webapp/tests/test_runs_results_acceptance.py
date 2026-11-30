@@ -231,7 +231,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
     page = body(client.get(run.path))
     assert "stamp-works" in page and "Works as expected" in page
     assert "Everything behaved &lt;b&gt;as described&lt;/b&gt;." in page
-    assert "the commit this test was started on." in re.sub(r"<[^>]+>", "", page)
+    assert "the commit this test was started on" not in re.sub(r"<[^>]+>", "", page)
     assert f'<iframe class="report-frame" sandbox="" src="/runs/{run.pk}/report"' in page
     assert "### Works" in page and "Nothing is posted to GitHub by this tool." in page
     assert client.get(f"/runs/{run.pk}/report").content == b"<h1>The report</h1>"

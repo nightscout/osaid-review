@@ -264,7 +264,7 @@ def test_a_works_run_shows_the_verdict_the_sections_and_the_locked_frame(client,
     assert (
         "Verdict of the testing agent's review pass. Read the summary and the screenshots" in page
     )
-    assert "Tested 9a1c0e5, the commit this test was started on." in page
+    assert "Tested " not in page and "verdict-foot" not in html
     for heading in ("Summary", "Report", "Comment for the pull request"):
         assert f">{heading}</h3>" in html
     assert "Nothing is posted to GitHub by this tool." in html
@@ -414,14 +414,8 @@ def test_untrusted_text_is_never_markup(client, me):
 @pytest.mark.parametrize(
     ("tested", "expect"),
     [
-        (
-            [{"repo": "nightscout/Trio", "sha": SHA[:10]}],
-            "Tested 9a1c0e5, the commit this test was started on.",
-        ),
-        (
-            [{"repo": "nightscout/Trio", "sha": SHA}],
-            "Tested 9a1c0e5, the commit this test was started on.",
-        ),
+        ([{"repo": "nightscout/Trio", "sha": SHA[:10]}], None),
+        ([{"repo": "nightscout/Trio", "sha": SHA}], None),
         (
             [{"repo": "nightscout/Trio", "sha": "9d3c0aa" + "0" * 33}],
             "Tested 9d3c0aa, which is newer than 9a1c0e5, the commit this test was started on. "
@@ -432,13 +426,20 @@ def test_untrusted_text_is_never_markup(client, me):
                 {"repo": "other/repo", "sha": "9d3c0aa" + "0" * 33},
                 {"repo": "nightscout/trio", "sha": SHA[:12]},
             ],
-            "Tested 9a1c0e5, the commit this test was started on.",
+            None,
         ),
     ],
 )
 def test_the_tested_commit_is_compared_with_the_one_asked_for(client, me, tested, expect):
     run = stored(me, verdict="works", tested=tested)
-    assert expect in text_of(body(client.get(run.path)))
+    html = body(client.get(run.path))
+    page = text_of(html)
+    if expect:
+        assert expect in page
+    else:
+        # the same commit as the one asked for: no line and no empty strip under the card
+        assert "Tested " not in page and "the commit this test was started on" not in page
+        assert "verdict-foot" not in html and "which is newer" not in page
 
 
 def test_a_result_that_names_no_commit_for_this_repository_says_nothing_of_one(client, me):
@@ -608,3 +609,28 @@ default = true
     html = body(client.get(f"/pr/nightscout/Trio/9001/testing/?project=trio&rerun={run.pk}"))
     box = re.search(r'<input type="checkbox" name="f_verbose"[^>]*>', html).group(0)
     assert "checked" not in box
+
+
+def test_the_page_links_to_the_pull_request_in_the_app_and_on_github(client, me):
+    pull = make_pull("example-org/Widget", 77)
+    for run in (stored(me, pull, verdict="works"), make_run(me, pull, state="in_progress")):
+        html = body(client.get(run.path))
+        heading = re.search(r"<h1[^>]*>.*?</h1>", html, re.S).group(0)
+        assert re.search(r'<a class="run-pr-link" href="/pr/example-org/Widget/77/[^"]*">', heading)
+        assert "Widget" in heading and "#77" in heading
+        assert 'href="/pr/example-org/Widget/77/' in html.split("</h1>")[0]  # the back link too
+        assert (
+            'href="https://github.com/example-org/Widget/pull/77" target="_blank" '
+            'rel="noopener noreferrer">Pull request on GitHub ↗</a>' in html
+        )
+
+
+def test_the_pull_request_links_follow_the_repository_when_it_is_renamed(client, me):
+    pull = make_pull("example-org/Widget", 78)
+    run = stored(me, pull, verdict="works")
+    pull.repository.full_name = "example-org/Gadget"
+    pull.repository.save()
+    html = body(client.get(run.path))
+    assert 'href="/pr/example-org/Gadget/78/' in html
+    assert 'href="https://github.com/example-org/Gadget/pull/78"' in html
+    assert "Widget" not in html

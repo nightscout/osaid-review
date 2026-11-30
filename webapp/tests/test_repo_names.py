@@ -142,7 +142,7 @@ def test_a_run_page_and_its_title_name_the_repository_by_name(client, gateway, d
         run = make_run(user, make_pull("example-org/Kit", 7), synced_at=timezone.now())
         html = body(client.get(f"/runs/{run.pk}/"))
     assert "<title>Test of Kit #7 " in html
-    assert 'test of <span title="example-org/Kit">Kit</span>' in html
+    assert '<span title="example-org/Kit">Kit</span>' in html.split("</h1>")[0]
     assert not re.search(r">[^<]*example-org/Kit[^<]*<", html)
 
 
