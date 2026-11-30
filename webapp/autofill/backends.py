@@ -242,6 +242,30 @@ def canned_instructions(title: str, changed: tuple[str, ...], limit: int) -> str
     return text[:limit]
 
 
+def invented_usage(turns: int) -> dict[str, Any]:
+    """Plausible token counts and a cost for the stand-in, in the keys the CLI reports. All
+    invented: the cost is these tokens at made-up rates per million (5, 6.25, 0.5 and 25)."""
+    tokens = {
+        "input_tokens": random.randint(8, 40),  # noqa: S311  (not a secret)
+        "cache_creation_input_tokens": random.randint(15_000, 40_000),  # noqa: S311
+        "cache_read_input_tokens": random.randint(60_000, 180_000),  # noqa: S311
+        "output_tokens": random.randint(1_500, 5_000),  # noqa: S311
+    }
+    cost = (
+        tokens["input_tokens"] * 5
+        + tokens["cache_creation_input_tokens"] * 6.25
+        + tokens["cache_read_input_tokens"] * 0.5
+        + tokens["output_tokens"] * 25
+    ) / 1_000_000
+    return {
+        "turns": turns,
+        "duration_ms": random.randint(15_000, 40_000),  # noqa: S311
+        "total_cost_usd": round(cost, 7),
+        "tool_calls": turns - 1,
+        **tokens,
+    }
+
+
 class FakeBackend:
     """Offline local mode's stand-in. It reads nothing, pauses through a few invented steps, and
     answers with the form's defaults and a canned "What to test", through the same checks."""
@@ -273,8 +297,7 @@ class FakeBackend:
             inputs[job.instructions] = canned_instructions(job.title, job.changed_files, limit)
             reasons[job.instructions] = "Invented offline from the title: no code was read."
         trace.add({"kind": "tool", "tool": "StructuredOutput", "text": "Filled in the form"})
-        usage = {"turns": len(steps), "tool_calls": len(steps) - 1, "total_cost_usd": 0}
-        return {"inputs": inputs, "reasons": reasons}, usage
+        return {"inputs": inputs, "reasons": reasons}, invented_usage(len(steps))
 
 
 BACKENDS = {CLAUDE: ClaudeBackend(), FAKE: FakeBackend()}

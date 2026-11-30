@@ -39,7 +39,7 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
 {% endif %}
     </section>
 {% elif autofill.status == "failed" %}
-    <div class="banner bad" role="alert"><strong>Autofill failed.</strong> {{ autofill.error }}</div>
+    <div class="banner bad" role="alert"><strong>Autofill failed.</strong> {{ autofill.error }}{% if autofill.spent %} <span class="autofill-spent"{% if autofill.spent_title %} title="{{ autofill.spent_title }}"{% endif %}>{{ autofill.spent }}</span>{% endif %}</div>
     <div class="row">
 {% if can_autofill %}
 {% include "pulls/_autofill_button.html" with label="Autofill again" %}
@@ -53,7 +53,7 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
 {% endif %}
 {% else %}
 {% if autofill %}
-    <p class="autofill-note"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span>Filled by {{ autofill.model_label }} from <span class="mono">{{ autofill.short_sha }}</span>. Check every value before you start.</span></p>
+    <p class="autofill-note"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span>Filled by {{ autofill.model_label }} from <span class="mono">{{ autofill.short_sha }}</span>{% if autofill.spent %} · <span{% if autofill.spent_title %} title="{{ autofill.spent_title }}"{% endif %}>{{ autofill.spent }}</span>{% endif %}. Check every value before you start.</span></p>
 {% if autofill.head_sha != pr.head_sha and pr.is_open %}
     <div class="banner warn row" role="status">
       <span>The pull request has new commits since (now <span class="mono">{{ pr.short_sha }}</span>).</span>

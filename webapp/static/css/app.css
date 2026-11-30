@@ -223,6 +223,7 @@ label { font-weight: 600; }
 .autofill-steps li { color: var(--muted); }
 .autofill-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 14px; }
 .autofill-note .ico { margin-top: 3px; }
+.autofill-spent { display: block; margin-top: 3px; font-size: 13px; opacity: 0.85; }
 .hint-why { display: flex; align-items: flex-start; gap: 6px; color: var(--ink); }
 .hint-why .ico { width: 13px; height: 13px; margin-top: 3px; }
 

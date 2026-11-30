@@ -8,6 +8,8 @@ process), what it answered (`values` and `reasons`, after the form checked them)
 code, the raw stream, the log) are in its work folder, autofill.runner.work_dir.
 """
 
+from decimal import Decimal, InvalidOperation
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -18,6 +20,15 @@ SUCCEEDED = "succeeded"
 FAILED = "failed"
 STATUSES = (QUEUED, RUNNING, SUCCEEDED, FAILED)
 PENDING = (QUEUED, RUNNING)
+
+TOKENS_IN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+
+
+def _count(value) -> int:
+    """A whole number from what the session reported; 0 for anything missing or odd."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0
+    return max(0, int(value))
 
 
 class Autofill(models.Model):
@@ -103,6 +114,55 @@ class Autofill(models.Model):
         if seconds < 60:
             return f"{seconds} s"
         return f"{seconds // 60} min {seconds % 60:02d} s"
+
+    @property
+    def tokens_in(self) -> int:
+        """Input tokens including cache writes and cache reads (0 when none were recorded)."""
+        usage = self.usage if isinstance(self.usage, dict) else {}
+        return sum(_count(usage.get(key)) for key in TOKENS_IN_KEYS)
+
+    @property
+    def tokens_out(self) -> int:
+        usage = self.usage if isinstance(self.usage, dict) else {}
+        return _count(usage.get("output_tokens"))
+
+    @property
+    def cost_usd(self) -> Decimal | None:
+        """What the session cost, in dollars; None when the result did not say."""
+        usage = self.usage if isinstance(self.usage, dict) else {}
+        value = usage.get("total_cost_usd")
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        try:
+            return Decimal(str(value))
+        except InvalidOperation:
+            return None
+
+    @property
+    def spent(self) -> str:
+        """What it used, as the page says: "124,596 tokens in, 3,073 out · $0.26". A part that
+        was not recorded is left out; "" when neither was."""
+        parts = []
+        if self.tokens_in or self.tokens_out:
+            parts.append(f"{self.tokens_in:,} tokens in, {self.tokens_out:,} out")
+        cost = self.cost_usd
+        if cost is not None:
+            parts.append(f"${cost:.2f}")
+        return " · ".join(parts)
+
+    @property
+    def spent_title(self) -> str:
+        """The tooltip over `spent`: "11 turns, 9 tool calls"; "" when neither was recorded."""
+        usage = self.usage if isinstance(self.usage, dict) else {}
+        parts = []
+        for key, one, many in (
+            ("turns", "turn", "turns"),
+            ("tool_calls", "tool call", "tool calls"),
+        ):
+            if isinstance(usage.get(key), int | float) and not isinstance(usage.get(key), bool):
+                count = _count(usage[key])
+                parts.append(f"{count} {one if count == 1 else many}")
+        return ", ".join(parts)
 
     def recent_steps(self, count: int = 6) -> list[str]:
         """The last things the agent did, oldest first, as lines: "Read context/pr.diff"."""

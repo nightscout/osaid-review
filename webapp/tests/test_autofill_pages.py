@@ -311,6 +311,57 @@ def test_once_filled_the_form_has_its_values_and_each_reason(local_client):
     assert "Start this test?" in body(confirm) and not TestRun.objects.exists()
 
 
+USAGE = {
+    "turns": 11,
+    "tool_calls": 9,
+    "total_cost_usd": 0.2639994,
+    "input_tokens": 14,
+    "output_tokens": 3073,
+    "cache_creation_input_tokens": 22765,
+    "cache_read_input_tokens": 101817,
+}
+NOTE = '<span>Filled by claude-opus-5-5 from <span class="mono">4d2e8f6</span>'
+
+
+def test_the_filled_line_has_the_tokens_and_cost_and_the_turns_in_a_tooltip(local_client):
+    html = body(local_client.get(filled(local_client, usage=USAGE).path))
+    assert (
+        f'{NOTE} · <span title="11 turns, 9 tool calls">'
+        "124,596 tokens in, 3,073 out · $0.26</span>. Check every value before you start."
+    ) in html
+
+
+def test_the_filled_line_leaves_out_what_is_not_known(local_client):
+    cost_only = {"total_cost_usd": 0.5, "turns": 3, "tool_calls": 2}
+    html = body(local_client.get(filled(local_client, usage=cost_only).path))
+    assert f'{NOTE} · <span title="3 turns, 2 tool calls">$0.50</span>. Check' in html
+    tokens_only = {k: v for k, v in USAGE.items() if k not in ("total_cost_usd", "turns")}
+    html = body(local_client.get(filled(local_client, usage=tokens_only).path))
+    assert f'{NOTE} · <span title="9 tool calls">124,596 tokens in, 3,073 out</span>. Check' in html
+    assert "$" not in html.split(NOTE)[1].split("Check every")[0]
+    html = body(local_client.get(filled(local_client, usage={"tool_calls": 3}).path))
+    assert f"{NOTE}. Check every value before you start." in html
+
+
+def test_a_failed_one_that_spent_tokens_says_so_beside_the_failure(local_client):
+    autofill = filled(
+        local_client,
+        status=FAILED,
+        values={},
+        reasons={},
+        error="It used its 40 turns.",
+        usage=USAGE,
+    )
+    html = body(local_client.get(autofill.path))
+    assert (
+        "<strong>Autofill failed.</strong> It used its 40 turns. "
+        '<span class="autofill-spent" title="11 turns, 9 tool calls">'
+        "124,596 tokens in, 3,073 out · $0.26</span></div>"
+    ) in html
+    bare = body(local_client.get(filled(local_client, status=FAILED, error="No.").path))
+    assert "autofill-spent" not in bare and "tokens in" not in bare
+
+
 def test_a_value_the_form_dropped_says_so_under_its_field(local_client):
     from autofill import answer
     from registry import get_registry
@@ -401,7 +452,12 @@ def test_offline_the_stand_in_fills_the_form_from_the_button_to_the_confirm_page
     assert "Invented offline from the title: no code was read." in card
     assert "Left at the default (offline stand-in)." in card
     autofill = the_one()
-    assert autofill.status == SUCCEEDED and autofill.usage["total_cost_usd"] == 0
+    assert autofill.status == SUCCEEDED and autofill.cost_usd > 0
+    assert re.search(
+        r'from <span class="mono">[0-9a-f]{7}</span> · <span title="5 turns, 4 tool calls">'
+        r"[\d,]+ tokens in, [\d,]+ out · \$\d+\.\d\d</span>\. Check every value",
+        html,
+    )
     response = post(
         local_client,
         PR + "test/",

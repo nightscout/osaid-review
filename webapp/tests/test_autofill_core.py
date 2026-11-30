@@ -608,7 +608,7 @@ def test_offline_the_stand_in_fills_the_form_from_the_title_end_to_end(settings,
     assert autofill.values["pump"] == "faketandem" and autofill.values["agent_minutes"] == "30"
     assert autofill.reasons["pump"] == "Left at the default (offline stand-in)."
     assert autofill.recent_steps(3)[-1] == "Filled in the form"
-    assert autofill.usage["total_cost_usd"] == 0
+    assert autofill.cost_usd is not None and autofill.cost_usd > 0
     assert not (runner.work_dir(autofill.pk) / "code").exists()  # it reads no code
 
 
@@ -717,3 +717,72 @@ def test_the_daily_limit_and_the_next_one_available(monkeypatch):
     assert when == first.created_at + timedelta(hours=24)
     Autofill.objects.filter(pk=first.pk).update(created_at=timezone.now() - timedelta(hours=25))
     assert runner.next_available(user) is None
+
+
+# ---------------------------------------------------------------- tokens and cost
+
+REAL_USAGE = {
+    "turns": 11,
+    "duration_ms": 28084,
+    "total_cost_usd": 0.2639994,
+    "tool_calls": 9,
+    "input_tokens": 14,
+    "output_tokens": 3073,
+    "cache_creation_input_tokens": 22765,
+    "cache_read_input_tokens": 101817,
+}
+
+
+def test_tokens_in_add_input_cache_writes_and_cache_reads_and_cost_is_a_decimal():
+    from decimal import Decimal
+
+    autofill = Autofill(usage=REAL_USAGE)
+    assert autofill.tokens_in == 14 + 22765 + 101817 == 124596
+    assert autofill.tokens_out == 3073
+    assert autofill.cost_usd == Decimal("0.2639994")
+    assert autofill.spent == "124,596 tokens in, 3,073 out · $0.26"
+    assert autofill.spent_title == "11 turns, 9 tool calls"
+
+
+def test_each_missing_usage_key_counts_for_nothing_and_a_missing_cost_is_none():
+    for key in REAL_USAGE:
+        autofill = Autofill(usage={k: v for k, v in REAL_USAGE.items() if k != key})
+        assert autofill.tokens_in == 124596 - REAL_USAGE.get(key, 0) * (
+            key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        assert autofill.tokens_out == (0 if key == "output_tokens" else 3073)
+        assert (autofill.cost_usd is None) == (key == "total_cost_usd")
+    for usage in ({}, {"tool_calls": 4}, None):
+        autofill = Autofill(usage=usage)
+        assert (autofill.tokens_in, autofill.tokens_out, autofill.cost_usd) == (0, 0, None)
+        assert autofill.spent == ""
+    assert Autofill(usage={"tool_calls": 4}).spent_title == "4 tool calls"
+    assert Autofill(usage={"turns": 1, "tool_calls": 1}).spent_title == "1 turn, 1 tool call"
+    assert Autofill(usage={}).spent_title == ""
+
+
+def test_odd_values_in_usage_are_ignored():
+    autofill = Autofill(usage={"input_tokens": "12", "output_tokens": True, "total_cost_usd": "1"})
+    assert (autofill.tokens_in, autofill.tokens_out, autofill.cost_usd) == (0, 0, None)
+    assert Autofill(usage=[1, 2]).spent == ""
+
+
+def test_the_parts_it_did_not_record_are_left_out_of_the_line():
+    assert Autofill(usage={"total_cost_usd": 1.5}).spent == "$1.50"
+    assert Autofill(usage={"output_tokens": 900}).spent == "0 tokens in, 900 out"
+    assert Autofill(usage={"input_tokens": 5, "total_cost_usd": 0}).spent == (
+        "5 tokens in, 0 out · $0.00"
+    )
+
+
+def test_the_stand_in_reports_invented_tokens_and_a_cost_in_the_same_keys():
+    from autofill.backends import invented_usage
+
+    for _ in range(20):
+        usage = invented_usage(5)
+        assert set(usage) == set(REAL_USAGE)
+        assert usage["turns"] == 5 and usage["tool_calls"] == 4
+        autofill = Autofill(usage=usage)
+        assert 0 < autofill.tokens_out < autofill.tokens_in
+        assert autofill.cost_usd is not None and 0 < autofill.cost_usd < 2
+        assert autofill.spent and autofill.spent_title == "5 turns, 4 tool calls"
