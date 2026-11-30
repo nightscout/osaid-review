@@ -263,11 +263,9 @@ label { font-weight: 600; }
 /* A run's page: the pull request page's heading and columns. The main column holds one post (the
    progress while it runs, then the verdict with the summary) and the long parts folded below it;
    the rail holds the steps and what was asked. */
-.run-back { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-back a { display: block; width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-head { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .run-links { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; font-size: 14px; }
-.run-pr-link { color: inherit; text-decoration-color: var(--accent); }
-.run-pr-link:hover { color: var(--accent); }
 .pr-rail.run-rail { position: static; max-height: none; }
 .run-post .step-mark, .rail-box .step-mark { background: var(--surface); }
 .run-post-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; padding: 9px 16px; }

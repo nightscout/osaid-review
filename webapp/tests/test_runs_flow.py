@@ -268,8 +268,8 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
 
     page = body(local_client.get(response["Location"]))
     for expected in (
-        'Simulator test of <a class="run-pr-link" href="/pr/jwoglom/TandemKit/9004/?project=trio">'
-        '<span title="jwoglom/TandemKit">TandemKit</span>',
+        'Simulator test of <span title="jwoglom/TandemKit">TandemKit</span> '
+        '<span class="muted mono">#9004</span></h1>',
         'href="https://github.com/jwoglom/TandemKit/pull/9004"',
         ">Queued<",
         "<span>Trio</span>",

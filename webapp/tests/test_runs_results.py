@@ -2,6 +2,7 @@
 by what the strategy provides."""
 
 import re
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -611,18 +612,28 @@ default = true
     assert "checked" not in box
 
 
-def test_the_page_links_to_the_pull_request_in_the_app_and_on_github(client, me):
-    pull = make_pull("example-org/Widget", 77)
+def test_the_heading_is_plain_text_and_the_back_link_names_the_pull_request(client, me):
+    pull = make_pull("example-org/Widget", 77, title="Show the widget count")
     for run in (stored(me, pull, verdict="works"), make_run(me, pull, state="in_progress")):
         html = body(client.get(run.path))
         heading = re.search(r"<h1[^>]*>.*?</h1>", html, re.S).group(0)
-        assert re.search(r'<a class="run-pr-link" href="/pr/example-org/Widget/77/[^"]*">', heading)
-        assert "Widget" in heading and "#77" in heading
-        assert 'href="/pr/example-org/Widget/77/' in html.split("</h1>")[0]  # the back link too
+        assert "<a " not in heading
+        assert text_of(heading).strip() == f"{run.label} of Widget #77"
+        assert '<span class="muted mono">#77</span>' in heading
+        back = re.search(r'<p class="muted run-back">(.*?)</p>', html, re.S).group(1)
+        link = re.fullmatch(r'<a href="(/pr/example-org/Widget/77/[^"]*)">(.*)</a>', back, re.S)
+        assert link, back
+        assert unescape(text_of(link.group(2))).strip() == "← Widget #77 · Show the widget count"
         assert (
             'href="https://github.com/example-org/Widget/pull/77" target="_blank" '
             'rel="noopener noreferrer">Pull request on GitHub ↗</a>' in html
         )
+
+
+def test_the_back_link_leaves_out_a_title_the_pull_request_does_not_have(client, me):
+    run = stored(me, make_pull("example-org/Widget", 79, title=""), verdict="works")
+    back = re.search(r'<p class="muted run-back">(.*?)</p>', body(client.get(run.path)), re.S)
+    assert unescape(text_of(back.group(1))).strip() == "← Widget #79"
 
 
 def test_the_pull_request_links_follow_the_repository_when_it_is_renamed(client, me):
@@ -631,6 +642,8 @@ def test_the_pull_request_links_follow_the_repository_when_it_is_renamed(client,
     pull.repository.full_name = "example-org/Gadget"
     pull.repository.save()
     html = body(client.get(run.path))
+    heading = re.search(r"<h1[^>]*>.*?</h1>", html, re.S).group(0)
+    assert text_of(heading).strip() == f"{run.label} of Gadget #78"
     assert 'href="/pr/example-org/Gadget/78/' in html
     assert 'href="https://github.com/example-org/Gadget/pull/78"' in html
     assert "Widget" not in html
