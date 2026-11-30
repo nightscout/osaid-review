@@ -4,8 +4,8 @@ A strategy is one way of testing a pull request in a project: a name, a descript
 form, and how its result is read. Its runners say how it can be run, each with whose machines
 run it and how many runs one person may start that way in a day: on GitHub Actions, on the
 computer osaid-review runs on, or as a command the person copies into their own terminal. It goes
-in `webapp/config/projects.toml` under its project. No screen changes: the picker, the form, the
-run page and the Test strategies page are drawn from the block.
+in `webapp/config/projects.toml` under its project. No screen changes: the Agentic testing tab, the
+form, the run page and the Test strategies page are drawn from the block.
 
 ## 1. The risk review, before anything else
 
@@ -24,6 +24,9 @@ but cannot make an untrusted pull request safe to build. Whoever approves the ch
   secrets, and the person's own logins on that computer do the rest.
 - That it uses simulated or demo data only. Nothing here is medical advice, and no strategy may
   touch therapy settings.
+- Whether an agent may fill in its form (an `autofill` block, below). Autofill sends the pull
+  request, its diff, the earlier tests of it and the code at its head to Anthropic, through the
+  server's Claude Code credentials, for anyone who can start the test.
 
 ## 2. The connection
 
@@ -52,6 +55,9 @@ input = "notes"
 label = "What to test"
 type = "text"
 max_length = 500
+
+[projects.example.strategies.check.autofill]     # optional: an agent fills in the form
+facts = "autofill/example-check.md"              # relative to webapp/config/
 
 [projects.example.strategies.check.runners.actions]
 driver = "github_workflow"
@@ -97,13 +103,35 @@ through its trio-test-harness checkout's `job run` command; and that same comman
 `job run` command is still waiting to be merged into the harness, so until it is, those two need
 a harness that has it.
 
-## 4. The result
+## 4. Autofill, optional
+
+With an `autofill` block, the Agentic testing tab offers Autofill beside Manual for this test, to
+people who can start it, on a server whose `AUTOFILL_BACKEND` allows it (README "Autofill"). An
+agent reads the pull request, its diff, the earlier tests of it and the code at its head, and fills
+in every field of the form; the person checks the values and starts the test as usual. The schema
+it answers with is drawn from the fields (only those the repository's role sees, each choice
+limited to the values offered there), and the form checks its answer: a value it refuses goes back
+to the default, and the page says so under the field.
+
+`facts` names a Markdown file in `webapp/config/` (check_config refuses one that is missing, not
+`.md` or outside that folder) of what the agent cannot learn from the pull request:
+
+- where things are in the app: its tabs, its settings, where each device's screens are;
+- what the test machines can and cannot reach: the simulated devices, what each can do, what only
+  real hardware shows;
+- what each of the form's choices means, and when one is worth choosing.
+
+Facts only, no instructions to the agent: the job, the shape of "What to test" and the safety rules
+are the app's, in `webapp/autofill/prompt.py`. No machine names, tokens, device identifiers or
+personal names. `webapp/config/autofill/trio-simulator.md` is an example.
+
+## 5. The result
 
 Have the run upload an artifact named `osaid-review-result` and set
 `result = "osaid_review_result"`: no code. The contract is in `result-contract.md`. A strategy that
 cannot do that needs a result adapter, which is code and reviewed as code.
 
-## 5. Check it
+## 6. Check it
 
 ```sh
 .venv/bin/python manage.py check_config

@@ -24,6 +24,13 @@ Nothing fakes a run on a real pull request. There used to be a separate live-run
 starts them itself now, and `LOCAL_REAL_RUNS` is gone. The mode kept its name, which names its
 data folder.
 
+**Autofill.** Offline a stand-in fills in a test's form: it reads no code, takes about ten
+seconds, and answers with the form's defaults and steps made from the title. In live read it is
+the real thing: `claude -p` with this computer's Claude Code login (or `CLAUDE_CODE_OAUTH_TOKEN`
+when it is set), reading the pull request and its code, at that account's cost; with no `claude`
+command installed there is no Autofill button. Its files are in `autofill/<id>/` in the mode's
+data folder. README "Autofill" says what it may do.
+
 **This computer.** A test can also run here, on the computer the app runs on (a `local_process`
 runner: for Trio and Loop, `./trio-test-harness job run` in your trio-test-harness checkout,
 `~/repos/trio-test-harness` or the folder `TRIO_TEST_HARNESS_DIR` names). It is offered in every
@@ -70,6 +77,7 @@ All are `.venv/bin/python manage.py <command>`.
 | `collect_results <id>` | Reads a finished run's result again |
 | `check_config [path]` | Checks `webapp/config/projects.toml` (or another file) and lists every problem |
 | `demo_limits busy\|used-up\|clear` | Offline: adds invented runs that make the test form's limits bite, or removes them |
+| `autofill_run <id>` | Runs one queued autofill to its end. The Autofill button starts it in the background; by hand it is for a task queue or a look at its log (`autofill/<id>/log.txt` in the mode's data folder) |
 
 `PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
 shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, an invented private
@@ -123,18 +131,21 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] The rail beside it: Reviews first ("Approved" and ✓ another-example, read from the conversation, as the list's Reviews cell shows it but naming everyone), then Checks: a failed check with "Failed at “Run SwiftLint”" and "2 errors" to open, one still running, the passing ones folded, and "Not tested yet." until a test is started (start one on the Agentic testing tab and it joins the conversation and the rail).
 - [ ] Workflows held for approval: `/pr/nightscout/nocturne/9020/`. A banner at the top of the rail, and "No checks on this commit."
 - [ ] Any other pull request has a conversation and checks invented from its name, so every tab has something to show. "Simulate GitHub outage" (page footer, from a second window as above): the saved description appears as plain text, the heading says GitHub could not be reached, and a pull request never opened before gives the "could not be reached" page.
-- [ ] Agentic testing: the form, with the fields that depend on others: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. TandemKit's only pump is the emulated Tandem one, so Pump setup and Pump history are there; on `/pr/nightscout/Trio/9001/testing/`, choose an emulated Omnipod and Pump setup appears.
-- [ ] Run with: "GitHub Actions", "This computer" and "Command to copy" on the same form; each shows where it runs, "This computer" whether it is free, and the two that start something how many tests you have left today; the button reads "Show the command" for the last. GitHub Actions has no limit on how many run at once: GitHub queues them. "Show the command" opens a page with the command and a Copy button, and starts nothing.
+- [ ] Agentic testing: each test that applies, with its access line and two buttons, Autofill and Manual: `example-dev`, `/pr/jwoglom/TandemKit/9004/testing/?project=trio`. Loop's test, view only for `example-dev`, has Manual alone (for its command).
+- [ ] Manual: the test's form on a page of its own, under the pull request's heading, with the fields that depend on others: `/pr/jwoglom/TandemKit/9004/testing/new/?project=trio&strategy=simulator`. TandemKit's only pump is the emulated Tandem one, so Pump setup and Pump history are there; on `/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator`, choose an emulated Omnipod and Pump setup appears.
+- [ ] Autofill (offline, the stand-in: it reads no code and invents a plausible answer from the title): press it on the tab. "Autofilling", with the steps it has taken, reloads itself every 5 seconds; after about ten seconds the form is filled in, with a sparkle and the reason under each field, and "Filled by the offline stand-in from 4d2e8f6. Check every value before you start." Review and start goes to Confirm as usual. The tab then links "Last autofill".
+- [ ] Autofill again while one is running opens that one. A failed one: press Autofill, then end its process (`pkill -f "manage.py autofill_run"`) and open its page again: "Autofill failed. It stopped before it finished.", with Autofill again and Fill in manually. Another person opening its address gets "not found".
+- [ ] Run with (on the Manual page): "GitHub Actions", "This computer" and "Command to copy" on the same form; each shows where it runs, "This computer" whether it is free, and the two that start something how many tests you have left today; the button reads "Show the command" for the last. GitHub Actions has no limit on how many run at once: GitHub queues them. "Show the command" opens a page with the command and a Copy button, and starts nothing.
 - [ ] Loop's option beside Trio's, view only for `example-dev` (who still gets its command): the same page.
 - [ ] Earlier tests, with "newer commits": the same page.
-- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`. The form offers only "Command to copy".
+- [ ] View only, with the rule that decides: `another-example`, `/pr/nightscout/Trio/9001/testing/`. No Autofill; Manual's form offers only "Command to copy".
 - [ ] Loop's test, the harness in its Loop mode: `another-example`, `/pr/LoopKit/Loop/9010/testing/` ("LoopWorkspace branch"), and `/pr/jwoglom/TandemKit/9004/testing/?project=loop` (the emulated Tandem pump, as for Trio).
 - [ ] "No test is set up for this repository yet": `/pr/LoopKit/Loop/9010/testing/`.
 - [ ] Closed: `/pr/nightscout/Trio/8990/testing/`.
-- [ ] Two strategies in the picker, each with its own fields (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.
+- [ ] Two strategies on the tab, each with its own form (demo configuration): `sample-contributor`, `/pr/nightscout/nocturne/9020/testing/?project=nocturne`.
 - [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/testing/`.
 - [ ] A private repository the strategy's machines cannot read (demo configuration; `example-org/private-kit` is invented): `another-example`, `/pr/example-org/private-kit/3/testing/?project=loop`. Trio's test lists it and can read it: `/pr/example-org/private-kit/3/testing/?project=trio`.
-- [ ] This computer busy: `manage.py demo_limits busy` (a Trio test running on this computer), then any Trio pull request as `example-dev`, or Loop's test as `another-example`, with "This computer" chosen. It reads "Busy: a test is already running on this computer" with a link to that run, and the button is off. One test at a time is counted across every project and strategy; GitHub Actions stays open. Starting a "This computer" test by hand does the same: offline, the stand-in that runs it in its place counts too.
+- [ ] This computer busy: `manage.py demo_limits busy` (a Trio test running on this computer), then any Trio pull request's Manual page as `example-dev`, or Loop's test as `another-example`, with "This computer" chosen. It reads "Busy: a test is already running on this computer" with a link to that run, and the button is off. One test at a time is counted across every project and strategy; GitHub Actions stays open. Starting a "This computer" test by hand does the same: offline, the stand-in that runs it in its place counts too.
 - [ ] Personal limit used up: `manage.py demo_limits used-up`, as `example-dev`, with GitHub Actions chosen. It says when the next one is available.
   `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.
 
@@ -142,7 +153,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] A team member's own branch, no warning: `example-dev`, Trio #9001, "Review and start".
 - [ ] Fork and first-time warning: `example-dev`, Trio #9002.
 - [ ] "Outcome of this fake run" (offline only; never with real GitHub data): choose how the stand-in run ends.
-- [ ] Back keeps every choice.
+- [ ] Back returns to the test's own page with every choice kept.
 - [ ] "Already being tested": start a test, then "Review and start" again with the same options.
 - [ ] "Could not start": choose outcome "Could not start", then Start test. The run page says GitHub answered 422.
 
@@ -155,7 +166,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Results expired: #6. Report too large: #13.
 - [ ] Strategy gives no verdict: #16. Strategy retired: #15, #16 (and #5, #8, #9, #10 in the shipped configuration).
 - [ ] Copy puts the comment text on the clipboard (it selects the text when the browser refuses).
-- [ ] "Test again with these options" fills the form and still goes through Confirm.
+- [ ] "Test again with these options" fills the form on the test's own page and still goes through Confirm.
 
 **Runs** (`/runs/`) and **Test strategies** (`/strategies/`)
 - [ ] Filters: My runs, a state, a project or strategy, with retired ones listed.

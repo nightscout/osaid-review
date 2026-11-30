@@ -38,6 +38,32 @@ do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported
 (`manage.py` and pytest put it on the Python path), so a server needs the same, for example
 `gunicorn --pythonpath webapp osaid_review.wsgi`. `os-aid-review-kit/` is a separate project.
 
+## Autofill
+
+Each test on a pull request's Agentic testing tab has two buttons: Manual opens its form, and
+Autofill has an agent fill it in. The agent reads the pull request, its diff, its earlier tests and
+the strategy's facts file (`webapp/config/autofill/`), and searches the code at the head commit for
+the screen and the action that reach the change. The person checks the values, each with the
+agent's reason, and starts the test through the usual confirm page. A value the form refuses goes
+back to its default. A strategy offers it with an `autofill` block
+([adding a strategy](docs/adding-a-strategy.md)), to people who can start the test, 20 a day each.
+
+It is `claude -p`, run by `manage.py autofill_run <id>` in a process the request starts (a task
+queue could call `autofill.runner.run_autofill` instead), in `autofill/<id>/` in the data folder.
+The code is GitHub's tarball of the head commit, less `.claude/`, `CLAUDE.md`, `CLAUDE.local.md`
+and `AGENTS.md`. The session may only Read, Glob and Grep inside that folder (no shell, writes, web,
+MCP servers or settings files) and stops at 40 turns, $3 or 10 minutes. Its environment is HOME,
+PATH, USER, LOGNAME, SHELL, LANG, LC_ALL, LC_CTYPE, TMPDIR and `CLAUDE_CODE_OAUTH_TOKEN`, never this
+app's secrets or GitHub tokens.
+
+Credentials, as the test harness's CI gives them: `CLAUDE_CODE_OAUTH_TOKEN` (from
+`claude setup-token`) when it is set, else the `claude` command's own login on this computer.
+
+`AUTOFILL_BACKEND` is `auto` (default), `claude`, `fake` or `off`. Auto is a stand-in offline (it
+reads no code and invents an answer from the title), the `claude` command in live read when it is
+installed, and deployed, the `claude` command only with `CLAUDE_CODE_OAUTH_TOKEN` set; otherwise
+off, with no Autofill button. `AUTOFILL_MODEL` defaults to `claude-opus-5-5`.
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and
@@ -55,6 +81,8 @@ GitHub, and what has only met mocks and fixtures:
 | Team and permission checks for the access rules | Mocks and invented fixtures only |
 | `trio_harness` result adapter | The shape of one real downloaded run, not end to end |
 | Every screen and state in the interface design | The seeded demo data (`docs/local-development.md`) |
+| Autofill's `claude -p` session | One small real call with the same flags and another prompt, which showed where `--json-schema`'s answer comes in the stream; a real autofill has not run. Its tests play a recorded stream |
+| Autofill's tarball of the head commit | Mocked HTTP only |
 
 ## To verify once the GitHub Apps exist
 
@@ -89,6 +117,10 @@ Each is one branch in the code, so either answer needs a setting at most:
   Actions runs have no limit on how many go at once: GitHub queues them.
 - Results are collected when a run is first opened after it finishes; there is no background job,
   so a run nobody opens before the strategy's files expire loses its report.
+- An autofill runs in a process the web request starts, on the web server itself. A deployment
+  with workers would call `autofill.runner.run_autofill(id)` from its task queue instead. A
+  pending autofill whose process is gone is failed when its page is opened, but only on the
+  computer that runs it; elsewhere it fails once it is 12 minutes old.
 
 ## Configuration
 
@@ -99,7 +131,8 @@ To add one: [a project](docs/adding-a-project.md), [a strategy](docs/adding-a-st
 its risk review first), and the [result contract](docs/result-contract.md) a strategy's run
 should follow.
 
-Settings from the environment: `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG`
+Settings from the environment: `AUTOFILL_BACKEND`, `AUTOFILL_MODEL` and
+`CLAUDE_CODE_OAUTH_TOKEN` ([Autofill](#autofill)), `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG`
 (default `osaid-review`, for the install link), `DOCS_BASE_URL` (where the docs are linked from),
 `PULLS_FRESH_SECONDS` (how old a repository's pull request list may get before it is read again,
 default 180), `PULLS_FACTS_SECONDS` (how old the rows' CI checks and reviews may get while the
