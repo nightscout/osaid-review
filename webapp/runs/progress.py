@@ -113,14 +113,17 @@ def checked_line(run: TestRun) -> str:
 
 
 def for_page(run: TestRun) -> dict[str, Any]:
-    """Everything the progress region draws."""
+    """Everything the progress region draws, and the steps card of a run that has ended."""
     steps = "steps" in run.capabilities
+    rows = step_rows(run) if steps and run.state != QUEUED else []
     return {
         "active": run.is_active,
         "has_steps": steps,
         # while it waits for a machine the list is replaced by how long it has waited; once it
-        # has ended the page lists the steps in the result part instead
-        "steps": step_rows(run) if steps and run.state != QUEUED else [],
+        # has ended the page lists the steps in the side rail instead
+        "steps": rows,
+        "passed": sum(1 for row in rows if row["conclusion"] == "success"),
+        "skipped": sum(1 for row in rows if row["conclusion"] == "skipped"),
         "line": status_line(run),
         "queued": run.state == QUEUED,
         "no_steps_note": NO_STEPS if not steps and run.state == IN_PROGRESS else "",

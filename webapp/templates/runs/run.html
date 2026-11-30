@@ -1,33 +1,33 @@
 {% extends "base.html" %}
 {% load static run_tags repo_tags %}
 {% block content %}
-  <p class="muted"><a href="{{ pr_url }}">&larr; {% repo_label run.repo %} #{{ run.number }}</a></p>
-  <div class="stack-s">
-    <h1 class="m-h1">Test of {% repo_label run.repo %} <span class="muted mono">#{{ run.number }}</span>
-      {% include "partials/run_state.html" with run=run %}</h1>
-    <div class="row muted">
-      <span>{{ run.title_line }}{% if run.runner_label %} on {{ run.runner_label }}{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</span>
-      <span>started by {{ run.requested_login }} {{ ago }}</span>
-{% if run.took_seconds is not None and not run.is_active %}
-      <span>took {{ run.took_seconds|took }}</span>
-{% endif %}
-      <a href="{{ pr_url }}">Pull request</a>
-{% if run.safe_external_url %}
-      <a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log ↗</a>
-{% endif %}
-    </div>
-{% if local_note %}
-    <p class="banner">Started from local mode ({{ local_note }}){% if run.stand_in %}. A local stand-in ran it, not the strategy's own machines{% endif %}.</p>
-{% endif %}
+  <p class="muted run-back"><a href="{{ pr_url }}">&larr; {% if run.pull.title %}{{ run.pull.title }}{% else %}{% repo_label run.repo %} #{{ run.number }}{% endif %}</a></p>
+  <div class="run-head">
+    <div class="pr-pin-titlerow">
+      <h1 class="m-h1">{{ run.label }} of {% repo_label run.repo %} <span class="muted mono">#{{ run.number }}</span></h1>
+      {% include "partials/run_state.html" with run=run %}
+{% if retired %}      <span class="tag">retired</span>
+{% endif %}{% if run.safe_external_url %}      <a class="run-log" href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log on GitHub ↗</a>
+{% endif %}    </div>
+    <div class="facts">
+      <span>{{ run.project_name }}</span>
+{% if run.runner_label %}      <span>{{ run.runner_label }}</span>
+{% endif %}      <span>started by {{ run.requested_login }}</span>
+      <span>{{ ago }}</span>
+{% if run.took_seconds is not None and not run.is_active %}      <span>took {{ run.took_seconds|took }}</span>
+{% endif %}    </div>
   </div>
+
+  <div class="pr-layout">
+    <div class="stack">
+{% if stand_in_note %}
+      <p class="banner warn caution" role="note"><strong>{{ stand_in_note.0 }}</strong> {{ stand_in_note.1 }}</p>
+{% endif %}
 {% if run.state == "start_failed" %}
-  <div class="banner warn" role="alert">
-    <p><strong>Could not start.</strong> {{ run.failure_text }}</p>
-    <p><a href="{{ pr_url }}">Go back to the pull request</a> to try again.</p>
-  </div>
+      <p class="banner warn" role="alert"><strong>Could not start.</strong> {{ run.failure_text }}</p>
 {% endif %}
 {% if cancel_error %}
-  <p class="banner warn" role="alert">{{ cancel_error }}</p>
+      <p class="banner warn" role="alert">{{ cancel_error }}</p>
 {% endif %}
 {% block progress %}
 {% include "runs/_progress.html" %}
@@ -35,18 +35,24 @@
 {% block result %}
 {% include "runs/_result.html" %}
 {% endblock %}
+    </div>
+
+    <aside class="pr-rail run-rail stack" aria-label="Steps and what was asked">
+{% include "runs/_steps.html" %}
 {% block asked %}
-  <section class="stack-s" aria-labelledby="asked-title">
-    <h2 class="m-h2" id="asked-title">What was asked</h2>
-    <dl class="kv">
-      <dt>Commit at start</dt><dd><span class="mono">{{ run.short_sha }}</span></dd>
+      <section class="rail-box" aria-labelledby="asked-title">
+        <h2 class="rail-h" id="asked-title">What was asked</h2>
+        <dl class="kv run-kv">
+          <dt>Commit at start</dt><dd><span class="mono">{{ run.short_sha }}</span>{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}</dd>
 {% for option in run.options %}
-      <dt>{{ option.label }}</dt><dd>{{ option.value_label }}</dd>
+          <dt>{{ option.label }}</dt><dd>{{ option.value_label }}</dd>
 {% endfor %}
-    </dl>
+        </dl>
 {% if run.instructions %}
-    <div class="pre">{{ run.instructions }}</div>
+        <div class="pre run-instructions">{{ run.instructions }}</div>
 {% endif %}
-  </section>
+      </section>
 {% endblock %}
+    </aside>
+  </div>
 {% endblock %}

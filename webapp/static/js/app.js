@@ -104,14 +104,19 @@ document.addEventListener("submit", (event) => {
   if (message && !window.confirm(message)) event.preventDefault();
 });
 
-// A button with data-copy="#id" puts that element's text on the clipboard. Where the browser
-// refuses (no permission, an address that is not secure), the text is selected instead and the
-// note says to copy it by hand.
+// A button with data-copy="#id" puts that element's text on the clipboard. A <template> holds
+// the text exactly as it is to be pasted when the page shows it otherwise (data-copy-shown names
+// what is shown). Where the browser refuses (no permission, an address that is not secure), the
+// shown text is opened and selected instead and the note says to copy it by hand.
 document.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
   if (!button) return;
   const source = document.querySelector(button.dataset.copy);
   if (!source) return;
+  const text =
+    source instanceof HTMLTemplateElement ? source.content.textContent : source.textContent;
+  const shown =
+    (button.dataset.copyShown && document.querySelector(button.dataset.copyShown)) || source;
   const note = button.parentElement && button.parentElement.querySelector("[data-copied]");
   const say = (message, seconds) => {
     if (!note) return;
@@ -122,11 +127,13 @@ document.addEventListener("click", (event) => {
     }, seconds * 1000);
   };
   const byHand = () => {
-    selectText(source);
+    const fold = shown.closest("details");
+    if (fold) fold.open = true;
+    selectText(shown);
     say("Selected. Press Ctrl+C (Cmd+C on a Mac) to copy.", 6);
   };
   if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(source.textContent).then(() => say("Copied", 2), byHand);
+    navigator.clipboard.writeText(text).then(() => say("Copied", 2), byHand);
   } else {
     byHand();
   }

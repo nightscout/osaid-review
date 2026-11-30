@@ -1,90 +1,92 @@
-{# What a run that has ended says. Takes `run`, `provides`, `tested` (TestedCommit or None), `stopped`, `pr_url`, `rerun_url`, `retired` and `show_comment`. #}
+{# What a run that has ended says, in the main column: the verdict and the summary as one post, then the report and the comment folded. Takes `run`, `provides`, `tested` (TestedCommit or None), `stopped`, `pr_url`, `rerun_url`, `retired` and `show_comment`. #}
 {% load run_tags %}
 {% if run.state == "completed" %}
-<section class="stack" id="result" aria-label="Result">
+      <section class="stack" id="result" aria-labelledby="result-title">
+        <h2 class="sr-only" id="result-title">Result</h2>
 {% if run.conclusion != "success" %}
-  <div class="banner warn" role="status">
-    <p>{{ stopped }}</p>
+        <div class="banner{% if run.conclusion != 'cancelled' %} warn{% endif %}" role="status">
+          <p>{{ stopped }}</p>
 {% if run.safe_external_url %}
-    <p><a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a></p>
+          <p><a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a></p>
 {% endif %}
-  </div>
+        </div>
 {% elif run.results_state == "pending" %}
-  <p class="banner" role="status">The result has not been collected yet. Reload this page in a moment.</p>
+        <p class="banner" role="status">The result has not been collected yet. Reload this page in a moment.</p>
 {% elif run.results_state == "missing" %}
-  <p class="banner warn" role="status">The report for this run is no longer available. Test again.</p>
+        <p class="banner warn" role="status">The report for this run is no longer available. Test again.</p>
 {% elif run.results_state == "failed" %}
-  <div class="banner warn" role="status">
-    <p>The result of this run could not be read.</p>
+        <div class="banner warn" role="status">
+          <p>The result of this run could not be read.</p>
 {% if run.safe_external_url %}
-    <p><a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a></p>
+          <p><a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a></p>
 {% endif %}
-  </div>
+        </div>
 {% else %}
+        <article class="post verdict-post verdict-{% if 'verdict' in provides %}{{ run.verdict|default:'none' }}{% else %}none{% endif %}">
+          <div class="verdict-head">
 {% if "verdict" in provides %}
-  <div class="stack-s verdict-block">
-    <div>{% include "partials/verdict.html" with run=run large=True %}</div>
+            {% include "partials/verdict.html" with run=run %}
 {% if run.verdict %}
-    <p class="muted">Verdict of the testing agent's review pass. Read the summary and the screenshots before relying on it.</p>
+            <p class="verdict-note">Verdict of the testing agent's review pass. Read the summary and the screenshots before relying on it.</p>
 {% elif run.results_state == "too_large" %}
-    <p>No verdict could be read: what the run left behind was too large to copy here.</p>
+            <p class="verdict-note">No verdict could be read: what the run left behind was too large to copy here.</p>
 {% else %}
-    <p>No verdict. The review step did not produce one.</p>
+            <p class="verdict-note">No verdict. The review step did not produce one.</p>
 {% endif %}
-  </div>
 {% else %}
-  <p class="banner">This strategy produces a report, not a verdict.</p>
+            <p class="verdict-note">This strategy produces a report, not a verdict.</p>
 {% endif %}
-{% if "tested" in provides and tested %}
-{% if tested.same %}
-  <p class="tested">Tested commit <span class="mono">{{ tested.tested_short }}</span>, the same commit the pull request was at when the test was started.</p>
-{% else %}
-  <p class="banner warn tested" role="status">Tested <span class="mono">{{ tested.tested_short }}</span>, which is newer than <span class="mono">{{ tested.requested_short }}</span>, the commit this test was started on. Read the newer commits on GitHub before trusting the verdict.</p>
-{% endif %}
-{% endif %}
+          </div>
 {% if "summary" in provides and run.summary %}
-  <section class="stack-s" aria-labelledby="summary-title">
-    <h2 class="m-h2" id="summary-title">Summary</h2>
-    <div class="pre">{{ run.summary }}</div>
-  </section>
+          <h3 class="sr-only" id="summary-title">Summary</h3>
+          <div class="verdict-summary">{{ run.summary }}</div>
+{% endif %}
+{% if "tested" in provides and tested and tested.same %}
+          <p class="verdict-foot">Tested <span class="mono">{{ tested.tested_short }}</span>, the commit this test was started on.</p>
+{% endif %}
+        </article>
+{% if "tested" in provides and tested and not tested.same %}
+        <p class="banner warn" role="status">Tested <span class="mono">{{ tested.tested_short }}</span>, which is newer than <span class="mono">{{ tested.requested_short }}</span>, the commit this test was started on. Read the newer commits on GitHub before trusting the verdict.</p>
 {% endif %}
 {% if "report" in provides %}
 {% if run.report_key %}
-  <section class="stack-s" aria-labelledby="report-title">
-    <div class="row">
-      <h2 class="m-h2" id="report-title">Report</h2>
-      <a href="{% url 'run_report' run.pk %}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a>
-    </div>
-    <iframe class="report-frame" sandbox="" src="{% url 'run_report' run.pk %}" title="The strategy's report for this run" loading="lazy"></iframe>
-  </section>
+        <section class="fold-wrap fold-link" aria-labelledby="report-title">
+          <details class="fold"{% if "summary" not in provides or not run.summary %} open{% endif %}>
+            <summary class="fold-head"><h3 class="fold-title" id="report-title">Report</h3></summary>
+            <iframe class="report-frame" sandbox="" src="{% url 'run_report' run.pk %}" title="The strategy's report for this run" loading="lazy"></iframe>
+          </details>
+          <div class="fold-tool"><a href="{% url 'run_report' run.pk %}" target="_blank" rel="noopener noreferrer">Open in a new tab ↗</a></div>
+        </section>
 {% elif run.results_state == "too_large" %}
-  <section class="stack-s" aria-labelledby="report-title">
-    <h2 class="m-h2" id="report-title">Report</h2>
-    <p class="banner warn" role="status">The report was too large to copy here.{% if run.safe_external_url %} <a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a>{% else %} Open the full log.{% endif %}</p>
-  </section>
+        <p class="banner warn" role="status">The report was too large to copy here.{% if run.safe_external_url %} <a href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Open the full log ↗</a>{% else %} Open the full log.{% endif %}</p>
 {% endif %}
 {% endif %}
 {% if "comment" in provides and run.comment and show_comment %}
-  <section class="stack-s" aria-labelledby="comment-title">
-    <div class="row">
-      <h2 class="m-h2" id="comment-title">Comment for the pull request</h2>
-      <button type="button" class="btn quiet" data-copy="#comment-text">Copy</button>
-      <span class="muted" data-copied hidden>Copied</span>
-    </div>
-    <div class="pre" id="comment-text">{{ run.comment }}</div>
-    <p class="muted">Nothing is posted to GitHub by this tool.</p>
-  </section>
+        <section class="fold-wrap" aria-labelledby="comment-title">
+          <details class="fold">
+            <summary class="fold-head"><h3 class="fold-title" id="comment-title">Comment for the pull request</h3></summary>
+            <div class="fold-body stack-s">
+              <pre class="comment-text" id="comment-text">{{ run.comment|as_github_shows }}</pre>
+              <p class="muted">Nothing is posted to GitHub by this tool.</p>
+            </div>
+          </details>
+          <div class="fold-tool">
+            <button type="button" class="btn quiet btn-s" data-copy="#comment-source" data-copy-shown="#comment-text">Copy</button>
+            <span class="copy-note" data-copied hidden>Copied</span>
+          </div>
+          <template id="comment-source">{{ run.comment }}</template>
+        </section>
 {% endif %}
 {% endif %}
-</section>
+      </section>
 {% endif %}
 {% if not run.is_active %}
-<div class="stack-s" id="again">
+      <div id="again">
 {% if retired %}
-  <p class="banner">This strategy has been retired. The result is kept; it cannot be run again. Choose a current strategy on the pull request.</p>
-  <p><a href="{{ pr_url }}">Open the pull request</a></p>
+        <p class="banner">This strategy has been retired. The result is kept; it cannot be run again. Choose a current strategy on the pull request.</p>
+        <p><a href="{{ pr_url }}">Open the pull request</a></p>
 {% else %}
-  <p><a class="btn" href="{{ rerun_url }}">Test again with these options</a></p>
+        <a class="btn{% if run.conclusion == 'success' %} quiet{% endif %}" href="{{ rerun_url }}">Test again with these options</a>
 {% endif %}
-</div>
+      </div>
 {% endif %}

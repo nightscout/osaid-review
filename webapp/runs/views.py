@@ -349,8 +349,9 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "title": f"Test of {repo_names.display(run.repo)} #{run.number}",
         "run": run,
         "pr_url": f"{run.pull.path}?project={run.project_key}",
-        "local_note": execution.LOCAL_MODE_NOTES.get(run.local_mode, run.local_mode),
         "ago": text.ago(run.created_at),
+        # only a run the stand-in played is marked: a real run started from local mode is not
+        "stand_in_note": execution.STAND_IN_NOTE if run.stand_in else None,
         "progress": progress.for_page(run),
         "provides": run.provides,
         "tested": results.tested_commit(run),

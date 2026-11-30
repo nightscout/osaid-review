@@ -21,7 +21,7 @@ from django.core.management.base import CommandError
 
 from drivers import driver_keys, get_driver
 from github import GitHubError, get_gateway
-from osaid_review.localmode import LIVE_READ, OFFLINE, REAL_SIGN_IN
+from osaid_review.localmode import LIVE_READ, OFFLINE
 
 STAND_IN_KEY = "fake"
 
@@ -34,14 +34,9 @@ OUTCOME_CHOICES = (
     ("failed", "Failed"),
     ("could-not-start", "Could not start"),
 )
-# What the run page says about a run started in local mode
-LOCAL_MODE_NOTES = {
-    OFFLINE: "offline fixtures",
-    LIVE_READ: "real GitHub data",
-    REAL_SIGN_IN: "real GitHub sign-in",
-    # recorded on runs started before live-runs became part of live-read
-    "live-runs": "live runs",
-}
+# What the run page says of a run the stand-in played (and only of such a run): its verdict,
+# steps and report are invented
+STAND_IN_NOTE = ("Fake run.", "A local stand-in played it, not the strategy's own machines.")
 
 
 def stand_in_executes() -> bool:

@@ -231,7 +231,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
     page = body(client.get(run.path))
     assert "stamp-works" in page and "Works as expected" in page
     assert "Everything behaved &lt;b&gt;as described&lt;/b&gt;." in page
-    assert "Tested commit" in re.sub(r"<[^>]+>", "", page) and "the same commit" in page
+    assert "the commit this test was started on." in re.sub(r"<[^>]+>", "", page)
     assert f'<iframe class="report-frame" sandbox="" src="/runs/{run.pk}/report"' in page
     assert "### Works" in page and "Nothing is posted to GitHub by this tool." in page
     assert client.get(f"/runs/{run.pk}/report").content == b"<h1>The report</h1>"
@@ -338,7 +338,7 @@ def test_9_a_run_whose_strategy_was_removed_renders_marked_retired_and_cannot_be
         # the strategy leaves the config (the project stays)
         use_registry(NO_EXTRAS.split("[projects.demo.strategies.plain]")[0])
         page = body(client.get(run.path))
-        assert "Demo · Plain check" in page and '<span class="tag">retired</span>' in page
+        assert "Plain check of" in page and '<span class="tag">retired</span>' in page
         assert "This strategy has been retired. The result is kept; it cannot be run again." in page
         assert "Choose a current strategy on the pull request." in page
         assert "Test again with these options" not in page

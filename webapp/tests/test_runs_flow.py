@@ -268,16 +268,17 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
 
     page = body(local_client.get(response["Location"]))
     for expected in (
-        'Test of <span title="jwoglom/TandemKit">TandemKit</span>',
+        'Simulator test of <span title="jwoglom/TandemKit">TandemKit</span>',
         ">Queued<",
-        "Trio · Simulator test",
+        "<span>Trio</span>",
+        "<span>GitHub Actions</span>",
         "started by example-dev",
         'href="/pr/jwoglom/TandemKit/9004/?project=trio"',
         "What was asked",
         "Commit at start",
         "<dt>Pump</dt><dd>Emulated Tandem pump</dd>",
-        '<div class="pre">look</div>',
-        "Started from local mode (offline fixtures)",
+        '<div class="pre run-instructions">look</div>',
+        "<strong>Fake run.</strong> A local stand-in played it, not the strategy&#x27;s own",
     ):
         assert expected in page, expected
     assert "Full log" not in page  # the stand-in has no log
@@ -386,7 +387,7 @@ def test_outside_local_mode_there_is_no_outcome_field_and_one_sent_anyway_is_not
     run = only_run()
     assert "outcome" not in run.driver_state and run.local_mode == ""
     assert run.driver_used == "fake"  # the strategy's own driver, here the second one
-    assert "Started from local mode" not in body(client.get(run.path))
+    assert "Fake run." not in body(client.get(run.path))
 
 
 # ---------------------------------------------------------------- real GitHub data: real runs
@@ -672,8 +673,8 @@ def test_the_full_log_link_only_for_an_https_address(local_client):
     TestRun.objects.filter(pk=run.pk).update(external_url="https://example.org/runs/1")
     page = body(local_client.get(run.path))
     assert (
-        '<a href="https://example.org/runs/1" target="_blank" rel="noopener noreferrer">'
-        "Full log ↗</a>" in page
+        '<a class="run-log" href="https://example.org/runs/1" target="_blank" '
+        'rel="noopener noreferrer">Full log on GitHub ↗</a>' in page
     )
     TestRun.objects.filter(pk=run.pk).update(external_url="javascript:alert(1)")
     assert "Full log" not in body(local_client.get(run.path))
@@ -690,7 +691,8 @@ def test_a_run_still_shows_when_its_strategy_is_gone_from_the_config(local_clien
 
     use_registry(SHIPPED_CONFIG.read_text().split("[projects.trio.strategies.simulator]")[0])
     page = body(local_client.get(run.path))
-    assert "Trio · Simulator test" in page and "What was asked" in page
+    assert "Simulator test of" in page and "What was asked" in page
+    assert '<span class="tag">retired</span>' in page
 
 
 def test_a_run_without_steps_or_a_log_still_has_a_coherent_page(local_client):

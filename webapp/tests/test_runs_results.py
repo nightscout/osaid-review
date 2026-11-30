@@ -259,21 +259,123 @@ def test_a_works_run_shows_the_verdict_the_sections_and_the_locked_frame(client,
         tested=[{"repo": "nightscout/Trio", "sha": SHA}],
     )
     html = body(client.get(run.path))
-    assert 'class="stamp stamp-works stamp-large"' in html and ">Finished<" in html
+    assert 'class="stamp stamp-works"' in html and ">Finished<" in html
     page = text_of(html)
     assert (
         "Verdict of the testing agent's review pass. Read the summary and the screenshots" in page
     )
-    assert "Tested commit 9a1c0e5, the same commit the pull request was at when the test" in page
+    assert "Tested 9a1c0e5, the commit this test was started on." in page
     for heading in ("Summary", "Report", "Comment for the pull request"):
-        assert f">{heading}</h2>" in html
+        assert f">{heading}</h3>" in html
     assert "Nothing is posted to GitHub by this tool." in html
-    assert 'data-copy="#comment-text"' in html and ">Copy</button>" in html
+    assert 'data-copy="#comment-source"' in html and ">Copy</button>" in html
     assert "Open in a new tab" in html and f'href="/runs/{run.pk}/report"' in html
     frame = re.search(r"<iframe[^>]*>", html).group(0)
     assert 'sandbox=""' in frame and f'src="/runs/{run.pk}/report"' in frame
     assert "allow-scripts" not in html and "allow-same-origin" not in html
     assert "Test again with these options" in html
+
+
+# ---------------------------------------------------------------- one summary, folded extras
+
+# Invented text, standing in for what a testing agent writes
+SUMMARY = "The settings row shows the last contact time.\nIt moved on after two minutes."
+COMMENT = (
+    "### Test run\n\n- **Result:** works\n\n"
+    + SUMMARY
+    + "\n\n| ![Row: &#x27;Last contact&#x27; shown](./a.png)<br><sub>Row: &#x27;Last contact&#x27;"
+    " shown &amp; ticking</sub> |"
+)
+
+
+def _between(html: str, start: str, end: str) -> str:
+    return html.split(start, 1)[1].split(end, 1)[0]
+
+
+def test_the_summary_is_shown_once_outside_the_report_and_the_comment(client, me):
+    run = stored(me, verdict="works", summary=SUMMARY, comment=COMMENT)
+    html = body(client.get(run.path))
+    first_line = "The settings row shows the last contact time."
+    shown = _between(html, '<div class="verdict-summary">', "</div>")
+    assert first_line in shown
+    # elsewhere it is only inside the folded comment (as shown, and as copied)
+    comment = _between(html, 'aria-labelledby="comment-title">', "</section>")
+    shown_folded = _between(comment, '<details class="fold">', "</details>")
+    template = _between(comment, '<template id="comment-source">', "</template>")
+    assert shown_folded.count(first_line) == 1 and template.count(first_line) == 1
+    assert html.count(first_line) == 3
+    assert "<iframe" in _between(html, '<section class="fold-wrap fold-link"', "</section>")
+
+
+def test_the_report_and_the_comment_are_folded_and_the_report_stays_sandboxed(client, me):
+    run = stored(me, verdict="works", summary=SUMMARY, comment=COMMENT)
+    html = body(client.get(run.path))
+    folds = re.findall(r"<details[^>]*>\s*<summary class=\"fold-head\">", html)
+    assert folds and all(" open" not in fold.split("<summary")[0] for fold in folds)
+    assert len(folds) == 2  # the report and the comment, both closed while there is a summary
+    frame = re.search(r"<iframe[^>]*>", html).group(0)
+    assert 'sandbox=""' in frame and "allow-" not in html
+    # without a summary the report is the result: it is open
+    alone = stored(me, verdict="works", summary="", comment="")
+    assert '<details class="fold" open>' in body(client.get(alone.path))
+
+
+def test_the_comment_is_folded_and_copy_takes_its_full_text_as_written(client, me):
+    run = stored(me, verdict="works", summary=SUMMARY, comment=COMMENT)
+    html = body(client.get(run.path))
+    assert 'data-copy="#comment-source"' in html and 'data-copy-shown="#comment-text"' in html
+    folded = _between(
+        html, '<section class="fold-wrap" aria-labelledby="comment-title">', "</section>"
+    )
+    assert '<details class="fold">' in folded  # closed
+    template = _between(html, '<template id="comment-source">', "</template>")
+    # the whole comment, exactly as the strategy wrote it, once the page's own escaping is undone
+    from html import unescape
+
+    assert unescape(template) == COMMENT
+
+
+def test_character_references_in_the_comment_show_as_the_characters(client, me):
+    run = stored(me, verdict="works", summary=SUMMARY, comment=COMMENT)
+    html = body(client.get(run.path))
+    shown = _between(html, '<pre class="comment-text" id="comment-text">', "</pre>")
+    assert "&amp;#x27;" not in shown and "&amp;amp;" not in shown
+    assert "Row: &#x27;Last contact&#x27; shown &amp; ticking" in shown  # an apostrophe, an &
+    assert "&lt;sub&gt;" in shown  # markup in the markdown is still text
+
+
+def test_a_comment_whose_references_spell_markup_stays_text(client, me):
+    run = stored(me, verdict="works", comment="Before &lt;script&gt;alert(1)&lt;/script&gt; after")
+    html = body(client.get(run.path))
+    assert "<script>alert(1)" not in html
+    shown = _between(html, '<pre class="comment-text" id="comment-text">', "</pre>")
+    assert shown == "Before &lt;script&gt;alert(1)&lt;/script&gt; after"
+
+
+def test_the_verdict_caveat_stays_beside_the_verdict(client, me):
+    for verdict in ("works", "broken", "inconclusive"):
+        run = stored(me, verdict=verdict, summary=SUMMARY)
+        html = body(client.get(run.path))
+        head = _between(html, '<div class="verdict-head">', "</div>")
+        assert f"stamp-{verdict}" in head
+        assert (
+            "Verdict of the testing agent's review pass. Read the summary and the screenshots"
+            " before relying on it." in head
+        )
+
+
+@pytest.mark.parametrize("mode", ["live-read", "real-sign-in", "offline", ""])
+def test_only_a_run_the_stand_in_played_is_marked_as_fake(client, me, mode):
+    # the strategy's own driver ran it: a real run, wherever it was started from
+    real = stored(me, verdict="works", summary=SUMMARY, local_mode=mode)
+    assert real.driver_used == real.snapshot["driver"]
+    html = body(client.get(real.path))
+    assert "Fake run." not in html and "stand-in" not in html and "local mode" not in html
+    # another driver played it in the strategy's place
+    played = stored(me, verdict="works", summary=SUMMARY, local_mode=mode, driver_used="other")
+    html = body(client.get(played.path))
+    assert '<p class="banner warn caution" role="note"><strong>Fake run.</strong>' in html
+    assert html.index("Fake run.") < html.index("stamp-works")  # read before the verdict
 
 
 def test_a_report_a_strategy_never_stored_is_not_framed(client, me):
@@ -314,12 +416,11 @@ def test_untrusted_text_is_never_markup(client, me):
     [
         (
             [{"repo": "nightscout/Trio", "sha": SHA[:10]}],
-            "Tested commit 9a1c0e5, the same commit the pull request was at when the test "
-            "was started.",
+            "Tested 9a1c0e5, the commit this test was started on.",
         ),
         (
             [{"repo": "nightscout/Trio", "sha": SHA}],
-            "Tested commit 9a1c0e5, the same commit",
+            "Tested 9a1c0e5, the commit this test was started on.",
         ),
         (
             [{"repo": "nightscout/Trio", "sha": "9d3c0aa" + "0" * 33}],
@@ -331,7 +432,7 @@ def test_untrusted_text_is_never_markup(client, me):
                 {"repo": "other/repo", "sha": "9d3c0aa" + "0" * 33},
                 {"repo": "nightscout/trio", "sha": SHA[:12]},
             ],
-            "Tested commit 9a1c0e5, the same commit",
+            "Tested 9a1c0e5, the commit this test was started on.",
         ),
     ],
 )
@@ -343,7 +444,7 @@ def test_the_tested_commit_is_compared_with_the_one_asked_for(client, me, tested
 def test_a_result_that_names_no_commit_for_this_repository_says_nothing_of_one(client, me):
     run = stored(me, verdict="works", tested=[{"repo": "other/repo", "sha": SHA}])
     page = text_of(body(client.get(run.path)))
-    assert "Tested commit" not in page and "which is newer" not in page
+    assert "Tested " not in page and "which is newer" not in page
 
 
 def test_a_section_needs_both_the_strategy_to_provide_it_and_the_result_to_have_it(client, me):

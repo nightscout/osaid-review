@@ -1,0 +1,22 @@
+{# The steps of a run that has ended, in the side rail like the pull request page's Checks card: folded when every step passed, open otherwise. Takes `run` and `progress` (runs.progress.for_page). #}
+{% if not progress.active and progress.has_steps and progress.steps %}
+      <section class="rail-box" aria-labelledby="steps-title">
+        <h2 class="rail-h" id="steps-title">Steps</h2>
+{% if run.conclusion == "success" %}
+        <details class="passed">
+          <summary>{% if progress.passed %}<span class="ci ci-success">{{ progress.passed }} passed</span>{% endif %}{% if progress.skipped %} <span class="ci ci-skipped">{{ progress.skipped }} skipped</span>{% endif %}{% if not progress.passed and not progress.skipped %}{{ progress.steps|length }} step{{ progress.steps|length|pluralize }}{% endif %}</summary>
+{% endif %}
+          <ol class="steps run-steps">
+{% for step in progress.steps %}
+            <li class="step step-{{ step.state }}{% if step.conclusion %} step-{{ step.conclusion }}{% endif %}">
+              <span class="step-mark" aria-hidden="true">{{ step.mark }}</span>
+              <span class="step-name">{{ step.name }}</span>
+              <span class="muted">{{ step.time }}</span>
+            </li>
+{% endfor %}
+          </ol>
+{% if run.conclusion == "success" %}
+        </details>
+{% endif %}
+      </section>
+{% endif %}

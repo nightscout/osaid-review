@@ -401,7 +401,6 @@ def test_real_sign_in_runs_every_start_with_the_runners_own_driver(real_sign_in)
     assert execution.runs_for_real() is True
     assert execution.offers_outcome() is False
     assert execution.local_mode() == REAL_SIGN_IN
-    assert execution.LOCAL_MODE_NOTES[REAL_SIGN_IN] == "real GitHub sign-in"
 
 
 def test_only_offline_fakes_a_run(settings):

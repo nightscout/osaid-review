@@ -262,7 +262,7 @@ def test_a_run_on_this_computer_keeps_its_runner_and_its_own_limit(local_client,
     assert run.strategy_snapshot["driver_config"]["output_flag"] == "--output"
     assert run.strategy_snapshot["input_defaults"]["pump"] == "simulator"
     page = body(local_client.get(run.path))
-    assert "Trio · Simulator test on This computer" in page
+    assert "Simulator test of" in page and "<span>This computer</span>" in page
     # one at a time on this computer, whatever the other runners have going
     other = post(local_client, START, **TRIO, runner="local", f_agent_minutes="15")
     assert other.status_code == 429

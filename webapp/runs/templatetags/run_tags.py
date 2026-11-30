@@ -1,5 +1,7 @@
 """What the pages show of a pull request's tests, and the small words around runs."""
 
+import html
+
 from django import template
 from django.utils import timezone
 
@@ -93,3 +95,11 @@ def strategy_exists(project_key: str, strategy_key: str) -> bool:
 def retired(run: TestRun) -> bool:
     """Whether the strategy this run ran under is gone from the registry."""
     return not strategy_exists(run.project_key, run.strategy_key)
+
+
+@register.filter
+def as_github_shows(markdown: str) -> str:
+    """A comment written for GitHub, for reading on the page: its character references
+    (`&#x27;`, `&amp;`) as the characters GitHub shows for them. Plain text, so the page escapes it
+    like any other untrusted text; the Copy button still gives the comment exactly as written."""
+    return html.unescape(markdown or "")
