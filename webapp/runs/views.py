@@ -54,11 +54,6 @@ CANCEL_UNCONFIRMED = (
     "Try again in a moment."
 )
 
-HEAD_NOTE = (
-    "The run tests whatever the pull request's head is when a machine picks it up. If commits "
-    "are pushed before then, those are tested and the result page says so."
-)
-
 # The start reads the pull request (and its repository) from GitHub there and then, and starts
 # nothing on a saved copy
 UNCONFIRMED = (
@@ -143,7 +138,6 @@ def _confirm_page(
             "takes": f"Usually {minutes_words(*runner.typical_minutes)}."
             if runner.typical_minutes
             else "",
-            "head_note": HEAD_NOTE,
             "saved_copy": pr.saved_copy,
             "saved_ago": text.ago(pr.seen_at),
             "refusal": refusal,

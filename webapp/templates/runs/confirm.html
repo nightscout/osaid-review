@@ -39,7 +39,7 @@
     <dt>What to test</dt>
     <dd>{% if instructions %}<div class="pre">{{ instructions }}</div>{% else %}<span class="muted">(nothing extra: the agent tests what the pull request describes)</span>{% endif %}</dd>
   </dl>
-  <p class="muted">{{ head_note }} {{ takes }}</p>
+  {% if takes %}<p class="muted">{{ takes }}</p>{% endif %}
   <form method="post" action="{{ start_url }}" class="stack">
     {% csrf_token %}
     <input type="hidden" name="project" value="{{ project.key }}">

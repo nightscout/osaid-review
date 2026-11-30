@@ -152,9 +152,9 @@ def test_the_confirm_page_restates_everything_and_starts_nothing(local_client):
         "Model: Sonnet",  # a field left at its default is still stated
         "Trio branch: feature/x",
         "Usually 30 to 90 minutes.",
-        "whatever the pull request&#x27;s head is when a machine picks it up",
     ):
         assert expected in html, expected
+    assert "whatever the pull request" not in html  # the old head note is gone
     assert '<div class="pre">1. Open settings\n2. Look</div>' in html
     assert "Start test</button>" in html and "Back</button>" in html
     assert "This pull request comes from" not in html  # a team member's own branch: no warning
