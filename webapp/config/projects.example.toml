@@ -131,6 +131,14 @@ input_flag = "-f"                   # optional
 root = { target = "{pr.url}" }
 other = { library = "{pr.repo}#{pr.number}" }
 
+# Autofill, optional: an agent reads the pull request and the code at its head, and fills in the
+# form below for the person to check before they start the test. It is offered wherever the
+# server's AUTOFILL_BACKEND allows (README "Autofill"). `facts` is a Markdown file, relative to
+# webapp/config/, of what the agent cannot learn from the pull request: where things are in the
+# app, what the test machines can and cannot reach, and what each of the form's choices means.
+# [projects.example-project.strategies.nightly-check.autofill]
+# facts = "autofill/nightly-check.md"
+
 # Inputs always sent and never shown. (They also take {placeholders}.)
 [projects.example-project.strategies.nightly-check.fixed_inputs]
 mode = "ci"

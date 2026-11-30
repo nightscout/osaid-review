@@ -2,7 +2,7 @@
 same strategy chosen and the same values filled in. It is only a form: nothing starts until the
 person goes through the confirm step, and the start checks everything again from the registry."""
 
-from runs.forms import FIELD_PREFIX
+from runs.forms import as_sent
 from runs.pageforms import Bound
 
 from .models import TestRun
@@ -12,16 +12,6 @@ RETIRED = (
     "This strategy has been retired. The result is kept; it cannot be run again. "
     "Choose a current strategy on the pull request."
 )
-
-
-def _data(run: TestRun) -> dict[str, str]:
-    """The run's form values as the form's own controls send them."""
-    sent = {}
-    for name, value in (run.field_values or {}).items():
-        sent[FIELD_PREFIX + str(name)] = (
-            ("true" if value else "false") if isinstance(value, bool) else str(value)
-        )
-    return sent
 
 
 def fill(pr, run_id: int, selected: str) -> tuple[str, Bound | None, str]:
@@ -36,4 +26,4 @@ def fill(pr, run_id: int, selected: str) -> tuple[str, Bound | None, str]:
         return selected, None, RETIRED
     value = f"{run.project_key}/{run.strategy_key}"
     note = f"Options filled in from run #{run.pk}. Review them, then start the test again."
-    return value, Bound(value, _data(run), show_errors=False), note
+    return value, Bound(value, as_sent(run.field_values), show_errors=False), note

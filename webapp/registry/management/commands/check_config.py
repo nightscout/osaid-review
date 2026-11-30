@@ -22,7 +22,12 @@ class Command(BaseCommand):
             raise CommandError(str(error)) from error
         for project in registry.projects:
             count = len(project.strategies)
-            names = ", ".join(s.key for s in project.strategies) or "none"
+            names = (
+                ", ".join(
+                    f"{s.key} with autofill" if s.autofill else s.key for s in project.strategies
+                )
+                or "none"
+            )
             self.stdout.write(
                 f"{project.key}: {project.name}, root {project.root}, "
                 f"{count} strateg{'y' if count == 1 else 'ies'} ({names}), "

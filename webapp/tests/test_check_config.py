@@ -12,7 +12,10 @@ REPO = Path(__file__).resolve().parent.parent.parent  # the repository's top, wh
 def test_the_shipped_config_passes(capsys):
     call_command("check_config")
     out = capsys.readouterr().out
-    assert "trio: Trio, root nightscout/Trio, 1 strategy (simulator), 1 access rule" in out
+    assert (
+        "trio: Trio, root nightscout/Trio, 1 strategy (simulator with autofill), 1 access rule"
+        in out
+    )
     assert "loop: Loop" in out
     assert "nocturne: Nocturne" in out
     assert "OK: 3 projects, 2 connections" in out
@@ -30,6 +33,56 @@ def test_a_bad_file_fails_and_lists_every_problem(tmp_path):
     assert "bad.toml: projects.x.root: must look like" in message
     assert 'projects.x: unknown key "logo"' in message
     assert "exactly one connection" in message
+
+
+AUTOFILL_STRATEGY = """
+[connections.a]
+default = true
+
+[projects.x]
+name = "X"
+root = "o/x"
+base_branch = "main"
+discover = "none"
+access = [{ permission = "write" }]
+
+[projects.x.strategies.s]
+label = "Check"
+summary = "Looks at it."
+runs_on = "Some machines"
+typical_minutes = [1, 2]
+max_per_user_per_day = 3
+driver = "fake"
+result = "osaid_review_result"
+
+[projects.x.strategies.s.autofill]
+"""
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        ("", 'projects.x.strategies.s.autofill: missing "facts"'),
+        ('facts = "autofill/none.md"', "there is no file webapp/config/autofill/none.md"),
+        ('facts = "../README.md"', "must be a .md file in webapp/config/"),
+        ('facts = "/etc/hosts.md"', "must be a .md file in webapp/config/"),
+        ('facts = "projects.toml"', "must be a .md file in webapp/config/"),
+        ('facts = "autofill/trio-simulator.md"\nmodel = "x"', 'unknown key "model"'),
+    ],
+)
+def test_an_autofill_needs_a_facts_file_inside_the_config_folder(tmp_path, body, problem):
+    bad = tmp_path / "bad.toml"
+    bad.write_text(AUTOFILL_STRATEGY + body + "\n")
+    with pytest.raises(CommandError) as raised:
+        call_command("check_config", str(bad))
+    assert problem in str(raised.value)
+
+
+def test_an_autofill_with_its_facts_file_passes(tmp_path, capsys):
+    good = tmp_path / "good.toml"
+    good.write_text(AUTOFILL_STRATEGY + 'facts = "autofill/trio-simulator.md"\n')
+    call_command("check_config", str(good))
+    assert "1 strategy (s with autofill)" in capsys.readouterr().out
 
 
 def test_the_command_line_exits_non_zero_on_a_bad_file(tmp_path):

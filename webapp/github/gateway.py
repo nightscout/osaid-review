@@ -479,6 +479,12 @@ class PullReads(Protocol):
         MEDIA_TYPES, a file larger than the proxy's limit or a missing file."""
         ...
 
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
+        """The repository's files at commit `sha`, as GitHub's gzipped tarball, read whole. Raises
+        NotFound (no such repository or commit, or one osaid-review cannot read), the client's
+        DownloadTooLarge past `max_bytes`, or GitHubUnavailable."""
+        ...
+
 
 class Gateway(CoreReads, PullReads, Protocol):
     """Everything the app asks of GitHub."""

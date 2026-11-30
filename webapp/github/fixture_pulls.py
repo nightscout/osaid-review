@@ -301,3 +301,11 @@ class FixturePullReads:
         if self._media is None:
             raise NotFound(url)
         return self._media.open(url, byte_range)
+
+    # ---- code
+
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
+        """The invented repositories have no files. Offline nothing asks: an autofill there is the
+        stand-in's, which reads no code."""
+        self._down()
+        raise NotFound(f"{full_name}@{sha}: the fixtures have no files")

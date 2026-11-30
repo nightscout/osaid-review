@@ -45,6 +45,9 @@ other = { submodules = "{pr.repo}#{pr.number}" }
 [projects.trio.strategies.simulator.fixed_inputs]
 app = "trio"
 
+[projects.trio.strategies.simulator.autofill]
+facts = "autofill/trio-simulator.md"   # relative to webapp/config/
+
 [[projects.trio.strategies.simulator.fields]]
 input = "agent_instructions"
 label = "What to test"

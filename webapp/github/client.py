@@ -238,7 +238,8 @@ class GitHubClient:
         The first call is to the API with the token; the redirect is followed without any
         credential, to an https host (not an address or an unqualified name). None when GitHub
         says it is gone (404, 410). Anything else unexpected is GitHubUnavailable."""
-        url, headers = f"{API_URL}{path}", {"Authorization": f"Bearer {token}"}
+        url = f"{API_URL}{path}"
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
             try:

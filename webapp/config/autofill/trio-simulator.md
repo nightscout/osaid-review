@@ -1,0 +1,115 @@
+# Trio simulator test: what a run can reach, and what the form's choices mean
+
+Facts about the test machines and the app, for filling in this test's form. The pull request and its
+code are the authority on what changed; these facts say where it can be seen.
+
+## What a run does
+
+1. Builds Trio with the pull request. For a pull request on one of Trio's submodules (TandemKit,
+   OmnipodKit, LoopKit and the others), it builds a Trio branch that has that submodule, with the
+   submodule at the pull request's head. The form's "Trio branch" names that Trio branch; blank lets
+   the run pick.
+2. Installs it on an iPhone simulator running iOS 26, and with the watch, on a paired Apple Watch
+   simulator too.
+3. Marks onboarding complete, launches Trio, adds the Glucose Simulator as the CGM and the pump the
+   form chose, and leaves Trio on its home screen.
+4. Hands over to a testing agent for the agent time limit. That agent sees only "What to test" and
+   the pull request (title, description, branches, commits). It reads screenshots, taps by visible
+   label, types, swipes, waits, and reads the app's logs (Trio's own log, TandemKit's log, the
+   device log). It records notes and screenshots and ends with a verdict.
+5. A separate pass reads the run and picks the screenshots for the report.
+
+## Where things are in Trio
+
+- Home has a tab bar: Main, History, Add Treatment (+), Adjustments, Settings. On iOS 26 the tabs
+  are icons (chart, clock, plus, sliders, gear).
+- Main: glucose, the chart and forecast, IOB and COB, and the pump and CGM in the header. Tapping
+  the CGM bubble opens the CGM's settings. Pulling the screen down forces a loop cycle where the
+  dosing mode enacts doses.
+- History: treatments, glucose readings and pump events.
+- Adjustments: overrides and temporary targets.
+- Settings lists Devices, Therapy, Algorithm, Features, Notifications, Services and Live Activity,
+  with the branch and version at the bottom.
+  - Settings ▸ Devices ▸ Insulin Pump: the pump. Tapping it opens the pump driver's own settings
+    screen (for the Tandem pump, TandemKit's, titled "Tandem Mobi"; for an Omnipod, the pod's).
+  - Settings ▸ Devices ▸ CGM (newer Trio calls the row "Continuous Glucose Monitor"): the Glucose
+    Simulator and its tuning (center value, amplitude, noise, scenario).
+  - Settings ▸ Devices ▸ Smart Watch: the watch's options.
+  - Settings ▸ Therapy: units and limits (max bolus, max basal), basal rates, carb ratios, insulin
+    sensitivities, glucose targets.
+  - Settings ▸ Algorithm: the oref settings (autosens, SMB, dynamic settings and the rest).
+  - Settings ▸ Live Activity ▸ Enable Live Activity: off by default.
+- A bolus asks for Face ID.
+- Device picker rows are the only controls with accessibility identifiers; everything else is
+  found by its visible label.
+- Onboarding, which the run skips: welcome, startup information, overview, Nightscout ("Skip
+  Nightscout Setup"), units and pump, glucose target, basal, carb ratio, insulin sensitivity,
+  delivery limits, algorithm, autosens, SMB, target behaviour, notifications, Bluetooth, "Get
+  Started". The agent can walk it again with the harness's onboarding flow, which costs several
+  minutes of its time.
+
+## What the simulator can show
+
+- Everything a phone shows: the Lock Screen, Live Activities (once enabled, from the next glucose
+  reading), the Dynamic Island (with Trio in the background), notifications and iOS alerts.
+- Face ID: a face is enrolled, and the agent can answer a prompt with a match or a refusal.
+- The Apple Watch app, when Devices includes the watch: its screens, the Digital Crown, a bolus from
+  the watch.
+- Out of reach: real Bluetooth (a real pump, sensor or pairing), Nightscout, Apple Health, and
+  anything only a build setting or a unit test exercises.
+
+## The fake devices
+
+- CGM: Trio's Glucose Simulator, a reading every few minutes along a wave (about 77 to 120 mg/dL as
+  set up).
+- Pump, by the form's "Pump" choice:
+  - Pump Simulator: Trio's mock pump (200 U, 100 % battery). Every command succeeds at once, and it
+    has no driver code of a real pump. Right for Trio's own screens, treatments and algorithm.
+  - Emulated Tandem pump (faketandem): a Tandem Mobi emulated over a local socket, driven by
+    TandemKit's real driver. TandemKit's setup and pairing (code 123456), its settings screens
+    (Settings ▸ Devices ▸ Insulin Pump ▸ Tandem Mobi), feature flags (View Debug Options ▸ Feature
+    Flags), alerts, alarms and malfunctions, cartridge change and fill tubing and cannula,
+    boluses, temp basals, suspend and resume, the pump's history log and its clock can all be
+    exercised. The agent can act as the pump: hold its button (fill tubing), raise and clear
+    alerts and alarms, set reservoir and battery, change its clock, start a bolus or temp basal
+    from the pump, and make it refuse, delay, drop or disconnect a message. A pull request on
+    TandemKit always runs on this pump. The app computes IOB with its own model, so it will not
+    equal the pump's figure.
+  - Emulated Omnipod DASH or Omnipod 5: a pod emulated behind a stand-in for Bluetooth, driven by
+    OmnipodKit's real driver. Pairing, priming (about a minute), cannula insertion, the pod's
+    settings screens, deactivation and pod changes, faults (occlusion, empty reservoir, expiry),
+    alerts, low reservoir, pod age, and commands the pod never answers can be exercised. A bolus
+    runs at a real pod's pace, about 40 seconds per unit. It needs a Trio whose OmnipodKit looks
+    for the emulator (dev has it).
+- TandemKit hides features that are still being validated behind feature flags (Control-IQ Support
+  is off by default). A flag that is off hides its feature entirely; the agent can turn one on when
+  the steps say which.
+
+## The form's choices
+
+- Pump: as above.
+- Pump setup (emulated pumps only):
+  - Already paired: the run starts with the pump paired and running. The driver reports none of the
+    pump's history from before it started.
+  - Agent pairs it: the pump is left unpaired and the agent walks the app's own setup (Settings ▸
+    Devices ▸ Insulin Pump ▸ Add Pump ▸ Tandem, or Omnipod). Needed to test setup, pairing, Load
+    Pump History, and how a driver reads and dates the pump's history and clock at setup. It takes
+    several minutes of the agent's time.
+- Pump history (emulated Tandem pump only): what the pump did before the app connected.
+  - None: a new pump, no history, no IOB.
+  - Recent doses: 6 hours of pump and app boluses (one stopped short), a 0 % temp, a suspend and
+    resume, and a 150 % temp still running; about 3.2 U IOB.
+  - Let the harness choose: a small model picks one to four history presets from the pull request
+    (pump resets, clock changes and trips, shelf mode, pump-only or app-only doses), each tested in
+    a round of its own from a new pump and a reinstalled app. The run takes several times longer.
+- Devices:
+  - iPhone: the phone alone.
+  - iPhone and Apple Watch: the Watch app too, on a paired watch simulator. For a change that can
+    alter what the watch shows or does.
+  - Let the harness decide: a small model reads the pull request and decides.
+- Agent time limit: the testing agent's minutes (per round). Walking a pump setup, priming a pod,
+  waiting for glucose readings or a Live Activity, and long flows all need more.
+- Model: the testing agent's model. Sonnet by default; Opus for long or subtle flows.
+- Trio branch (pull requests on a submodule only): the Trio branch to build with the submodule.
+  Blank lets the run pick: dev, or the branch that has this submodule (feat/tandem for the Tandem
+  pump).

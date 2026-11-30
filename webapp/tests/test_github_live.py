@@ -926,3 +926,35 @@ def test_outside_local_mode_the_gateway_is_the_live_one_reading_through_apps(set
     assert isinstance(get_gateway(), LiveGateway)
     settings.LOCAL_MODE = "real-sign-in"
     assert isinstance(get_gateway(), LiveGateway)
+
+
+# ---- the code at a commit (autofill)
+
+
+def test_a_tarball_is_read_through_the_redirect_without_the_token(gw, mocked):
+    sha = "b" * 40
+    blob = "https://codeload.github.com/jwoglom/TandemKit/legacy.tar.gz/" + sha
+    mocked.get(
+        f"{API}/repos/jwoglom/TandemKit/tarball/{sha}", status=302, headers={"Location": blob}
+    )
+    mocked.get(blob, body=b"\x1f\x8bdata")
+    assert gw.download_tarball("jwoglom/TandemKit", sha, 1000) == b"\x1f\x8bdata"
+    assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
+    assert "Authorization" not in mocked.calls[1].request.headers
+
+
+def test_a_tarball_past_the_cap_or_not_there_or_not_a_commit_is_refused(gw, mocked):
+    from github.client import DownloadTooLarge
+
+    sha = "c" * 40
+    blob = "https://codeload.github.com/nightscout/Trio/legacy.tar.gz/" + sha
+    mocked.get(f"{API}/repos/nightscout/Trio/tarball/{sha}", status=302, headers={"Location": blob})
+    mocked.get(blob, body=b"x" * 11)
+    with pytest.raises(DownloadTooLarge):
+        gw.download_tarball("nightscout/Trio", sha, 10)
+    mocked.get(f"{API}/repos/nightscout/Trio/tarball/{'d' * 40}", status=404)
+    with pytest.raises(NotFound):
+        gw.download_tarball("nightscout/Trio", "d" * 40, 10)
+    with pytest.raises(NotFound):
+        gw.download_tarball("nightscout/Trio", "main", 10)
+    assert len(mocked.calls) == 3  # a ref that is not a commit asks nothing

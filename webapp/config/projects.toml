@@ -38,6 +38,11 @@ other = { submodules = "{pr.repo}#{pr.number}" }
 [projects.trio.strategies.simulator.fixed_inputs]
 app = "trio"
 
+# An agent reads the pull request and its code and fills in the form for the person to check
+# (README "Autofill"). The facts are what it cannot learn from the pull request.
+[projects.trio.strategies.simulator.autofill]
+facts = "autofill/trio-simulator.md"   # relative to webapp/config/
+
 [[projects.trio.strategies.simulator.fields]]
 input = "agent_instructions"
 label = "What to test"
@@ -227,6 +232,11 @@ other = { submodules = "{pr.repo}#{pr.number}" }
 
 [projects.loop.strategies.simulator.fixed_inputs]
 app = "loop"
+
+# An agent reads the pull request and its code and fills in the form for the person to check
+# (README "Autofill"). The facts are what it cannot learn from the pull request.
+[projects.loop.strategies.simulator.autofill]
+facts = "autofill/loop-simulator.md"   # relative to webapp/config/
 
 [[projects.loop.strategies.simulator.fields]]
 input = "agent_instructions"

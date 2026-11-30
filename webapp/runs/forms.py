@@ -360,6 +360,17 @@ class StrategyForm(forms.Form):
         return True
 
 
+def as_sent(values: Mapping[str, Any]) -> dict[str, str]:
+    """Typed values by input (StrategyForm.values(), a run's field_values, an autofill's values)
+    as the form's own controls send them, to draw the form again with them."""
+    sent = {}
+    for name, value in (values or {}).items():
+        sent[FIELD_PREFIX + str(name)] = (
+            ("true" if value else "false") if isinstance(value, bool) else str(value)
+        )
+    return sent
+
+
 def bind(
     strategy: Strategy, repo: str, role: str, data: Mapping[str, Any] | None, **kwargs
 ) -> StrategyForm:

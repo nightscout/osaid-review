@@ -8,7 +8,7 @@ time. Nothing is returned unless the whole file is valid.
 import difflib
 import tomllib
 from collections.abc import Iterable, Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import Any
 
@@ -31,6 +31,7 @@ from .model import (
     REPO_PATTERN,
     ROLES,
     AccessRule,
+    AutofillSetup,
     Choice,
     Connection,
     Field,
@@ -66,7 +67,9 @@ STRATEGY_KEYS = {
     "fixed_inputs",
     "fields",
     "runners",
+    "autofill",
 }
+AUTOFILL_KEYS = {"facts"}
 # A runner's own keys, beside the ones its driver adds. A strategy with one way to run may write
 # them in its own table instead of under `runners` (its runner is then called "default").
 RUNNER_KEYS = {
@@ -98,6 +101,15 @@ FIELD_TYPE_KEYS = {
     "branch": set(),
 }
 CHOICE_KEYS = {"value", "label", "only_repos", "only_roles", "except_repos"}
+
+
+def config_dir() -> Path:
+    """The folder of the shipped config, which an autofill's `facts` file is relative to."""
+    return Path(settings.BASE_DIR) / "config"
+
+
+def facts_file(setup: AutofillSetup) -> Path:
+    return config_dir() / setup.facts
 
 
 def display_path(path: Path) -> str:
@@ -558,6 +570,7 @@ def _strategy(
             set_for_roles.setdefault(name, set()).add(role)
 
     fields = _fields(p, table.get("fields", []), f"{location}.fields", set_for_roles)
+    autofill = _autofill(p, table, location)
 
     strategy = Strategy(
         project_key=project_key,
@@ -571,6 +584,7 @@ def _strategy(
         fixed_inputs=MappingProxyType(fixed_inputs),
         fields=fields,
         runners=runners,
+        autofill=autofill,
     )
     if len(p) > before:
         return None
@@ -581,6 +595,35 @@ def _strategy(
         except ValueError as error:
             p.add(where, str(error))
     return None if len(p) > before else strategy
+
+
+def _autofill(p: _Problems, table: Mapping[str, Any], location: str) -> AutofillSetup | None:
+    """The strategy's `autofill` table: a facts file inside the config folder, which must exist."""
+    if "autofill" not in table:
+        return None
+    where = f"{location}.autofill"
+    body = _table(p, table["autofill"], where)
+    if body is None:
+        return None
+    _check_keys(p, body, where, AUTOFILL_KEYS)
+    facts = _get_str(p, body, where, "facts")
+    if not facts:
+        return None
+    relative = PurePosixPath(facts)
+    root = config_dir().resolve()
+    inside = (root / relative).resolve()
+    if (
+        relative.is_absolute()
+        or ".." in relative.parts
+        or relative.suffix != ".md"
+        or not inside.is_relative_to(root)
+    ):
+        p.add(f"{where}.facts", "must be a .md file in webapp/config/, written relative to it")
+        return None
+    if not inside.is_file():
+        p.add(f"{where}.facts", f"there is no file webapp/config/{facts}")
+        return None
+    return AutofillSetup(facts=facts)
 
 
 # ---------------------------------------------------------------- fields

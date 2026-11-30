@@ -156,6 +156,16 @@ class Runner:
 
 
 @dataclass(frozen=True)
+class AutofillSetup:
+    """A strategy's autofill: an agent that reads the pull request and fills in the form for the
+    person to check. `facts` is a Markdown file of what the agent cannot learn from the pull
+    request (where things are in the app, what the test machines can do, what each choice
+    means), relative to the config folder."""
+
+    facts: str
+
+
+@dataclass(frozen=True)
 class Strategy:
     """A test: what it is, which pull requests it applies to, the inputs it takes and how its
     result is read. How it is run is its runners' business: one or more, in the order the page
@@ -173,6 +183,7 @@ class Strategy:
     fixed_inputs: Mapping[str, str] = EMPTY
     fields: tuple[Field, ...] = ()
     runners: tuple[Runner, ...] = ()
+    autofill: AutofillSetup | None = None
 
     def runner(self, key: str) -> Runner:
         for candidate in self.runners:

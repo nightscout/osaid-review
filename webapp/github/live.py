@@ -46,6 +46,7 @@ from .live_pulls import PullReadsMixin
 FORK_LIMIT = 100
 
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 # What `permissions` of a repository says, highest first, as our levels
 _PERMISSION_FLAGS = (
@@ -302,6 +303,18 @@ class LiveGateway(PullReadsMixin):
         return PullPage(
             pulls=list(pulls.values()), etag=first.headers.get("ETag"), complete=complete
         )
+
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
+        """GitHub's tarball of the repository at a commit. The API redirects to its download
+        host, which `_download` follows without the token; at most `max_bytes` are read."""
+        owner, repo = _split(full_name)
+        if not isinstance(sha, str) or not _COMMIT.fullmatch(sha):
+            raise NotFound("not a commit")
+        token = self._read_token(full_name)
+        data = self._download(f"/repos/{owner}/{repo}/tarball/{sha}", token or "", max_bytes)
+        if data is None:
+            raise NotFound(f"{full_name}@{sha}")
+        return data
 
     def get_pull(self, full_name: str, number: int) -> PullInfo:
         owner, repo = _split(full_name)

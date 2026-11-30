@@ -8,6 +8,7 @@ settings_local, so here LOCAL_MODE is None.
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 from .cacheconfig import caches_from_url
 
@@ -43,6 +44,7 @@ INSTALLED_APPS = [
     "accounts",
     "pulls",
     "runs",
+    "autofill",
 ]
 
 MIDDLEWARE = [
@@ -244,3 +246,17 @@ LOCAL_RUNS_DIR = Path(env.str("LOCAL_RUNS_DIR", default=str(DATA_DIR / "local-ru
 RUN_SYNC_SECONDS = env.int("RUN_SYNC_SECONDS", default=20)
 RUN_LIST_SYNC_SECONDS = env.int("RUN_LIST_SYNC_SECONDS", default=60)
 RUN_LIST_SYNC_MAX = env.int("RUN_LIST_SYNC_MAX", default=10)
+
+# Autofill: an agent that reads a pull request and its code and fills in a strategy's form for the
+# person to check (autofill/). AUTOFILL_BACKEND is auto, claude, fake or off. Auto: the stand-in
+# (fake) in offline local mode; the claude command in live-read local mode when it is installed;
+# elsewhere the claude command only when CLAUDE_CODE_OAUTH_TOKEN is set; else off, and no Autofill
+# button is shown. The claude command signs in with CLAUDE_CODE_OAUTH_TOKEN when it is set, else
+# with its own login on this computer. Everything else about it is a constant in autofill/.
+AUTOFILL_BACKENDS = ("auto", "claude", "fake", "off")
+AUTOFILL_BACKEND = env.str("AUTOFILL_BACKEND", default="auto").strip().lower()
+if AUTOFILL_BACKEND not in AUTOFILL_BACKENDS:
+    raise ImproperlyConfigured(f"AUTOFILL_BACKEND takes {', '.join(AUTOFILL_BACKENDS)}.")
+AUTOFILL_MODEL = env.str("AUTOFILL_MODEL", default="claude-opus-5-5")
+# Never written to a file or a log, and handed to the claude command alone
+CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")

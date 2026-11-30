@@ -13,6 +13,7 @@ DIRECTORIES = (
     "runs",
     "registry",
     "drivers",
+    "autofill",
     "templates",
 )
 FORBIDDEN = re.compile("trio|loop|nocturne|harness", re.IGNORECASE)
