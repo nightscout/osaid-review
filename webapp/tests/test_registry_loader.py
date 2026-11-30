@@ -32,7 +32,7 @@ label = "Quick test"
 summary = "Does a thing."
 runs_on = "Somewhere"
 typical_minutes = [1, 5]
-max_per_user_per_day = 3
+max_per_user = 3
 driver = "fake"
 result = "osaid_review_result"
 
@@ -387,11 +387,11 @@ def test_placeholders_outside_the_allowed_set_are_refused(old, new, expected):
             "typical_minutes: must be [least, most]",
         ),
         (
-            "max_per_user_per_day = 3",
-            "max_per_user_per_day = 0",
-            "max_per_user_per_day: must be a whole number, 1 or more",
+            "max_per_user = 3",
+            "max_per_user = 0",
+            "max_per_user: must be a whole number, 1 or more",
         ),
-        ("max_per_user_per_day = 3", "max_per_user_per_day = 1.5", "max_per_user_per_day"),
+        ("max_per_user = 3", "max_per_user = 1.5", "max_per_user"),
         (
             'discover = "none"',
             'discover = "submodules"',

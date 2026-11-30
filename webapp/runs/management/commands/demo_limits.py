@@ -15,7 +15,7 @@ class Command(BaseCommand):
     help = (
         "Offline demo only: add invented runs that make the test form's limits bite. 'busy' keeps "
         "this computer busy with a Simulator test (choose 'This computer' on any form); "
-        "'used-up' uses up example-dev's six tests a day; 'clear' removes what this command "
+        "'used-up' uses up example-dev's six tests in six hours; 'clear' removes what this command "
         "added. Idempotent."
     )
 

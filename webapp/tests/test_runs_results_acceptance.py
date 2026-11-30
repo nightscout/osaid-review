@@ -42,7 +42,7 @@ label = "Workflow test"
 summary = "Runs a workflow."
 runs_on = "A hosted runner"
 typical_minutes = [5, 10]
-max_per_user_per_day = 4
+max_per_user = 4
 driver = "github_workflow"
 connection = "main"
 result = "osaid_review_result"
@@ -260,7 +260,7 @@ label = "Plain check"
 summary = "Runs somewhere that tells us little."
 runs_on = "Somewhere"
 typical_minutes = [10, 20]
-max_per_user_per_day = 4
+max_per_user = 4
 driver = "scripted"
 result = "scripted_result"
 """

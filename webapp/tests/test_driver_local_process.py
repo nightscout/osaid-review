@@ -251,7 +251,7 @@ result = "osaid_review_result"
 driver = "local_process"
 runs_on = "This computer"
 typical_minutes = [1, 2]
-max_per_user_per_day = 3
+max_per_user = 3
 directory = "~/somewhere"
 command = ["./go"]
 """
@@ -278,5 +278,5 @@ def test_the_runner_is_checked_when_the_config_loads(old, new, message):
 def test_the_runner_is_this_computer_with_its_own_limits():
     runner = load_text(CONFIG).project("demo").strategy("s").runner("here")
     assert (runner.label, runner.driver) == ("This computer", "local_process")
-    assert runner.max_per_user_per_day == 3
+    assert runner.max_per_user == 3
     assert Path(local_process.directory(runner.options)) == Path("~/somewhere").expanduser()

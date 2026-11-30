@@ -132,12 +132,24 @@ class Field:
         return offered[0].value
 
 
+DEFAULT_LIMIT_HOURS = 24
+MAX_LIMIT_HOURS = 168  # a week
+
+
+def window_words(hours: int) -> str:
+    """How long a personal limit lasts, to follow a number: "per day", "every 6 hours"."""
+    if hours == 24:
+        return "per day"
+    return "every hour" if hours == 1 else f"every {hours} hours"
+
+
 @dataclass(frozen=True)
 class Runner:
     """One way to run a strategy's test: a driver and its settings, with what a person is told
-    about it (where it runs, how long it takes) and how many runs one person may start with it a
-    day. How many run at once is not the runner's to say (runs/limits.py). A runner whose driver
-    runs nothing itself (one that hands the person a command) has no minutes and no limits."""
+    about it (where it runs, how long it takes) and how many runs one person may start with it in
+    any `limit_hours` hours. How many run at once is not the runner's to say (runs/limits.py). A
+    runner whose driver runs nothing itself (one that hands the person a command) has no minutes
+    and no limits."""
 
     key: str
     label: str  # "GitHub Actions", "This computer", "Command to copy"
@@ -145,7 +157,8 @@ class Runner:
     runs_on: str = ""
     help: str = ""  # anything more a person should know before using it
     typical_minutes: tuple[int, int] | None = None
-    max_per_user_per_day: int = 0
+    max_per_user: int = 0
+    limit_hours: int = 24
     connection: str | None = None
     can_read_private: tuple[str, ...] = ()
     # The keys only the driver understands, as written in the file
@@ -153,6 +166,11 @@ class Runner:
 
     def reads_private(self, repo: str) -> bool:
         return _listed(repo, self.can_read_private)
+
+    @property
+    def per_window(self) -> str:
+        """The window of the personal limit in words: "per day", "every 6 hours", "every hour"."""
+        return window_words(self.limit_hours)
 
 
 @dataclass(frozen=True)

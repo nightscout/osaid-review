@@ -197,8 +197,8 @@ def _runner(strategy: Strategy, key: str, allowed: bool, resolution: Resolution)
 
 def check_limits(user: Any, prepared: Prepared) -> None:
     """Refuse a start that repeats an active run, that would run on this computer while another
-    test does, or that goes over the person's daily starts (runs/limits.py). A runner that starts
-    nothing has no limits."""
+    test does, or that goes over the person's starts in the window (runs/limits.py). A runner that
+    starts nothing has no limits."""
     if not prepared.starts:
         return
     strategy, runner = prepared.strategy, prepared.runner
@@ -244,7 +244,8 @@ def snapshot(project: Project, strategy: Strategy, runner: Runner) -> dict[str, 
                     if f.default is not None
                 },
                 "connection": runner.connection,
-                "max_per_user_per_day": runner.max_per_user_per_day,
+                "max_per_user": runner.max_per_user,
+                "limit_hours": runner.limit_hours,
             }
         )
     )

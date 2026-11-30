@@ -65,14 +65,15 @@ result = "osaid_review_result"      # a registered result adapter
 # `runs_on`, ...); that runner's key is then "default" and its label its driver's.
 # How many runs go at once is not a setting (a `max_active` is refused): GitHub queues Actions
 # runs itself, and local_process runs one test at a time on this computer, counted across every
-# project and strategy. Only how many one person may start in a day is set, per runner.
+# project and strategy. Only how many one person may start in a while is set, per runner.
 [projects.example-project.strategies.nightly-check.runners.actions]
 driver = "github_workflow"
 label = "GitHub Actions"            # optional; default: the driver's own name
 help = "Optional: anything more a person should know before choosing it."
 runs_on = "Whose machines it runs on"
 typical_minutes = [10, 30]          # [least, most], whole minutes (not for `command`)
-max_per_user_per_day = 5            # runs one person may start this way in 24 hours (likewise)
+max_per_user = 5                    # runs one person may start this way in any `limit_hours` hours (likewise)
+limit_hours = 24                    # optional: whole hours, 1 to 168; default 24
 can_read_private = []               # private repositories its machines can clone (default [])
 connection = "runner"               # a connection above; required by drivers that call GitHub
 # github_workflow's own keys:
@@ -100,7 +101,8 @@ rename = { target = "app_ref" }     # optional: send an input under the workflow
 driver = "local_process"
 runs_on = "This computer"
 typical_minutes = [10, 30]
-max_per_user_per_day = 5
+max_per_user = 5
+limit_hours = 6                     # 5 in any 6 hours
 # local_process's own keys. The command runs in `directory` with a small environment (never
 # this app's secrets), gets each input as `input_flag` name=value, then `output_flag` and a
 # folder of the run's own: it leaves its results there as a workflow would upload them (a file

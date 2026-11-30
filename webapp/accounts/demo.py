@@ -47,7 +47,8 @@ SNAPSHOT_DEFAULTS = {
     "provides": [],
     "driver_config": {},
     "connection": "",
-    "max_per_user_per_day": 1,
+    "max_per_user": 1,
+    "limit_hours": 24,
 }
 
 

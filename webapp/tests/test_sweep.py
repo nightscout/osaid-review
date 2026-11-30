@@ -113,11 +113,13 @@ def test_busy_keeps_this_computer_busy_for_every_project_and_clear_frees_it(seed
     assert not limits.status(user("example-dev"), strategy(), here()).busy
 
 
-def test_used_up_uses_up_example_devs_day_and_only_theirs(seeded):
+def test_used_up_uses_up_example_devs_six_hours_and_only_theirs(seeded):
     call_command("demo_limits", "used-up")
     status = limits.status(user("example-dev"), strategy(), runner())
     assert status.used_up and not status.busy
-    assert status.used_up_message.startswith("You have started 6 Simulator tests in the last 24")
+    assert status.used_up_message.startswith(
+        "You have started 6 Simulator tests in the last 6 hours."
+    )
     assert "Your next one is available at" in status.used_up_message
     assert not limits.status(user("sample-contributor"), strategy(), runner()).used_up
     call_command("demo_limits", "clear")
@@ -137,7 +139,7 @@ def test_the_pages_say_it_and_the_button_is_off(seeded, local_client, settings):
     call_command("demo_limits", "used-up")
     form = "/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator"
     html = body(local_client.get(form))
-    assert "You have started 6 Simulator tests in the last 24 hours." in html
+    assert "You have started 6 Simulator tests in the last 6 hours." in html
     # GitHub Actions, the selected runner, is used up: its button is off, and stays off for it
     assert 'data-blocked="actions" disabled>Review and start</button>' in html
     call_command("demo_limits", "clear")

@@ -146,7 +146,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Own fork, no access to the original (demo configuration): `example-dev`, `/pr/example-dev/nocturne/3/testing/`.
 - [ ] A private repository the strategy's machines cannot read (demo configuration; `example-org/private-kit` is invented): `another-example`, `/pr/example-org/private-kit/3/testing/?project=loop`. Trio's test lists it and can read it: `/pr/example-org/private-kit/3/testing/?project=trio`.
 - [ ] This computer busy: `manage.py demo_limits busy` (a Trio test running on this computer), then any Trio pull request's Manual page as `example-dev`, or Loop's test as `another-example`, with "This computer" chosen. It reads "Busy: a test is already running on this computer" with a link to that run, and the button is off. One test at a time is counted across every project and strategy; GitHub Actions stays open. Starting a "This computer" test by hand does the same: offline, the stand-in that runs it in its place counts too.
-- [ ] Personal limit used up: `manage.py demo_limits used-up`, as `example-dev`, with GitHub Actions chosen. It says when the next one is available.
+- [ ] Personal limit used up: `manage.py demo_limits used-up`, as `example-dev`, with GitHub Actions chosen. It says when the next one is available. The limit is 6 tests in 6 hours (`max_per_user` and `limit_hours` in the config), so the seeded runs it adds are all under 6 hours old.
   `demo_limits clear` removes both. A run that is stuck "starting" for 10 minutes is given up on and stops counting.
 
 **Confirm**

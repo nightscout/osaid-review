@@ -34,7 +34,7 @@ label = "Workflow test"
 summary = "Runs a workflow."
 runs_on = "A hosted runner"
 typical_minutes = [5, 10]
-max_per_user_per_day = 4
+max_per_user = 4
 driver = "github_workflow"
 connection = "main"
 result = "osaid_review_result"
@@ -107,7 +107,7 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_per_user_per_day = 1
+max_per_user = 1
 driver = "fake"
 result = "osaid_review_result"
 """
@@ -149,7 +149,7 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     quick_form, simulator_form = form_of("quick"), form_of("simulator")
     html = body(local_client.get(root + "testing/?project=trio"))
     assert "You have 0 of 1 Quick check left today" in quick_form
-    assert "You have 5 of 6 Simulator tests left today" in simulator_form
+    assert "You have 5 of 6 Simulator tests left (6 every 6 hours)" in simulator_form
     assert re.search(r"data-runner-button[^>]* disabled>Review and start", quick_form)
     assert "disabled" not in simulator_form
     assert "slots in use" not in html  # neither runs on this computer: no limit at once

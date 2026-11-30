@@ -69,8 +69,8 @@ class RunnerCard:
     label: str
     runs_on: str
     takes: str  # "" for a runner that starts nothing
-    # "6 per person per day", with "One at a time on this computer · " before it for a runner
-    # here; "" for a runner that starts nothing
+    # "6 per person per day" ("every 6 hours" when its window is not a day), with "One at a time
+    # on this computer · " before it for a runner here; "" for a runner that starts nothing
     limits: str
     live: str  # what it shows while running: "Live steps · cancel", ""
     help: str
@@ -204,8 +204,10 @@ def runner_card(runner: Runner) -> RunnerCard:
     if starts:
         # how many run at once is not the runner's to say (runs/limits.py): GitHub queues its
         # runs, and this computer runs one test at a time
-        per_day = f"{runner.max_per_user_per_day} per person per day"
-        limits = f"{HERE_LIMIT} · {per_day}" if getattr(driver, "runs_here", False) else per_day
+        per_person = f"{runner.max_per_user} per person {runner.per_window}"
+        limits = (
+            f"{HERE_LIMIT} · {per_person}" if getattr(driver, "runs_here", False) else per_person
+        )
     return RunnerCard(
         key=runner.key,
         label=runner.label,

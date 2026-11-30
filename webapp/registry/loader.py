@@ -21,10 +21,12 @@ import drivers
 from . import templates
 from .model import (
     BRANCH_PATTERN,
+    DEFAULT_LIMIT_HOURS,
     DISCOVER_MODES,
     FIELD_TYPES,
     INPUT_PATTERN,
     KEY_PATTERN,
+    MAX_LIMIT_HOURS,
     MAX_TEST_PATH_LENGTH,
     MAX_TEST_PATHS,
     PERMISSIONS,
@@ -77,7 +79,8 @@ RUNNER_KEYS = {
     "help",
     "runs_on",
     "typical_minutes",
-    "max_per_user_per_day",
+    "max_per_user",
+    "limit_hours",
     "can_read_private",
     "driver",
     "connection",
@@ -85,7 +88,14 @@ RUNNER_KEYS = {
 }
 SHORTHAND_RUNNER_KEY = "default"
 # Only a runner that runs something itself has a duration and limits
-EXECUTING_KEYS = {"typical_minutes", "max_active", "max_per_user_per_day"}
+EXECUTING_KEYS = {"typical_minutes", "max_active", "max_per_user", "limit_hours"}
+# Keys that were renamed: an old file is told the new name rather than that the key is unknown
+RENAMED_KEYS = {
+    "max_per_user_per_day": (
+        'renamed to "max_per_user"; "limit_hours" sets how many hours it counts over '
+        f"(default {DEFAULT_LIMIT_HOURS})"
+    )
+}
 # How many runs go at once is not configured (runs/limits.py)
 NO_MAX_ACTIVE = (
     "not a setting: GitHub Actions queues its runs itself, and this computer runs one test at "
@@ -155,7 +165,9 @@ def _check_keys(
     p: _Problems, table: Mapping[str, Any], location: str, allowed: set[str], noun: str = "key"
 ) -> None:
     for name in table:
-        if name not in allowed:
+        if name in RENAMED_KEYS:
+            p.add(f"{location}.{name}", RENAMED_KEYS[name])
+        elif name not in allowed:
             p.add(location, f'unknown {noun} "{name}"{_suggest(name, allowed)}')
 
 
@@ -182,15 +194,27 @@ def _get_bool(p: _Problems, table: Mapping[str, Any], location: str, key: str, d
 
 
 def _get_int(
-    p: _Problems, table: Mapping[str, Any], location: str, key: str, *, minimum: int = 1
+    p: _Problems,
+    table: Mapping[str, Any],
+    location: str,
+    key: str,
+    *,
+    minimum: int = 1,
+    maximum: int | None = None,
+    default: int | None = None,
 ) -> int:
+    """A whole number of at least `minimum` (and at most `maximum`); `default` when the key may
+    be left out."""
     if key not in table:
-        p.add(location, f'missing "{key}"')
-        return minimum
+        if default is None:
+            p.add(location, f'missing "{key}"')
+            return minimum
+        return default
     value = table[key]
-    if not _is_int(value) or value < minimum:
-        p.add(f"{location}.{key}", f"must be a whole number, {minimum} or more")
-        return minimum
+    if not _is_int(value) or value < minimum or (maximum is not None and value > maximum):
+        words = f"{minimum} or more" if maximum is None else f"from {minimum} to {maximum}"
+        p.add(f"{location}.{key}", f"must be a whole number, {words}")
+        return minimum if default is None else default
     return value
 
 
@@ -449,6 +473,7 @@ def _runner(
 
     typical: tuple[int, int] | None = None
     max_per_user = 0
+    limit_hours = DEFAULT_LIMIT_HOURS
     if driver.executes:
         minutes = table.get("typical_minutes")
         typical = (1, 1)
@@ -467,7 +492,15 @@ def _runner(
             typical = (minutes[0], minutes[1])
         if "max_active" in table:
             p.add(f"{location}.max_active", _no_max_active(driver))
-        max_per_user = _get_int(p, table, location, "max_per_user_per_day")
+        max_per_user = _get_int(p, table, location, "max_per_user")
+        limit_hours = _get_int(
+            p,
+            table,
+            location,
+            "limit_hours",
+            maximum=MAX_LIMIT_HOURS,
+            default=DEFAULT_LIMIT_HOURS,
+        )
     else:
         for name in sorted(EXECUTING_KEYS & set(table)):
             p.add(
@@ -486,7 +519,8 @@ def _runner(
         runs_on=_get_str(p, table, location, "runs_on", required=driver.executes),
         help=_get_str(p, table, location, "help", required=False) if not shorthand else "",
         typical_minutes=typical,
-        max_per_user_per_day=max_per_user,
+        max_per_user=max_per_user,
+        limit_hours=limit_hours,
         connection=connection,
         can_read_private=_repo_list(p, table, location, "can_read_private"),
         options=MappingProxyType(options),

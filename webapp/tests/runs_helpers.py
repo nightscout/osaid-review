@@ -27,7 +27,7 @@ label = "Check"
 summary = "Looks at it."
 runs_on = "Some machines"
 typical_minutes = [1, 2]
-max_per_user_per_day = 3
+max_per_user = 3
 driver = "fake"
 result = "osaid_review_result"
 
@@ -125,7 +125,7 @@ label = "Check"
 summary = "Looks at it."
 runs_on = "Some machines"
 typical_minutes = [1, 2]
-max_per_user_per_day = 3
+max_per_user = 3
 driver = "fake"
 result = "osaid_review_result"
 

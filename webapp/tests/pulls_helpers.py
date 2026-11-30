@@ -48,7 +48,7 @@ label = "Build check"
 summary = "Builds the pull request and starts it."
 runs_on = "Some machines"
 typical_minutes = [5, 10]
-max_per_user_per_day = 4
+max_per_user = 4
 driver = "fake"
 result = "osaid_review_result"
 """
@@ -61,7 +61,7 @@ label = "Smoke test"
 summary = "Opens the app and looks around."
 runs_on = "A cloud runner"
 typical_minutes = [3, 6]
-max_per_user_per_day = 5
+max_per_user = 5
 driver = "fake"
 result = "osaid_review_result"
 """
@@ -75,7 +75,7 @@ def with_private_kit(text: str) -> str:
     one place the tests meet a private repository. Loop's strategy, if the text adds one, does
     not read it. A private repository is not in the shipped file, so a test that wants one asks."""
     extra = 'extra_repos = ["jwoglom/TandemKit"]'
-    runner = "max_per_user_per_day = 6\n"
+    runner = "max_per_user = 6\n"
     assert text.count(extra) == 2 and text.count(runner) == 2
     text = text.replace(extra, 'extra_repos = ["jwoglom/TandemKit", "example-org/private-kit"]')
     return text.replace(runner, runner + 'can_read_private = ["example-org/private-kit"]\n')

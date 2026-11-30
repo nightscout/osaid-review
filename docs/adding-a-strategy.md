@@ -2,7 +2,7 @@
 
 A strategy is one way of testing a pull request in a project: a name, a description, its own
 form, and how its result is read. Its runners say how it can be run, each with whose machines
-run it and how many runs one person may start that way in a day: on GitHub Actions, on the
+run it and how many runs one person may start that way in a while: on GitHub Actions, on the
 computer osaid-review runs on, or as a command the person copies into their own terminal. It goes
 in `webapp/config/projects.toml` under its project. No screen changes: the Agentic testing tab, the
 form, the run page and the Test strategies page are drawn from the block.
@@ -63,7 +63,8 @@ facts = "autofill/example-check.md"              # relative to webapp/config/
 driver = "github_workflow"
 runs_on = "Whose machines it runs on"
 typical_minutes = [10, 30]
-max_per_user_per_day = 5        # runs one person may start this way in 24 hours
+max_per_user = 5                # runs one person may start this way in any `limit_hours` hours
+limit_hours = 24                # optional: whole hours, 1 to 168; default 24
 can_read_private = []           # private repositories its machines can clone
 connection = "runner"
 repo = "example-org/test-runner"
@@ -86,7 +87,10 @@ How many runs go at once is not configured, and `check_config` refuses a `max_ac
 queues Actions runs itself, so the app sets no limit on them. This computer runs one test at a
 time, counted across every project and strategy (Trio's and Loop's share one Mac): while any test
 runs on it, the form says it is busy, links to that run, and refuses to start another. A runner
-that hands out a command has no limits at all. An active run of the same pull request, run the
+that hands out a command has no limits at all. A runner that runs something has a personal limit:
+`max_per_user` starts by one person in any `limit_hours` hours (a rolling window, 24 if left out;
+the old `max_per_user_per_day` was renamed `max_per_user`, and `check_config` says so). The form
+and the Test strategies page say it as "per day" for 24 and "every 6 hours" for 6. An active run of the same pull request, run the
 same way with the same options, is never started twice.
 
 `webapp/config/projects.example.toml` has every key: each driver's (a workflow chosen by a

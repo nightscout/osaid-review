@@ -1,4 +1,4 @@
-"""How many runs may go at once, and how many one person may start in a day.
+"""How many runs may go at once, and how many one person may start in a while.
 
 How many run at once depends on where they run, not on the runner's settings:
 
@@ -9,9 +9,10 @@ How many run at once depends on where they run, not on the runner's settings:
   here blocks starting another. A run the local stand-in executed in its place (offline mode)
   counts too: its snapshot keeps the runner's own driver, so offline mode shows the rule working.
 
-"Active" is starting, queued or in progress. `max_per_user_per_day` belongs to a strategy's runner
-and counts what one person started that way in the last 24 hours, not counting runs that could
-not start (nothing ran). An active run of the same pull request, run the same way with the same
+"Active" is starting, queued or in progress. `max_per_user` belongs to a strategy's runner and
+counts what one person started that way in the last `limit_hours` hours (24 unless the runner says
+otherwise; a rolling window, not a calendar day), not counting runs that could not start (nothing
+ran). An active run of the same pull request, run the same way with the same
 form values, is not started twice.
 """
 
@@ -23,13 +24,12 @@ from django.db.models import Q
 from django.utils import timezone
 
 from pulls.text import clock_time
-from registry.model import Runner, Strategy
+from registry.model import Runner, Strategy, window_words
 
 from . import stale
 from .execution import here_driver_keys, runs_here
 from .models import ACTIVE_STATES, START_FAILED, TestRun
 
-WINDOW = timedelta(hours=24)
 HERE_FREE = "This computer is free"
 HERE_BUSY = "Busy: a test is already running on this computer"
 
@@ -52,15 +52,15 @@ def _active_here() -> tuple[TestRun, ...]:
     )
 
 
-def _counted_today(user: Any, project_key: str, strategy_key: str, runner_key: str):
-    """What the person started in the last 24 hours that counts, oldest first."""
+def _counted(user: Any, project_key: str, strategy_key: str, runner_key: str, hours: int):
+    """What the person started in the last `hours` hours that counts, oldest first."""
     return list(
         TestRun.objects.filter(
             requested_by=user,
             project_key=project_key,
             strategy_key=strategy_key,
             runner_key=runner_key,
-            created_at__gt=timezone.now() - WINDOW,
+            created_at__gt=timezone.now() - timedelta(hours=hours),
         )
         .exclude(state=START_FAILED)
         .order_by("created_at", "id")
@@ -75,6 +75,7 @@ def _plural(noun: str, count: int) -> str:
 class LimitStatus:
     label: str
     max_per_user: int
+    limit_hours: int = 24
     here: bool = False  # the runner runs on this computer, so one test at a time
     active: tuple[TestRun, ...] = field(default=())  # for a runner here: the runs using it
     counted: tuple[TestRun, ...] = field(default=())
@@ -93,16 +94,22 @@ class LimitStatus:
 
     @property
     def next_available(self) -> datetime | None:
-        """When the person's oldest counted run falls out of the 24 hours, freeing a start."""
+        """When the person's oldest counted run falls out of the window, freeing a start."""
         if not self.used_up:
             return None
-        return self.counted[len(self.counted) - self.max_per_user].created_at + WINDOW
+        return self.counted[len(self.counted) - self.max_per_user].created_at + timedelta(
+            hours=self.limit_hours
+        )
 
     @property
     def line(self) -> str:
-        """ "You have 4 of 6 Simulator tests left today" """
+        """ "You have 4 of 6 Simulator tests left today", or with a window that is not a day,
+        "You have 4 of 6 Simulator tests left (6 every 6 hours)" """
         noun = _plural(self.label, self.max_per_user)
-        return f"You have {self.left} of {self.max_per_user} {noun} left today"
+        line = f"You have {self.left} of {self.max_per_user} {noun} left"
+        if self.limit_hours == 24:
+            return f"{line} today"
+        return f"{line} ({self.max_per_user} {window_words(self.limit_hours)})"
 
     @property
     def busy_message(self) -> str:
@@ -111,7 +118,8 @@ class LimitStatus:
     @property
     def used_up_message(self) -> str:
         count = len(self.counted)
-        message = f"You have started {count} {_plural(self.label, count)} in the last 24 hours."
+        hours = "hour" if self.limit_hours == 1 else f"{self.limit_hours} hours"
+        message = f"You have started {count} {_plural(self.label, count)} in the last {hours}."
         when = self.next_available
         return f"{message} Your next one is available at {clock_time(when)}." if when else message
 
@@ -130,10 +138,13 @@ def status(user: Any, strategy: Strategy, runner: Runner) -> LimitStatus:
     here = runs_here(runner.driver)
     return LimitStatus(
         label=strategy.label,
-        max_per_user=runner.max_per_user_per_day,
+        max_per_user=runner.max_per_user,
+        limit_hours=runner.limit_hours,
         here=here,
         active=_active_here() if here else (),
-        counted=tuple(_counted_today(user, strategy.project_key, strategy.key, runner.key)),
+        counted=tuple(
+            _counted(user, strategy.project_key, strategy.key, runner.key, runner.limit_hours)
+        ),
     )
 
 

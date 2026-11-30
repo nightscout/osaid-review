@@ -81,7 +81,7 @@ label = "S"
 summary = "s."
 runs_on = "r"
 typical_minutes = [1, 2]
-max_per_user_per_day = 1
+max_per_user = 1
 driver = "fake"
 result = "osaid_review_result"
 pr_inputs = { root = { url = "{pr.url}" } }
@@ -113,7 +113,7 @@ label = "S"
 summary = "s."
 runs_on = "r"
 typical_minutes = [1, 2]
-max_per_user_per_day = 1
+max_per_user = 1
 driver = "fake"
 result = "osaid_review_result"
 fixed_inputs = { ref = "{pr.head_ref}", both = "{pr.head_ref}/{pr.number}" }

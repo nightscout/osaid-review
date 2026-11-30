@@ -55,7 +55,7 @@ def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client
     assert 'name="f_agent_instructions"' in html and 'maxlength="10000"' in html
     assert 'name="f_pump" value="faketandem"' in html  # TandemKit offers the emulated pump
     assert "Review and start" in html
-    assert "You have 6 of 6 Simulator tests left today" in html
+    assert "You have 6 of 6 Simulator tests left (6 every 6 hours)" in html
     assert "slots in use" not in html and "at once" not in html  # GitHub queues Actions runs
     assert 'data-show-if="{&quot;pump&quot;:[&quot;faketandem&quot;]}"' in html
     assert 'name="f_trio"' in html  # an "other" repository takes the Trio branch
@@ -112,7 +112,7 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_per_user_per_day = 2
+max_per_user = 2
 driver = "fake"
 result = "osaid_review_result"
 """
@@ -284,7 +284,8 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     assert snap["driver"] == "github_workflow" and snap["result"] == "trio_harness"
     assert snap["capabilities"] == ["cancel", "steps"]
     assert snap["driver_config"]["repo"] == "jwoglom/trio-test-harness"
-    assert snap["connection"] == "trio-harness" and snap["max_per_user_per_day"] == 6
+    assert snap["connection"] == "trio-harness" and snap["max_per_user"] == 6
+    assert snap["limit_hours"] == 6
     # what executed it, and the mode it was started under
     assert run.driver_used == "fake" and run.local_mode == "offline"
 
@@ -310,7 +311,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     # the pull request page now lists it
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert f'href="/runs/{run.pk}/"' in html and "Queued" in html
-    assert "You have 5 of 6 Simulator tests left today" in body(local_client.get(FORM))
+    assert "You have 5 of 6 Simulator tests left (6 every 6 hours)" in body(local_client.get(FORM))
 
 
 def test_a_run_moves_through_its_states_and_the_page_follows(local_client):
@@ -351,7 +352,7 @@ def test_a_refused_start_is_kept_as_could_not_start_and_does_not_count(local_cli
     assert "Could not start." in page and page.count("Nothing ran.") == 1
     assert 'href="/pr/jwoglom/TandemKit/9004/?project=trio"' in page
     # it uses none of the day's starts
-    assert "You have 6 of 6 Simulator tests left today" in body(local_client.get(FORM))
+    assert "You have 6 of 6 Simulator tests left (6 every 6 hours)" in body(local_client.get(FORM))
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert ">Could not start<" in html  # in the table of tests of this pull request
 
@@ -562,7 +563,7 @@ def test_a_finished_run_on_this_computer_frees_it(local_client, settings):
 
 
 def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, use_registry):
-    use_registry(FORKS_ON.replace("max_per_user_per_day = 6", "max_per_user_per_day = 2"))
+    use_registry(FORKS_ON.replace("max_per_user = 6", "max_per_user = 2"))
     start(local_client, f_agent_minutes="15")
     start(local_client, f_agent_minutes="45")
     first = TestRun.objects.order_by("id").first()
@@ -570,25 +571,40 @@ def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, us
     response = start(local_client, f_agent_minutes="60")
     assert response.status_code == 429
     first.refresh_from_db()
-    when = (first.created_at + timedelta(hours=24)).strftime("%H:%M")
+    when = (first.created_at + timedelta(hours=6)).strftime("%H:%M")
     assert (
-        f"You have started 2 Simulator tests in the last 24 hours. "
+        f"You have started 2 Simulator tests in the last 6 hours. "
         f"Your next one is available at {when}."
     ) in body(response)
     assert on_the_form_page(body(response))  # the refusal redraws the strategy's form
     assert TestRun.objects.count() == 2
     html = body(local_client.get(FORM))
-    assert "You have 0 of 2 Simulator tests left today" in html
+    assert "You have 0 of 2 Simulator tests left (2 every 6 hours)" in html
     assert re.search(r'data-blocked="actions" disabled>Review and start', html)
-    # once the oldest is more than 24 hours old it no longer counts
-    age(first, hours=25)
+    # once the oldest is more than 6 hours old it no longer counts
+    age(first, hours=7)
     assert start(local_client, f_agent_minutes="60").status_code == 302
+
+
+def test_a_run_from_before_limit_hours_still_has_its_page_and_the_form_still_counts(local_client):
+    response = start(local_client, f_agent_instructions="look")
+    run = only_run()
+    old = {
+        k: v for k, v in run.strategy_snapshot.items() if k not in ("max_per_user", "limit_hours")
+    }
+    run.strategy_snapshot = {**old, "max_per_user_per_day": 6}
+    run.save()
+    page = body(local_client.get(response["Location"]))
+    assert 'Simulator test of <span title="jwoglom/TandemKit">TandemKit</span>' in page
+    assert "<span>GitHub Actions</span>" in page
+    # the form counts by the registry's runner, not by the old snapshot
+    assert "You have 5 of 6 Simulator tests left (6 every 6 hours)" in body(local_client.get(FORM))
 
 
 def test_the_personal_limit_is_per_person_and_per_strategy_and_ignores_starts_that_failed(
     local_client, use_registry
 ):
-    use_registry(FORKS_ON.replace("max_per_user_per_day = 6", "max_per_user_per_day = 1"))
+    use_registry(FORKS_ON.replace("max_per_user = 6", "max_per_user = 1"))
     start(local_client, outcome="could-not-start")
     assert start(local_client, f_agent_minutes="15").status_code == 302  # the failed one is free
     assert start(local_client, f_agent_minutes="45").status_code == 429
@@ -656,7 +672,7 @@ label = "Quick check"
 summary = "A short one."
 runs_on = "Nearby"
 typical_minutes = [2, 3]
-max_per_user_per_day = 5
+max_per_user = 5
 driver = "fake"
 result = "osaid_review_result"
 """
