@@ -182,7 +182,7 @@ def body(response) -> str:
     return response.content.decode()
 
 
-_TEST = re.compile(r'<li class="test( off)?" id="[^"]*" data-test="([^"]*)">(.*?)</li>', re.S)
+_TEST = re.compile(r'<li class="run-card( off)?" id="[^"]*" data-test="([^"]*)">(.*?)</li>', re.S)
 
 
 def listed_tests(html: str) -> list[tuple[str, bool, bool]]:

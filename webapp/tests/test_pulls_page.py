@@ -170,7 +170,7 @@ def test_one_entry_per_strategy_across_projects_with_the_access_line(
     assert second.startswith("Loop · Build check Builds the pull request and starts it.")
     assert "Some machines · usually 5 to 10 minutes View only." in second
     assert "View only. Starting Loop tests needs write access to LoopKit/LoopWorkspace." in second
-    assert '<li class="test off" id="s-loop-check"' in html
+    assert '<li class="run-card off" id="s-loop-check"' in html
     # Manual is the strategy's own page; Autofill a POST with its CSRF token
     assert (
         'href="/pr/jwoglom/TandemKit/9004/testing/new/?project=trio&amp;strategy=simulator"' in html

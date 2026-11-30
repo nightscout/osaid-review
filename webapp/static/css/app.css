@@ -197,17 +197,9 @@ label { font-weight: 600; }
 /* Untrusted text from outside the team, shown as written: prose stays in the reading face */
 .pre { font: 400 14px/1.6 var(--sans); background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 12px 15px;
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
-/* The tests on the Agentic testing tab: what each is, then Autofill and Manual */
-.tests { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.test { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; padding: 14px 16px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.test.off { color: var(--muted); border-style: dashed; border-color: var(--line-strong); background: transparent; }
-.test-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 320px; }
-.test-body p { margin: 0; }
-.test-name { font-weight: 700; }
-.test-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.test-actions form { margin: 0; }
-.test-last { font-size: var(--t-meta); }
+/* The tests on the Agentic testing tab: a run-card each, Autofill and Manual in its footer */
+.tests { margin: 0; padding: 0; list-style: none; }
+.run-card.off { color: var(--muted); border-style: dashed; border-color: var(--line-strong); background: transparent; }
 .btn-ico { display: inline-flex; align-items: center; gap: 6px; }
 .btn-ico .ico { width: 15px; height: 15px; }
 .inline-form { display: inline; margin: 0; }
@@ -234,11 +226,13 @@ label { font-weight: 600; }
 .run-card-head { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .run-card-head p { margin: 0; }
 .run-card-title { font-weight: 700; font-size: 15px; }
+.run-card-head:last-child { border-bottom: 0; }
 .run-card-meta { color: var(--muted); font-size: var(--t-meta); }
 .run-card-body { display: flex; flex-direction: column; gap: 18px; padding: 18px 20px 20px; }
 .run-card-runner { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .runner-info { display: flex; flex-direction: column; gap: 4px; }
 .runner-info p { margin: 0; }
+.run-card-foot form { margin: 0; }
 .run-card-banner { margin: 0 20px 16px; }
 .run-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--sunken); border-radius: 0 0 8px 8px; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

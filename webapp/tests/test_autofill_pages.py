@@ -102,8 +102,9 @@ def test_each_test_has_autofill_and_manual_where_the_person_can_start_it(local_c
     html = body(local_client.get(TAB))
     # example-dev starts Trio's tests; Loop's they may only view, so its command alone
     assert listed_tests(html) == [("trio/simulator", True, True), ("loop/simulator", True, False)]
-    actions = html.split('class="test-actions"')[1].split("</div>")[0]
+    actions = html.split('class="run-card-foot"')[1].split("</div>")[0]
     assert actions.index("Autofill</button>") < actions.index(">Manual</a>")
+    assert html.count('class="run-card-foot"') == 2  # one footer a card
 
 
 def test_no_autofill_where_the_server_has_none_or_the_strategy_does_not_set_it_up(
@@ -141,11 +142,11 @@ def test_a_person_who_may_only_view_gets_manual_for_the_command_but_no_autofill(
 def test_the_tab_links_the_persons_latest_autofill_of_each_test(local_client):
     autofill = filled(local_client)
     html = body(local_client.get(TAB))
-    assert f'<a class="test-last" href="{autofill.path}">Last autofill</a>' in html
+    assert f'<a href="{autofill.path}">Last autofill</a>' in html
     Autofill.objects.filter(pk=autofill.pk).update(status=RUNNING)
     assert ">Autofilling…</a>" in body(local_client.get(TAB))
     switch(local_client, "sample-contributor")  # someone else's is not theirs to see
-    assert "test-last" not in body(local_client.get(TAB))
+    assert ">Last autofill</a>" not in body(local_client.get(TAB))
 
 
 # ---------------------------------------------------------------- the Manual page
