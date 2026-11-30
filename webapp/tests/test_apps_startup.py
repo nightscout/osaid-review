@@ -204,10 +204,9 @@ def test_app_a_missing_names_variables_and_never_values():
     )
 
 
-def test_the_strip_says_what_the_mode_is_and_that_starts_are_real_wherever_the_data_is():
-    assert LABELS[OFFLINE] == "Local: offline fixtures"
-    assert LABELS[REAL_SIGN_IN] == "Local: real GitHub sign-in — starts real runs on real machines"
-    assert LABELS[LIVE_READ] == "Local: real GitHub data — starts real runs on real machines"
+def test_only_offline_has_a_strip_because_the_strip_marks_fake_data():
+    assert LABELS == {OFFLINE: "Local: offline fixtures"}
+    assert LIVE_READ not in LABELS and REAL_SIGN_IN not in LABELS
 
 
 # ---------------------------------------------------------------- settings_local, as a process
@@ -332,9 +331,10 @@ def test_nobody_is_signed_in_automatically(browser):
     assert "_auth_user_id" not in browser.session
 
 
-def test_the_sign_in_page_has_the_strip_the_github_button_and_no_switcher(browser):
+def test_the_sign_in_page_has_no_strip_the_github_button_and_no_switcher(browser):
     page = browser.get("/accounts/login/").content.decode()
-    assert 'class="strip strip-real-sign-in"' in page and "Local: real GitHub sign-in" in page
+    assert 'class="strip' not in page and "Local:" not in page
+    assert "starts real runs on real machines" not in page
     assert '<form method="post" action="/accounts/github/login/">' in page
     assert "Switch local user" not in page and 'class="switcher"' not in page
     assert "Simulate GitHub outage" not in page
@@ -345,16 +345,15 @@ def test_the_switcher_and_the_simulated_outage_are_not_routed(browser):
         assert browser.post(path, {"login": "example-dev"}).status_code == 404
 
 
-def test_a_signed_in_page_has_the_strip_and_still_no_switcher(
-    browser, use_gateway, django_user_model
-):
+def test_a_signed_in_page_has_no_strip_and_no_switcher(browser, use_gateway, django_user_model):
     from github.fixtures import Identity
     from tests.conftest import make_gateway
 
     use_gateway(make_gateway(someone=Identity(teams={"nightscout/trio-codeowners"})))
     browser.force_login(django_user_model.objects.create(username="someone"))
     page = browser.get("/runs/").content.decode()
-    assert "Local: real GitHub sign-in" in page
+    assert 'class="strip' not in page and "Local:" not in page
+    assert "starts real runs on real machines" not in page
     assert "Switch local user" not in page and "Signed in as someone" in page
 
 

@@ -32,12 +32,11 @@ REAL_SIGN_IN = "real-sign-in"
 # the switcher in the footer. (Real sign-in is the one local mode that is not.)
 AUTO_SIGN_IN_MODES = (OFFLINE, LIVE_READ)
 
-# Shown on every page in local mode, so a screenshot is never mistaken for the deployed tool,
-# and a mode whose starts are real never for one whose runs are faked
+# The strip across the top of every page marks fake data, so a screenshot of invented pull
+# requests and faked runs is never mistaken for the real tool. Only offline has one: the modes
+# with real GitHub data (live-read, real-sign-in) show no strip, and neither does a deployment.
 LABELS = {
     OFFLINE: "Local: offline fixtures",
-    LIVE_READ: "Local: real GitHub data — starts real runs on real machines",
-    REAL_SIGN_IN: "Local: real GitHub sign-in — starts real runs on real machines",
 }
 
 # Each mode keeps its database and reports in its own folder under data/, so invented pull

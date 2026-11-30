@@ -4,9 +4,10 @@
 # github.com). You are signed in automatically as that account, and GitHub says which projects
 # you may start tests in, by the same rules as the deployed tool (webapp/config/projects.toml).
 # Starting a test starts a REAL run, as that account: GitHub Actions dispatches the strategy's
-# workflow on real machines, and "This computer" runs the test here. The red strip at the top of
-# every page and the confirm page say so. Apart from starting and cancelling runs, nothing is
-# written to GitHub. The database is in data/live-read/.
+# workflow on real machines, and "This computer" runs the test here. The confirm page says
+# so. The pages have no strip across the top: it marks fake data, and this data is real. Apart
+# from starting and cancelling runs, nothing is written to GitHub. The database is in
+# data/live-read/.
 #
 #   ./run_local_gh.sh              then open http://localhost:8000/
 #   PORT=8800 ./run_local_gh.sh    another port

@@ -16,12 +16,12 @@ It is not a medical device and gives no medical or dosing advice.
 `run_local_testdata.sh` needs no configuration and no GitHub account. It creates `.venv`,
 installs the locked requirements, migrates a SQLite database under `data/`, loads invented demo data (pull requests, and a run in every state
 and verdict) and signs you in as an invented user. The footer switches between invented users and
-simulates a GitHub outage; a strip at the top of every page names the mode. Modes, commands and a
+simulates a GitHub outage; a strip at the top of every page marks the data as fake. Modes, commands and a
 tour of every screen and state: [docs/local-development.md](docs/local-development.md).
 
 `run_local_gh.sh` reads real repositories, pull requests, checks and forks instead, as the
 account the GitHub CLI is signed in to, and starting a test there starts a real run on real
-machines, as that account: a red strip on every page and the confirm page say so. Only the
+machines, as that account: the confirm page says so, and the pages have no strip. Only the
 invented data of `run_local_testdata.sh` has fake runs. You are signed in as that account, and
 GitHub says which projects you may start tests in, by the same rules as the deployed tool. Every
 GitHub read goes through one gateway (`webapp/github/`), which asks `gh auth token` for the

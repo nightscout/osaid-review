@@ -88,25 +88,25 @@ def test_the_switcher_is_not_routed_outside_local_mode(client):
     assert client.post(SWITCH).status_code == 404
 
 
-@pytest.mark.parametrize(
-    ("mode", "text"),
-    [
-        ("offline", "Local: offline fixtures"),
-        ("live-read", "Local: real GitHub data — starts real runs on real machines"),
-    ],
-)
-def test_the_strip_names_the_mode(local_client, local_mode, mode, text):
-    local_mode(mode)
+def test_offline_has_the_strip_because_its_data_is_fake(local_client, local_mode):
+    local_mode("offline")
     page = local_client.get("/").content.decode()
-    assert text in page
-    assert f"strip-{mode}" in page
+    assert 'class="strip strip-offline"' in page
+    assert "Local: offline fixtures" in page
+
+
+def test_live_read_has_no_strip_because_its_data_is_real(local_client, local_mode):
+    local_mode("live-read")
+    page = local_client.get("/").content.decode()
+    assert 'class="strip' not in page and "Local:" not in page
+    assert "starts real runs on real machines" not in page
 
 
 def test_no_strip_and_no_switcher_outside_local_mode(client, django_user_model, gateway):
     user = django_user_model.objects.create_user("someone")
     client.force_login(user)
     page = client.get("/").content.decode()
-    assert "Local:" not in page
+    assert "Local:" not in page and 'class="strip' not in page
     assert 'class="switcher"' not in page
     assert "Signed in as someone" in page
 

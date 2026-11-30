@@ -9,10 +9,10 @@ from .local_users import load_local_users
 
 
 def local_mode(request: HttpRequest) -> dict:
-    """Template values for the local-mode strip and the footer's user switcher. Every local mode
-    has the strip, which names it, and says so where starting a test starts a real run (every
-    mode with real GitHub data). Real sign-in has no switcher: GitHub says who people are, as it
-    does signed in as the GitHub CLI's account (./run_local_gh.sh)."""
+    """Template values for the local-mode strip and the footer's user switcher. The strip marks
+    fake data, so only offline has one: the modes with real GitHub data show none. Real sign-in
+    has no switcher: GitHub says who people are, as it does signed in as the GitHub CLI's
+    account (./run_local_gh.sh)."""
     mode = settings.LOCAL_MODE
     if not mode:
         return {
@@ -24,8 +24,8 @@ def local_mode(request: HttpRequest) -> dict:
     gh = signs_in_as_gh()
     context = {
         "local_mode": mode,
-        "local_mode_label": LABELS[mode],
-        "local_strip": True,
+        "local_mode_label": LABELS.get(mode),
+        "local_strip": mode in LABELS,
         "local_switcher": mode in AUTO_SIGN_IN_MODES and not gh,
         "local_gh_identity": gh,
     }

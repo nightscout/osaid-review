@@ -8,16 +8,16 @@
 No configuration, beyond a signed-in GitHub CLI for the second. Each builds `.venv` from the
 locked requirements, migrates its SQLite database under `data/` and loads invented demo data.
 `run_local_testdata.sh` signs you in as an invented person; `run_local_gh.sh` as the GitHub CLI's
-account. A strip at the top of every page names the mode, so a screenshot is never mistaken for
-the deployed tool. With `run_local_gh.sh` it is red and says that starting a test starts a real
-run, because it does.
+account. With `run_local_testdata.sh`, a strip at the top of every page says the data is fake, so a
+screenshot is never mistaken for the real tool. With `run_local_gh.sh` the data and the runs are
+real, so there is no strip; the confirm page says that starting a test starts a real run.
 
 ## Modes
 
 | Mode | Run | GitHub data | Starting a test |
 |---|---|---|---|
 | Offline | `./run_local_testdata.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5), and the confirm page asks how it should end. The only mode that fakes a run |
-| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | **Real: the runner's own backend, on real machines, as your GitHub CLI account.** GitHub Actions dispatches the strategy's workflow (which works only where that account has write access to the strategy's repository), and "This computer" runs here (below). The strip and the confirm page say so |
+| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | **Real: the runner's own backend, on real machines, as your GitHub CLI account.** GitHub Actions dispatches the strategy's workflow (which works only where that account has write access to the strategy's repository), and "This computer" runs here (below). The confirm page says so |
 
 Nothing fakes a run on a real pull request. There used to be a separate live-runs mode
 (`LOCAL_REAL_RUNS=1 ./run_local_gh.sh`) for real runs, while live read faked them; live read

@@ -444,10 +444,12 @@ def real_data(request, settings, db, use_gateway, django_user_model):
     _reload_urls()
 
 
-def test_real_data_says_starts_are_real_on_every_page(real_data, settings):
+def test_real_data_has_no_strip_on_any_page_but_the_confirm_page_says_starts_are_real(real_data):
+    for path in ("/", "/runs/", PR + "testing/?project=trio"):
+        html = body(real_data.get(path))
+        assert 'class="strip' not in html and "Local:" not in html, path
+        assert "starts real runs on real machines" not in html, path
     html = body(real_data.get(PR + "testing/?project=trio"))
-    mode = settings.LOCAL_MODE
-    assert f'class="strip strip-{mode}"' in html and "starts real runs on real machines" in html
     assert "Review and start" in html  # GitHub Actions is offered, and can be started
 
 
