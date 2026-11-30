@@ -13,7 +13,7 @@ import responses
 from adapters.base import Result
 from drivers.base import Status
 from github.fixtures import Identity
-from osaid_review.localmode import LIVE_RUNS
+from osaid_review.localmode import LIVE_READ
 from pulls.models import PullRequest
 from registry.testing import CONNECTIONS
 from runs.models import AuditEvent, TestRun
@@ -100,7 +100,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
 ):
     settings.GITHUB_TOKEN = TOKEN
     use_gateway(make_gateway(**{"example-dev": Identity(teams={"nightscout/trio-codeowners"})}))
-    local_mode(LIVE_RUNS)  # the strategy's own driver runs it, with the developer's token
+    local_mode(LIVE_READ)  # the strategy's own driver runs it, with the developer's token
     use_registry(DEMO)
     client = local_client
 
@@ -123,7 +123,8 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
         },
     )
     confirm = post(client, PR + "test/", **data, f_notes="look at it", f_mode="slow", f_retries="2")
-    assert confirm.status_code == 200 and "This starts a real run on real machines" in body(confirm)
+    assert confirm.status_code == 200
+    assert "This starts a real run on GitHub Actions" in body(confirm)
     response = post(
         client, PR + "test/start/", **data, f_notes="look at it", f_mode="slow", f_retries="2"
     )

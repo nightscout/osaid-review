@@ -12,7 +12,6 @@ from django.core.exceptions import ImproperlyConfigured
 
 from osaid_review.localmode import (
     LIVE_READ,
-    LIVE_RUNS,
     OFFLINE,
     REAL_SIGN_IN,
     connection_env_prefix,
@@ -64,25 +63,19 @@ def _has_credentials(name: str) -> bool:
 def connection_token(name: str) -> str:
     """The token for the connection called `name`.
 
-    Live-runs local mode: the developer's own token (personal.py: the GitHub CLI's session or
-    GITHUB_TOKEN) stands in for every connection. Offline and
-    live-read: nothing, because the fake driver executes those runs; asking is a bug. Real
-    sign-in local mode with LOCAL_REAL_RUNS: the connection's own App if its credentials are
-    set, else the personal token as in live-runs. Otherwise (deployed, and real sign-in
-    without real runs, where nothing asks): the connection's installation token, cached in
-    process and renewed before it expires.
+    Live-read local mode: the developer's own token (personal.py: the GitHub CLI's session or
+    GITHUB_TOKEN) stands in for every connection. Offline: nothing, because the stand-in driver
+    executes those runs; asking is a bug. Real sign-in local mode: the connection's own App if
+    its credentials are set, else the personal token as in live-read. Otherwise (deployed): the
+    connection's installation token, cached in process and renewed before it expires.
     """
     mode = getattr(settings, "LOCAL_MODE", None)
-    if mode == LIVE_RUNS:
+    if mode == LIVE_READ:
         return _personal_token()
-    if mode in (OFFLINE, LIVE_READ):
+    if mode == OFFLINE:
         raise ImproperlyConfigured(
-            f"No GitHub connection in {mode} local mode: the fake driver runs these tests."
+            f"No GitHub connection in {mode} local mode: the stand-in driver runs these tests."
         )
-    if (
-        mode == REAL_SIGN_IN
-        and getattr(settings, "LOCAL_REAL_RUNS", False)
-        and not _has_credentials(name)
-    ):
+    if mode == REAL_SIGN_IN and not _has_credentials(name):
         return _personal_token()
     return _installation_token(name)

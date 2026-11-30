@@ -89,9 +89,9 @@ def test_the_browser_is_signed_in_as_the_clis_account(gh_mode, local_client, mon
     assert page.status_code == 200
     html = page.content.decode()
     assert f'<div class="app-user">\n      <span>{ME}</span>' in html  # the header names them
-    # As the deployed tool looks: no local-mode strip, no footer line, nobody to switch to and
-    # no simulated outage
-    assert 'class="strip' not in html and "Local:" not in html
+    # As the deployed tool looks, but for the strip, which says starts are real: no footer
+    # line, nobody to switch to and no simulated outage
+    assert 'class="strip strip-live-read"' in html
     assert "Signed in as" not in html
     assert 'class="switcher"' not in html
     users = get_user_model().objects
@@ -145,15 +145,14 @@ def test_a_gh_auth_switch_signs_the_browser_in_as_the_other_account(
     assert local_client.session["access"]["login"] == OTHER
 
 
-def test_the_strip_stays_when_starting_a_test_starts_a_real_run(
-    gh_mode, local_client, local_mode, monkeypatch, mocked
+def test_the_strip_says_that_starting_a_test_starts_a_real_run(
+    gh_mode, local_client, monkeypatch, mocked
 ):
     FakeGh(monkeypatch, (0, CLI_TOKEN))
     github_says(mocked)
-    local_mode("live-runs")
     page = local_client.get("/runs/").content.decode()
-    assert 'class="strip strip-live-runs"' in page
-    assert "starts real runs on real machines" in page
+    assert 'class="strip strip-live-read"' in page
+    assert "Local: real GitHub data — starts real runs on real machines" in page
     assert "Signed in as" not in page
 
 

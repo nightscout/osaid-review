@@ -298,12 +298,13 @@ def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
 
     The row exists before the driver is called (its inputs may name the run's id). A driver that
     refuses, or raises, leaves the run as "could not start" with the reason: nothing is retried.
-    `outcome` is how a stand-in run should end; it is kept only when a stand-in executes it."""
+    `outcome` is how a stand-in run should end; it is kept only when a stand-in executes it
+    (offline), and ignored wherever the runner's own driver does."""
     strategy, runner, pr = prepared.strategy, prepared.runner, prepared.pr
     login = user.get_username()
     executor = executor_key(runner.driver)
     state: dict[str, Any] = {}
-    if offers_outcome(runner.driver) and valid_outcome(outcome):
+    if offers_outcome() and valid_outcome(outcome):
         state["outcome"] = outcome
     with transaction.atomic():
         run = TestRun.objects.create(

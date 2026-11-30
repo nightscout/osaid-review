@@ -19,7 +19,7 @@ from drivers import github_workflow
 from drivers.artifacts import MAX_ARTIFACT_BYTES
 from drivers.base import ArtifactTooLarge, Started, Status, Step
 from github.gateway import GitHubUnavailable, NotFound
-from osaid_review.localmode import LIVE_READ, LIVE_RUNS, OFFLINE
+from osaid_review.localmode import LIVE_READ, OFFLINE
 from registry.testing import CONNECTIONS, use_registry
 
 API = "https://api.github.com"
@@ -71,8 +71,8 @@ def make_run(connection="main", match="e2e: {inputs.target}{inputs.extra}", **co
 
 
 @pytest.fixture(autouse=True)
-def live_runs(settings, monkeypatch):
-    settings.LOCAL_MODE = LIVE_RUNS
+def live_read(settings, monkeypatch):
+    settings.LOCAL_MODE = LIVE_READ
     settings.GITHUB_TOKEN = TOKEN
     monkeypatch.setattr(github_workflow, "_now", lambda: NOW)
 
@@ -251,7 +251,7 @@ class TestStart:
             "Bearer tokenB",
         ]
 
-    @pytest.mark.parametrize("mode", [OFFLINE, LIVE_READ, None])
+    @pytest.mark.parametrize("mode", [OFFLINE, None])
     def test_with_no_connection_available_nothing_is_sent(self, mocked, settings, mode):
         settings.LOCAL_MODE = mode
         started = driver.start(make_run(), {})

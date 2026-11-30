@@ -60,7 +60,7 @@ result = "osaid_review_result"      # a registered result adapter
 #   local_process    runs a command on the computer osaid-review itself runs on, and follows it
 #                    (offered only where LOCAL_RUNS is on: local mode, unless LOCAL_RUNS=0)
 #   command          runs nothing: hands the person a command for their own terminal
-#   fake             local mode's stand-in, which walks a run through its states
+#   fake             offline local mode's stand-in, which walks a run through its states
 # A strategy with one way to run may instead write its runner's keys in its own table (`driver`,
 # `runs_on`, ...); that runner's key is then "default" and its label its driver's.
 # How many runs go at once is not a setting (a `max_active` is refused): GitHub queues Actions

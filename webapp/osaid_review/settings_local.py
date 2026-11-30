@@ -5,17 +5,18 @@ already set in the environment wins over these defaults. It refuses to load unle
 every database is SQLite and ALLOWED_HOSTS is localhost only.
 
 Local mode, from the environment:
-  offline    nothing set (./run_local_testdata.sh): invented fixtures, a fake driver
+  offline    nothing set (./run_local_testdata.sh): invented fixtures, and a stand-in driver that
+             fakes every run (the one mode that fakes anything)
   live-read  LOCAL_GITHUB_AUTH=gh (./run_local_gh.sh), reading with the GitHub CLI's session, or
-             GITHUB_TOKEN set (a personal token): real repositories and pull requests
-  live-runs  also LOCAL_REAL_RUNS=1: starts real runs on real machines
+             GITHUB_TOKEN set (a personal token): real repositories and pull requests, and
+             starting a test starts a real run on real machines with that token
   real-sign-in  LOCAL_REAL_SIGNIN=1 and App A's credentials (GITHUB_APP_CLIENT_ID,
              GITHUB_APP_CLIENT_SECRET, CONN_<DEFAULT>_APP_ID, CONN_<DEFAULT>_PRIVATE_KEY): people
              sign in with GitHub on http://localhost:8000, with no automatic sign-in and no
-             switcher. Runs use the stand-in unless LOCAL_REAL_RUNS=1.
+             switcher. Starting a test starts a real run.
 
-Each mode keeps its database and reports in its own folder: data/ offline, data/live-read/,
-data/live-runs/ and data/real-sign-in/ (localmode.DATA_SUBDIRS). DATA_DIR, when set, wins.
+Each mode keeps its database and reports in its own folder: data/ offline, data/live-read/ and
+data/real-sign-in/ (localmode.DATA_SUBDIRS). DATA_DIR, when set, wins.
 """
 
 import base64
@@ -55,9 +56,8 @@ _github_token = _env.str("GITHUB_TOKEN", default="")
 _github_auth = _env.str("LOCAL_GITHUB_AUTH", default="").strip().lower()
 if _github_auth not in GITHUB_AUTH_CHOICES:
     raise ImproperlyConfigured("LOCAL_GITHUB_AUTH takes gh (the GitHub CLI's session) or nothing.")
-_real_runs = _env.bool("LOCAL_REAL_RUNS", default=False)
 _real_signin = _env.bool("LOCAL_REAL_SIGNIN", default=False)
-_mode = mode_from_env(_github_token, _real_runs, _real_signin, gh_session=_github_auth == "gh")
+_mode = mode_from_env(_github_token, _real_signin, gh_session=_github_auth == "gh")
 os.environ.setdefault("DATA_DIR", str(data_dir_for(_mode, _REPO_DIR / "data")))
 
 from .settings import *  # noqa: E402
@@ -66,9 +66,9 @@ from .settings import *  # noqa: E402
 # github.personal, which takes the GitHub CLI's session instead when LOCAL_GITHUB_AUTH is gh.
 GITHUB_TOKEN = _github_token
 LOCAL_GITHUB_AUTH = _github_auth
-LOCAL_REAL_RUNS = _real_runs
 # Tests on this computer (a runner with the local_process driver) are offered unless LOCAL_RUNS=0.
-# Over offline fixtures the stand-in runs them, as it runs everything else there.
+# Over offline fixtures the stand-in runs them, as it runs everything else there; over real data
+# they run for real.
 LOCAL_RUNS = _env.bool("LOCAL_RUNS", default=True)
 LOCAL_REAL_SIGNIN = _real_signin
 if LOCAL_REAL_SIGNIN:

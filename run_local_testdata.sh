@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs osaid-review on your machine with invented data and no GitHub at all: invented pull
 # requests, a run in every state and verdict, and automatic sign-in as an invented person (the
-# footer switches between them). Starting a test runs a local stand-in. The database is in data/.
+# footer switches between them). Starting a test runs a local stand-in that fakes the run: the one
+# mode that fakes anything. The database is in data/.
 #
 #   ./run_local_testdata.sh              then open http://localhost:8000/
 #   PORT=8800 ./run_local_testdata.sh    another port
@@ -13,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Nothing exported in your shell turns this into a mode that reads GitHub
-unset GITHUB_TOKEN LOCAL_GITHUB_AUTH LOCAL_REAL_RUNS LOCAL_REAL_SIGNIN
+unset GITHUB_TOKEN LOCAL_GITHUB_AUTH LOCAL_REAL_SIGNIN
 port="${PORT:-8000}"
 
 if ! command -v uv >/dev/null 2>&1; then

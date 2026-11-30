@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 
-from osaid_review.localmode import LIVE_READ, LIVE_RUNS
+from osaid_review.localmode import LIVE_READ
 
 from . import personal
 from .client import (  # noqa: F401  (re-exported: other modules import these from here)
@@ -120,16 +120,16 @@ class LiveGateway(PullReadsMixin):
 
     @staticmethod
     def _app_mode() -> bool:
-        """Whether reads go through GitHub Apps. In the local modes that use a personal token
-        (live-read, live-runs) they do not."""
-        return getattr(settings, "LOCAL_MODE", None) not in (LIVE_READ, LIVE_RUNS)
+        """Whether reads go through GitHub Apps. In the local mode that uses a personal token
+        (live-read) they do not."""
+        return getattr(settings, "LOCAL_MODE", None) != LIVE_READ
 
     def token_for(self, name: str) -> str | None:
         """The token that reads a repository ("owner/repo"), or an organisation (just its
         login, for organisation calls). None means nothing may be sent: the repository is
         unreadable (see `_read_token`). "" asks for no particular repository: None.
 
-        Live-read and live-runs local modes: the personal token (personal.py: the GitHub CLI's
+        Live-read local mode: the personal token (personal.py: the GitHub CLI's
         session or GITHUB_TOKEN), for everything.
 
         Otherwise, through the default connection (App A), in this order and no other:
@@ -165,8 +165,8 @@ class LiveGateway(PullReadsMixin):
         return token
 
     def token_login(self) -> str | None:
-        """The login the personal token belongs to (for the live-runs banner), asked once per
-        process. None when there is no token or GitHub will not say."""
+        """The login the personal token belongs to (for the confirm page's real-run banner),
+        asked once per process. None when there is no token or GitHub will not say."""
         token = self.token_for("")
         if not token:
             return None

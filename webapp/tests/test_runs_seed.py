@@ -4,6 +4,7 @@ import pytest
 from django.core.files.storage import default_storage
 from django.core.management import call_command
 
+from osaid_review.localmode import LIVE_READ
 from runs import execution
 from runs.models import TestRun
 from tests.pulls_helpers import body, shipped_gateway
@@ -23,6 +24,15 @@ def test_seed_demo_twice_makes_each_run_once(local_mode, use_gateway):
     call_command("seed_demo")
     assert sorted(TestRun.objects.values_list("pk", "driver_state__seeded")) == first
     assert len(first) == len({key for _, key in first}) >= 14
+
+
+def test_no_demo_runs_where_the_github_data_is_real(local_mode, use_gateway, capsys):
+    # The demo runs are the stand-in's, on invented pull requests: offline only
+    use_gateway(shipped_gateway())
+    local_mode(LIVE_READ)
+    call_command("seed_demo")
+    assert not TestRun.objects.exists()
+    assert "No demo runs" in capsys.readouterr().out
 
 
 def test_every_state_and_verdict_is_there(seeded):

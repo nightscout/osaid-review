@@ -124,7 +124,7 @@ def _confirm_page(
 ) -> HttpResponse:
     pr, strategy, runner, form = prepared.pr, prepared.strategy, prepared.runner, prepared.form
     here = execution.runs_here(runner.driver)
-    live = execution.runs_for_real(runner.driver)
+    live = execution.runs_for_real()
     return render(
         request,
         "runs/confirm.html",
@@ -147,10 +147,10 @@ def _confirm_page(
             "saved_copy": pr.saved_copy,
             "saved_ago": text.ago(pr.seen_at),
             "refusal": refusal,
-            "show_outcome": execution.offers_outcome(runner.driver),
+            "show_outcome": execution.offers_outcome(),
             "outcome_label": execution.OUTCOME_LABEL,
             "outcome_choices": execution.OUTCOME_CHOICES,
-            "live_runs": live and not here,
+            "real_run_elsewhere": live and not here,
             "runs_here_for_real": live and here,
             "token_account": execution.token_account() if live and not here else None,
             "back_url": f"{pr.path}test/",

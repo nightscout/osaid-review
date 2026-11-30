@@ -2,8 +2,7 @@
 the command a person copies, a run on this computer, and the limits each runner keeps.
 
 Nothing here reaches GitHub or runs a test for real: in offline mode the stand-in runs every
-run, and the one runner that would run on this computer for real (live-read with LOCAL_RUNS) is
-only asked about, never started."""
+run, and where a start is real (live-read) a runner is only asked about, never started."""
 
 import re
 
@@ -178,11 +177,11 @@ def test_what_runs_a_run_on_this_computer(local_mode, settings):
     settings.LOCAL_RUNS = True
     local_mode(OFFLINE)
     assert execution.executor_key("local_process") == execution.STAND_IN_KEY  # invented PRs
-    local_mode(LIVE_READ)
+    assert execution.runs_for_real() is False
+    local_mode(LIVE_READ)  # real pull requests: every runner's own driver, never the stand-in
     assert execution.executor_key("local_process") == "local_process"
-    assert execution.executor_key("github_workflow") == execution.STAND_IN_KEY
-    assert execution.runs_for_real("local_process") is True
-    assert execution.runs_for_real("github_workflow") is False
+    assert execution.executor_key("github_workflow") == "github_workflow"
+    assert execution.runs_for_real() is True
 
 
 def test_the_page_names_each_runners_button(local_client):
@@ -300,7 +299,7 @@ def test_a_run_on_this_computer_for_real_says_so_before_it_starts(
     local_mode(LIVE_READ)
     html = body(post(local_client, TEST, **TRIO, runner="local"))
     assert "This runs the test on this computer, for real." in html
-    assert "starts a real run on real machines" not in html
+    assert "This starts a real run on" not in html  # the other banner, for another machine's run
     assert 'name="outcome"' not in html  # its own driver will run it
     assert not TestRun.objects.exists()
 

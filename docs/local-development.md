@@ -8,23 +8,27 @@
 No configuration, beyond a signed-in GitHub CLI for the second. Each builds `.venv` from the
 locked requirements, migrates its SQLite database under `data/` and loads invented demo data.
 `run_local_testdata.sh` signs you in as an invented person; `run_local_gh.sh` as the GitHub CLI's
-account. With `run_local_testdata.sh` a strip at the top of every page names the mode, so a
-screenshot is never mistaken for the deployed tool; with `run_local_gh.sh` the pages look as they
-do deployed, with a strip only when starting a test starts a real run.
+account. A strip at the top of every page names the mode, so a screenshot is never mistaken for
+the deployed tool. With `run_local_gh.sh` it is red and says that starting a test starts a real
+run, because it does.
 
 ## Modes
 
 | Mode | Run | GitHub data | Starting a test |
 |---|---|---|---|
-| Offline | `./run_local_testdata.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5) |
-| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | The stand-in, except "This computer", which runs for real (below) |
-| Live runs | `LOCAL_REAL_RUNS=1 ./run_local_gh.sh` | Real | **The runner's real backend, on real machines, as your GitHub CLI account.** The confirm page says so. Only for someone who owns the harness; it works only where that account has write access to the strategy's repository |
+| Offline | `./run_local_testdata.sh` | Invented, from `webapp/fixtures/github.toml` | A stand-in that walks a run through its steps on a timer (`FAKE_DRIVER_STEP_SECONDS`, default 5), and the confirm page asks how it should end. The only mode that fakes a run |
+| Live read | `./run_local_gh.sh` | Real repositories, pull requests and forks, read with the GitHub CLI's session | **Real: the runner's own backend, on real machines, as your GitHub CLI account.** GitHub Actions dispatches the strategy's workflow (which works only where that account has write access to the strategy's repository), and "This computer" runs here (below). The strip and the confirm page say so |
+
+Nothing fakes a run on a real pull request. There used to be a separate live-runs mode
+(`LOCAL_REAL_RUNS=1 ./run_local_gh.sh`) for real runs, while live read faked them; live read
+starts them itself now, and `LOCAL_REAL_RUNS` is gone. The mode kept its name, which names its
+data folder.
 
 **This computer.** A test can also run here, on the computer the app runs on (a `local_process`
 runner: for Trio and Loop, `./trio-test-harness job run` in your trio-test-harness checkout,
 `~/repos/trio-test-harness` or the folder `TRIO_TEST_HARNESS_DIR` names). It is offered in every
 local mode unless `LOCAL_RUNS=0`, and when deployed only with `LOCAL_RUNS=1`. Offline the stand-in
-runs it, as everything else; in live read and live runs it is real: it checks out and builds the
+runs it, as everything else; in live read it is real: it checks out and builds the
 pull request on this machine, with your own git, GitHub CLI and Claude logins, and the confirm page
 says so in red. Each run's log, exit code and results are in `local-runs/<run id>/` in the mode's data folder.
 It needs the harness's `job run` command, which is still waiting to be merged into
@@ -33,13 +37,13 @@ anyone who can see the pull request.
 
 Real GitHub sign-in is phase 2 and is not described here.
 
-Each mode keeps its own database and reports: offline in `data/`, live read in `data/live-read/`,
-live runs in `data/live-runs/`. So invented pull requests and demo runs never mix with real ones,
-and switching mode is only a matter of which script you run. Neither script is turned into
-another mode by a `GITHUB_TOKEN` exported in your shell. In live read the Runs page starts empty,
+Each mode keeps its own database and reports: offline in `data/`, live read in `data/live-read/`
+(a `data/live-runs/` left by the old live-runs mode is no longer read). So invented pull requests
+and demo runs never mix with real ones, and switching mode is only a matter of which script you
+run. Neither script is turned into another mode by a `GITHUB_TOKEN` exported in your shell. In live read the Runs page starts empty,
 because the demo runs belong to the invented pull requests. `DATA_DIR` chooses another folder.
 
-In live read and live runs, every GitHub read goes through the gateway (`webapp/github/`), which
+In live read, every GitHub read goes through the gateway (`webapp/github/`), which
 asks the GitHub CLI for the session's token (`gh auth token --hostname github.com`) itself: when
 it first needs it, again after a minute, and at once when GitHub refuses it. So a `gh auth login`
 or `gh auth switch` is picked up without a restart, and a signed-out CLI shows on the pages as
@@ -60,12 +64,12 @@ All are `.venv/bin/python manage.py <command>`.
 
 | Command | What it does |
 |---|---|
-| `seed_demo` | Loads the invented pull requests and one run in every state and verdict. Safe to repeat; both scripts run it |
+| `seed_demo` | Loads the pull requests and, offline, one invented run in every state and verdict. Safe to repeat; both scripts run it |
 | `sync_prs [project]` | Reads the open pull requests now instead of when a page needs them |
 | `advance_run <id>` | Moves a stand-in run on by one step (the demo runs are held where they are until you do) |
 | `collect_results <id>` | Reads a finished run's result again |
 | `check_config [path]` | Checks `webapp/config/projects.toml` (or another file) and lists every problem |
-| `demo_limits busy\|used-up\|clear` | Adds invented runs that make the test form's limits bite, or removes them |
+| `demo_limits busy\|used-up\|clear` | Offline: adds invented runs that make the test form's limits bite, or removes them |
 
 `PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
 shipped one has not got yet (marked `DEMO:` in the file): Trio forks on, an invented private
@@ -137,7 +141,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 **Confirm**
 - [ ] A team member's own branch, no warning: `example-dev`, Trio #9001, "Review and start".
 - [ ] Fork and first-time warning: `example-dev`, Trio #9002.
-- [ ] "Outcome of this fake run" (local only): choose how the stand-in run ends.
+- [ ] "Outcome of this fake run" (offline only; never with real GitHub data): choose how the stand-in run ends.
 - [ ] Back keeps every choice.
 - [ ] "Already being tested": start a test, then "Review and start" again with the same options.
 - [ ] "Could not start": choose outcome "Could not start", then Start test. The run page says GitHub answered 422.

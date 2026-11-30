@@ -1,5 +1,5 @@
 """A driver with no network: it walks a run through its states on a timer and yields a canned
-result. It powers local development and the tests.
+result. It powers offline local development (the one mode that fakes runs) and the tests.
 
 Everything it needs is in the run's `driver_state` (it keeps nothing of its own):
 

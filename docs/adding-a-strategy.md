@@ -110,6 +110,6 @@ cannot do that needs a result adapter, which is code and reviewed as code.
 ```
 
 Then `./run_local_testdata.sh`: a stand-in driver runs the strategy offline (a run on this
-computer too), so its form and pages can be looked at before anything real runs. A real run on
-someone's machines is `LOCAL_REAL_RUNS=1`; with `./run_local_gh.sh`, a run on this computer is
-real (see `local-development.md`).
+computer too), so its form and pages can be looked at before anything real runs. With
+`./run_local_gh.sh` every start is real, on someone's machines or on this computer (see
+`local-development.md`).

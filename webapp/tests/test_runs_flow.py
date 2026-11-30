@@ -1,16 +1,20 @@
 """Starting a run end to end: the form, the confirm step, the start, limits and the run page."""
 
+import json
 import re
 from datetime import timedelta
 
+import pytest
+import responses
+from django.test import Client
 from django.utils import timezone
 
 from github.fixtures import Identity
-from osaid_review.localmode import LIVE_RUNS
+from osaid_review.localmode import LIVE_READ, REAL_SIGN_IN
 from pulls.models import PullRequest
 from runs import execution
 from runs.models import AuditEvent, TestRun
-from tests.conftest import make_gateway
+from tests.conftest import _reload_urls, make_gateway
 from tests.pulls_helpers import FORKS_ON, body, github_says, post, switch
 from tests.runs_helpers import DEPLOYED, age
 
@@ -350,10 +354,10 @@ def test_every_start_is_recorded_with_who_what_and_the_exact_inputs(local_client
     assert event.inputs == run.inputs and event.inputs["agent_minutes"] == "15"
 
 
-# ---------------------------------------------------------------- local outcome field
+# ---------------------------------------------------------------- the outcome field: offline only
 
 
-def test_the_outcome_field_is_on_the_confirm_page_in_local_mode_with_the_stand_in(local_client):
+def test_the_outcome_field_is_on_the_confirm_page_offline_with_the_stand_in(local_client):
     html = body(ask(local_client))
     assert 'name="outcome"' in html and "Outcome of this fake run" in html
     for label in ("Works", "Broken", "Inconclusive", "No verdict", "Failed", "Could not start"):
@@ -361,6 +365,13 @@ def test_the_outcome_field_is_on_the_confirm_page_in_local_mode_with_the_stand_i
     # a value that is not one of them is not kept
     start(local_client, outcome="; drop table")
     assert "outcome" not in only_run().driver_state
+    assert only_run().driver_used == "fake"  # offline: the stand-in, whatever the runner names
+
+
+def test_offline_keeps_the_outcome_it_is_asked_for(local_client):
+    start(local_client, outcome="broken")
+    run = only_run()
+    assert run.driver_state["outcome"] == "broken" and run.stand_in
 
 
 def test_outside_local_mode_there_is_no_outcome_field_and_one_sent_anyway_is_not_kept(
@@ -378,7 +389,16 @@ def test_outside_local_mode_there_is_no_outcome_field_and_one_sent_anyway_is_not
     assert "Started from local mode" not in body(client.get(run.path))
 
 
-# ---------------------------------------------------------------- live runs
+# ---------------------------------------------------------------- real GitHub data: real runs
+
+# Wherever the GitHub data is real (live-read, real sign-in) a start is real: the runner's own
+# driver dispatches it, and there is no outcome field and no stand-in. The invented gateway stands
+# in for GitHub's reads and `responses` for its API, so nothing reaches the network, and the
+# token is an invented one in the settings, so the GitHub CLI is never asked.
+HARNESS = "https://api.github.com/repos/jwoglom/trio-test-harness"
+DISPATCH = f"{HARNESS}/actions/workflows/trio-e2e-tandemkit.yml/dispatches"
+TOKEN = "invented-test-token"
+REAL_BANNER = "This starts a real run on GitHub Actions</strong>, on real machines"
 
 
 class WithAccount:
@@ -392,23 +412,81 @@ class WithAccount:
         return self.login
 
 
-def test_live_runs_mode_puts_a_banner_naming_the_account_on_the_confirm_page(
-    local_client, local_mode, use_gateway
+def team_gateway():
+    return make_gateway(**{"example-dev": Identity(teams={"nightscout/trio-codeowners"})})
+
+
+@pytest.fixture
+def github():
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mock:
+        yield mock
+
+
+@pytest.fixture(params=[LIVE_READ, REAL_SIGN_IN])
+def real_data(request, settings, db, use_gateway, django_user_model):
+    """A browser signed in as example-dev to a copy of the app with real GitHub data: live-read
+    (signed in automatically), or real sign-in (signed in by GitHub, here by force_login)."""
+    settings.GITHUB_TOKEN = TOKEN
+    settings.LOCAL_GITHUB_AUTH = ""  # the token above, never the GitHub CLI's
+    use_gateway(WithAccount(team_gateway()))
+    if request.param == LIVE_READ:
+        request.getfixturevalue("local_mode")(LIVE_READ)
+        yield Client(HTTP_HOST="localhost", enforce_csrf_checks=True)
+        return
+    settings.DEBUG = True
+    settings.ALLOWED_HOSTS = ["localhost"]
+    settings.LOCAL_MODE = REAL_SIGN_IN
+    _reload_urls()
+    browser = Client(HTTP_HOST="localhost", enforce_csrf_checks=True)
+    browser.force_login(django_user_model.objects.create(username="example-dev"))
+    yield browser
+    settings.LOCAL_MODE = None
+    _reload_urls()
+
+
+def test_real_data_says_starts_are_real_on_every_page(real_data, settings):
+    html = body(real_data.get(PR + "testing/?project=trio"))
+    mode = settings.LOCAL_MODE
+    assert f'class="strip strip-{mode}"' in html and "starts real runs on real machines" in html
+    assert "Review and start" in html  # GitHub Actions is offered, and can be started
+
+
+def test_real_data_confirms_a_real_github_actions_run_with_no_outcome_field(real_data, settings):
+    html = body(ask(real_data))
+    assert REAL_BANNER in html
+    if settings.LOCAL_MODE == LIVE_READ:  # started as the personal token's account, named
+        assert 'class="mono">example-token-account</span>' in html
+    else:  # through the strategy's own connection
+        assert "through the strategy's own connection" in html
+    assert 'name="outcome"' not in html and execution.OUTCOME_LABEL not in html
+    assert "stand-in" not in html
+    assert not TestRun.objects.exists()  # the confirm page starts nothing
+
+
+def test_real_data_starts_github_actions_with_its_real_driver_and_fakes_nothing(
+    real_data, settings, github
 ):
-    use_gateway(
-        WithAccount(make_gateway(**{"example-dev": Identity(teams={"nightscout/trio-codeowners"})}))
+    github.post(
+        DISPATCH,
+        json={
+            "workflow_run_id": 901,
+            "run_url": f"{HARNESS}/actions/runs/901",
+            "html_url": "https://github.com/jwoglom/trio-test-harness/actions/runs/901",
+        },
     )
-    html = body(ask(local_client))
-    assert "starts a real run on real machines" not in html  # offline: the stand-in
-    local_mode(LIVE_RUNS)
-    html = body(ask(local_client))
-    assert "This starts a real run on real machines" in html
-    assert 'class="mono">example-token-account</span>' in html
-    assert 'name="outcome"' not in html  # the strategy's own driver will run it
+    response = start(real_data, outcome="broken")  # an outcome sent anyway is not kept
+    run = only_run()
+    assert response.status_code == 302 and response["Location"] == run.path
+    assert (run.state, run.driver_used, run.external_id) == ("queued", "github_workflow", "901")
+    assert not run.stand_in and "outcome" not in run.driver_state
+    assert run.local_mode == settings.LOCAL_MODE
+    (dispatch,) = [c for c in github.calls if c.request.method == "POST"]
+    assert dispatch.request.headers["Authorization"] == f"Bearer {TOKEN}"
+    assert json.loads(dispatch.request.body)["inputs"]["submodules"] == "jwoglom/TandemKit#9004"
 
 
-def test_live_runs_banner_copes_with_a_token_that_cannot_be_looked_up(
-    local_client, local_mode, use_gateway
+def test_real_data_banner_copes_with_a_token_that_cannot_be_looked_up(
+    local_client, local_mode, use_gateway, settings
 ):
     from github import GitHubUnavailable
 
@@ -416,12 +494,18 @@ def test_live_runs_banner_copes_with_a_token_that_cannot_be_looked_up(
         def token_login(self):
             raise GitHubUnavailable("down")
 
-    use_gateway(
-        Down(make_gateway(**{"example-dev": Identity(teams={"nightscout/trio-codeowners"})}))
-    )
-    local_mode(LIVE_RUNS)
+    settings.GITHUB_TOKEN = TOKEN
+    use_gateway(Down(team_gateway()))
+    local_mode(LIVE_READ)
     html = body(ask(local_client))
-    assert "This starts a real run on real machines" in html
+    assert REAL_BANNER + ", as the account your GitHub token belongs to" in html
+
+
+def test_offline_says_nothing_about_a_real_run(local_client, use_gateway):
+    use_gateway(WithAccount(team_gateway()))
+    html = body(ask(local_client))
+    assert "This starts a real run" not in html and "example-token-account" not in html
+    assert 'name="outcome"' in html  # the stand-in runs it, and asks how it should end
 
 
 # ---------------------------------------------------------------- limits

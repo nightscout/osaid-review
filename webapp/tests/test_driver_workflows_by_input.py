@@ -14,7 +14,7 @@ from django.core.exceptions import ImproperlyConfigured
 import drivers
 from drivers import github_workflow
 from drivers.github_workflow import plan
-from osaid_review.localmode import LIVE_RUNS
+from osaid_review.localmode import LIVE_READ
 from registry.loader import load_text
 from registry.testing import CONNECTIONS
 
@@ -109,8 +109,8 @@ class StandIn:
 
 
 @pytest.fixture(autouse=True)
-def live_runs(settings, monkeypatch):
-    settings.LOCAL_MODE = LIVE_RUNS
+def live_read(settings, monkeypatch):
+    settings.LOCAL_MODE = LIVE_READ
     settings.GITHUB_TOKEN = TOKEN
     monkeypatch.setattr(github_workflow, "_now", lambda: NOW)
 

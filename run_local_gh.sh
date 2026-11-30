@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Runs osaid-review on your machine with real GitHub data: repositories, pull requests, checks
 # and forks, read with the GitHub CLI's session (the account `gh auth status` shows for
-# github.com). Nothing is written to GitHub. You are signed in automatically as that account, and
-# GitHub says which projects you may start tests in, by the same rules as the deployed tool
-# (webapp/config/projects.toml). Starting a test runs a local stand-in. The database is in
-# data/live-read/.
+# github.com). You are signed in automatically as that account, and GitHub says which projects
+# you may start tests in, by the same rules as the deployed tool (webapp/config/projects.toml).
+# Starting a test starts a REAL run, as that account: GitHub Actions dispatches the strategy's
+# workflow on real machines, and "This computer" runs the test here. The red strip at the top of
+# every page and the confirm page say so. Apart from starting and cancelling runs, nothing is
+# written to GitHub. The database is in data/live-read/.
 #
 #   ./run_local_gh.sh              then open http://localhost:8000/
 #   PORT=8800 ./run_local_gh.sh    another port
 #
 # Needs gh, signed in: gh auth login. The app asks gh for the token itself, so a later gh auth
-# login or gh auth switch is picked up without a restart. LOCAL_REAL_RUNS=1 makes starting a test
-# start a real run on real machines with that account: see docs/local-development.md.
-# ./run_local_testdata.sh runs the app with invented data instead.
+# login or gh auth switch is picked up without a restart. See docs/local-development.md.
+# ./run_local_testdata.sh runs the app with invented data, and fakes every run, instead.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -59,9 +60,7 @@ export DJANGO_SETTINGS_MODULE=osaid_review.settings_local
 mkdir -p data
 .venv/bin/python manage.py migrate --noinput
 .venv/bin/python manage.py seed_demo
-case "$(printf %s "${LOCAL_REAL_RUNS:-}" | tr '[:upper:]' '[:lower:]')" in
-  true | on | ok | y | yes | 1)  # what the settings take as true
-    echo "LOCAL_REAL_RUNS is on: starting a test starts a real run on real machines, as your gh account." ;;
-esac
-echo "Real GitHub data, read as $(gh api user --jq .login 2>/dev/null || echo 'your gh account'). Open http://localhost:$port/"
+account="$(gh api user --jq .login 2>/dev/null || echo 'your gh account')"
+echo "Real GitHub data, read as $account. Starting a test starts a real run on real machines, as $account."
+echo "Open http://localhost:$port/"
 exec .venv/bin/python manage.py runserver "$port"

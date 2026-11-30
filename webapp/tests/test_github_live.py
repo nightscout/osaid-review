@@ -895,12 +895,11 @@ def test_calls_from_a_thread_pool_work(gw, mocked):
 def test_offline_is_the_fixtures_and_live_read_is_the_composite(settings):
     settings.LOCAL_MODE = "offline"
     assert isinstance(get_gateway(), FixtureGateway)
-    for mode in ("live-read", "live-runs"):
-        settings.LOCAL_MODE = mode
-        gateway = get_gateway()
-        assert type(gateway).__name__ == "CompositeGateway"
-        assert isinstance(gateway._data, LiveGateway)
-        assert isinstance(gateway._identity, FixtureGateway)
+    settings.LOCAL_MODE = "live-read"
+    gateway = get_gateway()
+    assert type(gateway).__name__ == "CompositeGateway"
+    assert isinstance(gateway._data, LiveGateway)
+    assert isinstance(gateway._identity, FixtureGateway)
 
 
 def test_the_composite_sends_data_to_github_and_identity_to_the_fixtures(settings, mocked):

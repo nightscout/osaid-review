@@ -7,9 +7,9 @@
   <div class="banner bad caution" role="alert">
     <strong>This runs the test on this computer, for real.</strong> It checks out the pull request, builds it and runs it here, with your own logins (git, GitHub CLI, Claude), from <span class="mono">{{ runner.runs_on }}</span>.
   </div>
-{% elif live_runs %}
+{% elif real_run_elsewhere %}
   <div class="banner bad caution" role="alert">
-    <strong>This starts a real run on real machines</strong>{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% elif local_mode == "real-sign-in" %}, through the strategy's own connection (its GitHub App, or your personal token where that App's credentials are not set){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, not the local stand-in.
+    <strong>This starts a real run on {{ runner.label }}</strong>, on real machines{% if token_account %}, as <span class="mono">{{ token_account }}</span> (the account your GitHub token belongs to){% elif local_mode == "real-sign-in" %}, through the strategy's own connection (its GitHub App, or your personal token where that App's credentials are not set){% else %}, as the account your GitHub token belongs to{% endif %}. It uses the strategy's real backend, as the deployed tool does.
   </div>
 {% endif %}
 {% if saved_copy %}

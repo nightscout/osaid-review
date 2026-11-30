@@ -92,8 +92,7 @@ def test_the_switcher_is_not_routed_outside_local_mode(client):
     ("mode", "text"),
     [
         ("offline", "Local: offline fixtures"),
-        ("live-read", "Local: live read"),
-        ("live-runs", "Local: live runs — starts real runs on real machines"),
+        ("live-read", "Local: real GitHub data — starts real runs on real machines"),
     ],
 )
 def test_the_strip_names_the_mode(local_client, local_mode, mode, text):

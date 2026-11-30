@@ -8,6 +8,7 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from osaid_review.localmode import LIVE_READ
 from registry import describe
 from registry.loader import load_path
 from runs import limits
@@ -150,6 +151,13 @@ def test_the_pages_say_it_and_the_button_is_off(seeded, local_client, settings):
 def test_it_works_in_local_mode_only(db):
     with pytest.raises(CommandError, match="local mode only"):
         call_command("demo_limits", "busy")
+
+
+def test_it_adds_no_invented_runs_where_the_github_data_is_real(local_mode):
+    local_mode(LIVE_READ)
+    with pytest.raises(CommandError, match="offline local mode only"):
+        call_command("demo_limits", "busy")
+    assert not TestRun.objects.exists()
 
 
 # ---------------------------------------------------------------- small fixes

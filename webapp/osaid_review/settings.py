@@ -26,7 +26,6 @@ DEBUG = env.bool("DEBUG", default=False)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 LOCAL_MODE = None
-LOCAL_REAL_RUNS = False  # settings_local reads it; only local modes ever use it
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -226,8 +225,8 @@ PULLS_FORKS_SESSION_SECONDS = env.int(
     "PULLS_FORKS_SESSION_SECONDS", default=600
 )  # "Your repositories"
 
-# Starting runs. The stand-in driver of local mode moves a run on one step this often, and takes
-# its step names (and each strategy's own) from this file.
+# Starting runs. The stand-in driver of offline local mode moves a run on one step this often, and
+# takes its step names (and each strategy's own) from this file.
 FAKE_DRIVER_STEP_SECONDS = env.int("FAKE_DRIVER_STEP_SECONDS", default=5)
 # A run still "starting" this long after it was asked for becomes "could not start"
 RUN_START_TIMEOUT_SECONDS = env.int("RUN_START_TIMEOUT_SECONDS", default=600)

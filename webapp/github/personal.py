@@ -1,8 +1,9 @@
 """The personal token: what the local modes that read GitHub as the developer send.
 
-Those modes are live-read and live-runs, plus real sign-in's stand-in for a connection that has
-no App credentials. Every piece of code that wants the personal token asks `personal_token()`,
-and nothing else reads it from the settings. It comes from one of two places:
+Those modes are live-read, which reads and starts runs with it, and real sign-in, where it takes
+the place of a connection that has no App credentials. Every piece of code that wants the
+personal token asks `personal_token()`, and nothing else reads it from the settings. It comes
+from one of two places:
 
 - the GitHub CLI's session, when LOCAL_GITHUB_AUTH=gh (what ./run_local_gh.sh sets): the token
   of the account `gh auth status` shows for github.com;
@@ -25,7 +26,7 @@ import time
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from osaid_review.localmode import LIVE_READ, LIVE_RUNS
+from osaid_review.localmode import LIVE_READ
 
 from .gateway import GitHubUnavailable
 
@@ -52,11 +53,11 @@ def uses_gh() -> bool:
 
 
 def signs_in_as_gh() -> bool:
-    """Whether the signed-in person is the GitHub CLI's account: live-read and live-runs with
+    """Whether the signed-in person is the GitHub CLI's account: live-read with
     LOCAL_GITHUB_AUTH=gh (./run_local_gh.sh). Their access is then read from GitHub with the
     CLI's token, as it would be for anyone signed in to the deployed tool, and there is no
     switcher of invented people."""
-    return uses_gh() and getattr(settings, "LOCAL_MODE", None) in (LIVE_READ, LIVE_RUNS)
+    return uses_gh() and getattr(settings, "LOCAL_MODE", None) == LIVE_READ
 
 
 def personal_token() -> str:

@@ -4,6 +4,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from accounts.demo import seed_runs
+from runs.execution import stand_in_executes
 from runs.models import TestRun
 
 FOLDER = Path(settings.BASE_DIR) / "fixtures" / "pressure"
@@ -12,7 +13,7 @@ PREFIX = "pressure-"
 
 class Command(BaseCommand):
     help = (
-        "Local demo only: add invented runs that make the test form's limits bite. 'busy' keeps "
+        "Offline demo only: add invented runs that make the test form's limits bite. 'busy' keeps "
         "this computer busy with a Simulator test (choose 'This computer' on any form); "
         "'used-up' uses up example-dev's six tests a day; 'clear' removes what this command "
         "added. Idempotent."
@@ -22,8 +23,10 @@ class Command(BaseCommand):
         parser.add_argument("what", choices=("busy", "used-up", "clear"))
 
     def handle(self, *args, **options):
-        if not getattr(settings, "LOCAL_MODE", None):
-            raise CommandError("This adds invented demo runs, so it works in local mode only.")
+        if not stand_in_executes():
+            raise CommandError(
+                "This adds invented demo runs, so it works in offline local mode only."
+            )
         what = options["what"]
         if what == "clear":
             found = [r for r in TestRun.objects.all() if _seeded(r).startswith(PREFIX)]

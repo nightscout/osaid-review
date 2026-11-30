@@ -152,14 +152,13 @@ def test_a_signed_out_cli_shows_as_github_unreachable_and_nothing_is_sent(gh_mod
     assert len(responses.calls) == 0
 
 
-def test_live_runs_starts_runs_with_the_clis_token(gh_mode, settings, monkeypatch):
-    settings.LOCAL_MODE = "live-runs"
+def test_live_read_starts_runs_with_the_clis_token(gh_mode, settings, monkeypatch):
     FakeGh(monkeypatch, (0, CLI_TOKEN))
     assert connection_token("trio") == CLI_TOKEN
 
 
-def test_live_runs_without_any_token_names_both_ways_to_give_one(settings):
-    settings.LOCAL_MODE = "live-runs"
+def test_live_read_without_any_token_names_both_ways_to_give_one(settings):
+    settings.LOCAL_MODE = "live-read"
     settings.GITHUB_TOKEN = ""
     with pytest.raises(ImproperlyConfigured, match=r"run_local_gh\.sh.*GITHUB_TOKEN"):
         connection_token("trio")

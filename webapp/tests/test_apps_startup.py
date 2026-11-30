@@ -15,13 +15,12 @@ from django.test import Client
 from accounts import startup
 from github import apps
 from osaid_review.localmode import (
+    LABELS,
     LIVE_READ,
-    LIVE_RUNS,
     OFFLINE,
     REAL_SIGN_IN,
     app_a_missing,
     default_connection_name,
-    label_for,
     mode_from_env,
 )
 from runs import execution
@@ -118,7 +117,7 @@ def test_a_secret_never_appears_in_the_message(deployed, settings):
 
 
 def test_local_modes_and_tests_have_nothing_to_verify(deployed, settings):
-    for mode in (OFFLINE, LIVE_READ, LIVE_RUNS, REAL_SIGN_IN):
+    for mode in (OFFLINE, LIVE_READ, REAL_SIGN_IN):
         settings.LOCAL_MODE = mode
         startup.verify()
     settings.LOCAL_MODE = None
@@ -178,11 +177,11 @@ def test_it_starts_with_them_and_the_commands_that_serve_nothing_need_none():
 
 
 def test_the_modes_by_the_environment():
-    assert mode_from_env("", False) == OFFLINE
-    assert mode_from_env("t", False) == LIVE_READ
-    assert mode_from_env("t", True) == LIVE_RUNS
-    assert mode_from_env("", False, real_sign_in=True) == REAL_SIGN_IN
-    assert mode_from_env("t", True, real_sign_in=True) == REAL_SIGN_IN  # runs are a separate switch
+    assert mode_from_env("") == OFFLINE
+    assert mode_from_env("t") == LIVE_READ
+    assert mode_from_env("", gh_session=True) == LIVE_READ
+    assert mode_from_env("", real_sign_in=True) == REAL_SIGN_IN
+    assert mode_from_env("t", real_sign_in=True) == REAL_SIGN_IN
 
 
 def test_the_default_connection_is_read_from_the_config_without_loading_it(tmp_path):
@@ -205,10 +204,10 @@ def test_app_a_missing_names_variables_and_never_values():
     )
 
 
-def test_the_strip_says_what_the_mode_is():
-    assert label_for(REAL_SIGN_IN) == "Local: real GitHub sign-in"
-    assert "real runs" in label_for(REAL_SIGN_IN, real_runs=True)
-    assert label_for(OFFLINE, real_runs=True) == "Local: offline fixtures"
+def test_the_strip_says_what_the_mode_is_and_that_starts_are_real_wherever_the_data_is():
+    assert LABELS[OFFLINE] == "Local: offline fixtures"
+    assert LABELS[REAL_SIGN_IN] == "Local: real GitHub sign-in — starts real runs on real machines"
+    assert LABELS[LIVE_READ] == "Local: real GitHub data — starts real runs on real machines"
 
 
 # ---------------------------------------------------------------- settings_local, as a process
@@ -233,7 +232,7 @@ def load_settings_local(**env: str) -> subprocess.CompletedProcess:
         "import osaid_review.settings_local as s; "
         "from cryptography.fernet import Fernet; Fernet(s.SESSION_TOKEN_KEY.encode()); "
         "print(s.LOCAL_MODE, 'accounts.local.LocalAutoLoginMiddleware' in s.MIDDLEWARE, "
-        "s.LOCAL_REAL_RUNS, s.GITHUB_STARTUP_CHECKS)"
+        "getattr(s, 'LOCAL_REAL_RUNS', 'gone'), s.GITHUB_STARTUP_CHECKS)"
     )
     # A folder of its own: each mode would otherwise create its folder under data/
     with tempfile.TemporaryDirectory() as data_dir:
@@ -255,21 +254,24 @@ def load_settings_local(**env: str) -> subprocess.CompletedProcess:
 def test_the_credentials_alone_change_nothing_local_sign_in_stays_automatic():
     result = load_settings_local(**APP_A)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == ["offline", "True", "False", "False"]
+    assert result.stdout.split() == ["offline", "True", "gone", "False"]
 
 
 def test_the_flag_and_the_credentials_select_real_sign_in_with_no_automatic_sign_in():
     result = load_settings_local(LOCAL_REAL_SIGNIN="1", **APP_A)
     assert result.returncode == 0, result.stderr
-    mode, auto, real_runs, _ = result.stdout.split()
-    assert (mode, auto, real_runs) == ("real-sign-in", "False", "False")  # and a derived key
+    mode, auto, _, _ = result.stdout.split()
+    assert (mode, auto) == ("real-sign-in", "False")  # and a derived key
 
 
-def test_real_runs_are_a_separate_switch_in_real_sign_in():
+def test_local_real_runs_is_gone_and_selects_nothing():
+    # Real runs are no longer a switch: every mode with real GitHub data starts them
     result = load_settings_local(
         LOCAL_REAL_SIGNIN="1", LOCAL_REAL_RUNS="1", GITHUB_TOKEN="ghp_x", **APP_A
     )
-    assert result.stdout.split()[:3] == ["real-sign-in", "False", "True"]
+    assert result.stdout.split()[:3] == ["real-sign-in", "False", "gone"]
+    result = load_settings_local(GITHUB_TOKEN="ghp_x", LOCAL_REAL_RUNS="1")
+    assert result.stdout.split()[:3] == ["live-read", "True", "gone"]
 
 
 def test_an_explicit_session_key_wins_over_the_derived_one():
@@ -313,7 +315,6 @@ def real_sign_in(settings, db):
     settings.DEBUG = True
     settings.ALLOWED_HOSTS = ["localhost"]
     settings.LOCAL_MODE = REAL_SIGN_IN
-    settings.LOCAL_REAL_RUNS = False
     _reload_urls()
     yield
     settings.LOCAL_MODE = None
@@ -394,33 +395,30 @@ def test_it_is_still_refused_without_debug_or_with_foreign_hosts(real_sign_in, s
 # ---------------------------------------------------------------- which driver runs a start
 
 
-def test_runs_use_the_stand_in_unless_real_runs_are_switched_on(real_sign_in, settings):
-    assert execution.executor_key("github_workflow") == execution.STAND_IN_KEY
-    assert execution.runs_for_real() is False
-    assert execution.offers_outcome("github_workflow") is True
-    settings.LOCAL_REAL_RUNS = True
-    assert execution.executor_key("github_workflow") == "github_workflow"
+def test_real_sign_in_runs_every_start_with_the_runners_own_driver(real_sign_in):
+    for driver in ("github_workflow", "local_process"):
+        assert execution.executor_key(driver) == driver
+    assert execution.stand_in_executes() is False
     assert execution.runs_for_real() is True
-    assert execution.offers_outcome("github_workflow") is False
+    assert execution.offers_outcome() is False
     assert execution.local_mode() == REAL_SIGN_IN
     assert execution.LOCAL_MODE_NOTES[REAL_SIGN_IN] == "real GitHub sign-in"
 
 
-def test_the_other_local_modes_run_as_before(settings):
-    for mode, stand_in, real in (
-        (OFFLINE, True, False),
-        (LIVE_READ, True, False),
-        (LIVE_RUNS, False, True),
-    ):
+def test_only_offline_fakes_a_run(settings):
+    for mode, stand_in in ((OFFLINE, True), (LIVE_READ, False), (REAL_SIGN_IN, False)):
         settings.LOCAL_MODE = mode
-        assert (execution.executor_key("github_workflow") == "fake") is stand_in
-        assert execution.runs_for_real() is real
-    settings.LOCAL_MODE = None
+        for driver in ("github_workflow", "local_process"):
+            assert (execution.executor_key(driver) == "fake") is stand_in
+        assert execution.offers_outcome() is stand_in
+        assert execution.runs_for_real() is not stand_in
+    settings.LOCAL_MODE = None  # deployed: real, and nothing to say about it
     assert execution.executor_key("github_workflow") == "github_workflow"
+    assert execution.offers_outcome() is False
+    assert execution.runs_for_real() is False
 
 
-def test_token_account_is_only_for_the_personal_token_mode(real_sign_in, settings, monkeypatch):
-    settings.LOCAL_REAL_RUNS = True
+def test_token_account_is_only_for_the_personal_token_mode(real_sign_in):
     assert execution.token_account() is None
 
 

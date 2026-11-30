@@ -7,6 +7,9 @@ fixtures/seed_runs.toml (see its header for the fields). Each is a run of the st
 driver's own `sync`, and its result from the real adapter reading fixtures/artifacts, exactly as
 for a run started by hand.
 
+Offline only: the runs are the stand-in's, on invented pull requests, so nothing is seeded where
+the GitHub data is real (a real pull request with a demo run's number would otherwise get one).
+
 Idempotent: a run is identified by `driver_state["seeded"]`; one that exists is left alone,
 except that a run that is still going has its clock moved up to now, so a demo left standing for
 days still shows "queued for 6 minutes" and "running for 22 minutes".
@@ -25,7 +28,7 @@ from drivers.artifacts import DirectoryArtifactSource, InMemoryArtifactSource
 from pulls.repositories import saved_pull
 from registry import get_registry
 from runs import results
-from runs.execution import STAND_IN_KEY, local_mode
+from runs.execution import STAND_IN_KEY, local_mode, stand_in_executes
 from runs.models import ACTIVE_STATES, COMPLETED, QUEUED, START_FAILED, STARTING, TestRun
 from runs.start import snapshot as strategy_snapshot
 from runs.sync import sync_run
@@ -213,7 +216,10 @@ def _refresh(run: TestRun, spec: dict, now) -> None:
 
 
 def seed_runs(path: Path | None = None) -> tuple[int, int]:
-    """Create the demo runs that do not exist yet. Returns (created, already there)."""
+    """Create the demo runs that do not exist yet. Returns (created, already there). Offline
+    only: anywhere else it creates nothing and returns (0, 0)."""
+    if not stand_in_executes():
+        return 0, 0
     now = timezone.now()
     existing = {
         str(run.driver_state.get("seeded")): run

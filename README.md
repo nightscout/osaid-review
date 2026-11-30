@@ -20,12 +20,13 @@ simulates a GitHub outage; a strip at the top of every page names the mode. Mode
 tour of every screen and state: [docs/local-development.md](docs/local-development.md).
 
 `run_local_gh.sh` reads real repositories, pull requests, checks and forks instead, as the
-account the GitHub CLI is signed in to; nothing is written to GitHub, and tests still run on the
-local stand-in, never on real machines. You are signed in as that account, and GitHub says which
-projects you may start tests in, by the same rules as the deployed tool. Every GitHub read goes through one gateway
-(`webapp/github/`), which asks `gh auth token` for the session's token itself, so a later
-`gh auth login` or `gh auth switch` is picked up without a restart. It keeps its data in
-`data/live-read/`.
+account the GitHub CLI is signed in to, and starting a test there starts a real run on real
+machines, as that account: a red strip on every page and the confirm page say so. Only the
+invented data of `run_local_testdata.sh` has fake runs. You are signed in as that account, and
+GitHub says which projects you may start tests in, by the same rules as the deployed tool. Every
+GitHub read goes through one gateway (`webapp/github/`), which asks `gh auth token` for the
+session's token itself, so a later `gh auth login` or `gh auth switch` is picked up without a
+restart. It keeps its data in `data/live-read/`.
 
 ## Layout
 
@@ -104,7 +105,7 @@ Settings from the environment: `PROJECTS_CONFIG` (another config file), `GITHUB_
 default 180), `PULLS_FACTS_SECONDS` (how old the rows' CI checks and reviews may get while the
 list itself has not changed, default 600), `PULLS_REFRESH_COOLDOWN_SECONDS` (how often the lists'
 Refresh button may read a repository again, shared by everyone, default 60), and, in local mode
-only, `GITHUB_TOKEN`, `LOCAL_REAL_RUNS=1` and `LOCAL_REAL_SIGNIN=1`.
+only, `GITHUB_TOKEN` and `LOCAL_REAL_SIGNIN=1`.
 Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` and
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
 `GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing

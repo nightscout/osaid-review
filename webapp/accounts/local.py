@@ -29,7 +29,7 @@ class LocalAutoLoginMiddleware:
         # Refuses to be installed anywhere but a local, SQLite, DEBUG setup
         if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES:
             raise ImproperlyConfigured(
-                "Automatic sign-in needs an offline, live-read or live-runs LOCAL_MODE: "
+                "Automatic sign-in needs an offline or live-read LOCAL_MODE: "
                 "with real sign-in, GitHub signs people in."
             )
         assert_local_safe(settings.DEBUG, settings.DATABASES, settings.ALLOWED_HOSTS)

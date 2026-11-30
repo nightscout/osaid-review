@@ -12,7 +12,7 @@ from accounts import access
 from github import CannotCheck, GitHubUnavailable, NotFound, apps
 from github.connections import ConnectionUnavailable, connection_token
 from github.live import LiveGateway
-from osaid_review.localmode import LIVE_READ, LIVE_RUNS, OFFLINE, REAL_SIGN_IN
+from osaid_review.localmode import LIVE_READ, OFFLINE, REAL_SIGN_IN
 from registry import get_registry
 from tests.apps_helpers import API, START, Clock, configure, token_body
 
@@ -166,11 +166,8 @@ def test_asking_for_nothing_asks_nothing(gw, mocked):
     assert len(mocked.calls) == 0
 
 
-@pytest.mark.parametrize("mode", [LIVE_READ, LIVE_RUNS])
-def test_the_personal_token_modes_still_use_the_personal_token_for_everything(
-    gw, mocked, settings, mode
-):
-    settings.LOCAL_MODE = mode
+def test_the_personal_token_mode_still_uses_the_personal_token_for_everything(gw, mocked, settings):
+    settings.LOCAL_MODE = LIVE_READ
     settings.GITHUB_TOKEN = PERSONAL
     assert gw.token_for("anyone/anything") == PERSONAL
     assert gw.token_for("anyorg") == PERSONAL
@@ -371,43 +368,29 @@ def test_github_refusing_a_connection_token_is_both_unavailable_and_unconfigured
     assert "ghs_BODY" not in str(error.value) + caplog.text
 
 
-@pytest.mark.parametrize("mode", [OFFLINE, LIVE_READ])
-def test_the_modes_the_fake_driver_runs_have_no_connection(settings, mode):
-    settings.LOCAL_MODE = mode
+def test_offline_where_the_stand_in_runs_everything_has_no_connection(settings):
+    settings.LOCAL_MODE = OFFLINE
     with pytest.raises(ImproperlyConfigured):
         connection_token("trio-harness")
 
 
-def test_live_runs_uses_the_personal_token_and_never_an_app(settings, mocked):
-    settings.LOCAL_MODE = LIVE_RUNS
+def test_live_read_uses_the_personal_token_and_never_an_app(settings, mocked):
+    settings.LOCAL_MODE = LIVE_READ
     settings.GITHUB_TOKEN = PERSONAL
     assert connection_token("trio-harness") == PERSONAL
     assert len(mocked.calls) == 0
 
 
-def test_real_sign_in_without_real_runs_gives_the_apps_token(settings, monkeypatch, mocked):
+def test_real_sign_in_uses_the_connections_app_if_it_has_one(settings, monkeypatch, mocked):
     settings.LOCAL_MODE = REAL_SIGN_IN
-    settings.LOCAL_REAL_RUNS = False
     settings.GITHUB_TOKEN = PERSONAL
     connect(monkeypatch, "trio-harness", "2002", "55")
     install_token(mocked, 55, "ghs_harness")
     assert connection_token("trio-harness") == "ghs_harness"
 
 
-def test_real_sign_in_with_real_runs_uses_the_connections_app_if_it_has_one(
-    settings, monkeypatch, mocked
-):
+def test_real_sign_in_falls_back_to_the_personal_token(settings, mocked):
     settings.LOCAL_MODE = REAL_SIGN_IN
-    settings.LOCAL_REAL_RUNS = True
-    settings.GITHUB_TOKEN = PERSONAL
-    connect(monkeypatch, "trio-harness", "2002", "55")
-    install_token(mocked, 55, "ghs_harness")
-    assert connection_token("trio-harness") == "ghs_harness"
-
-
-def test_real_sign_in_with_real_runs_falls_back_to_the_personal_token(settings, mocked):
-    settings.LOCAL_MODE = REAL_SIGN_IN
-    settings.LOCAL_REAL_RUNS = True
     settings.GITHUB_TOKEN = PERSONAL
     assert connection_token("trio-harness") == PERSONAL  # no CONN_TRIO_HARNESS_* in the environment
     assert len(mocked.calls) == 0
