@@ -14,7 +14,7 @@
       <span>{{ projects|join:", " }}</span>
       <span>by {{ pr.author_login }}</span>
       <span><span class="mono">{{ pr.head_ref }}</span>→<span class="mono">{{ pr.base_ref }}</span></span>
-      <span>head <span class="mono">{{ pr.short_sha }}</span></span>
+      <span>head {% commit_link pr.head_sha pr %}</span>
     </div>
     <div class="pr-tabbar">
     <nav class="pr-tabs" aria-label="This pull request">

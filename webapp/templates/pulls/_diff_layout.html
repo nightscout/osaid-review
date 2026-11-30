@@ -1,4 +1,5 @@
 {# The files tree beside the diffs. Takes `diff` (pulls.files_view.DiffView, None when it could not be read); `picker` and `selection` on the Files changed tab; `counts_note` on a commit's page. #}
+{% load repo_tags %}
 {% if diff %}
   <div class="files-layout" data-spy>
     <div class="files-side" data-file-filter>
@@ -33,7 +34,7 @@
     </div>
     <div class="files-main stack">
 {% if selection and selection.kind != "all" %}
-      <p class="files-note">Changes in {% if selection.kind == "one" %}<span class="mono">{{ picker.first|slice:":7" }}</span> only{% else %}{{ picker.count }} commits, <span class="mono">{{ picker.first|slice:":7" }}</span> to <span class="mono">{{ picker.last|slice:":7" }}</span>{% endif %}: {{ diff.file_count }} file{{ diff.file_count|pluralize }}, <span class="file-counts"><span class="add">+{{ diff.additions }}</span> <span class="del">−{{ diff.deletions }}</span></span>. <a href="{{ picker.all_url }}">Show all commits</a></p>
+      <p class="files-note">Changes in {% if selection.kind == "one" %}{% commit_link selection.first.sha pr %} only{% else %}{{ picker.count }} commits, {% commit_link selection.first.sha pr %} to {% commit_link selection.last.sha pr %}{% endif %}: {{ diff.file_count }} file{{ diff.file_count|pluralize }}, <span class="file-counts"><span class="add">+{{ diff.additions }}</span> <span class="del">−{{ diff.deletions }}</span></span>. <a href="{{ picker.all_url }}">Show all commits</a></p>
 {% elif counts_note %}
       <p class="files-note">{{ diff.file_count }} file{{ diff.file_count|pluralize }} changed, <span class="file-counts"><span class="add">+{{ diff.additions }}</span> <span class="del">−{{ diff.deletions }}</span></span></p>
 {% endif %}

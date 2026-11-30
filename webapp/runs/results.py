@@ -145,17 +145,9 @@ class TestedCommit:
 
     __test__ = False  # not a pytest class
 
-    tested: str  # as recorded
-    requested: str
+    tested: str  # as recorded: full, or abbreviated by a strategy that records it so
+    requested: str  # full
     same: bool
-
-    @property
-    def tested_short(self) -> str:
-        return self.tested[:7]
-
-    @property
-    def requested_short(self) -> str:
-        return self.requested[:7]
 
 
 def tested_commit(run: TestRun) -> TestedCommit | None:

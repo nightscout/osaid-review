@@ -64,10 +64,6 @@ _BLOCK_END = re.compile(
 _TAGS = re.compile(r"<[^>]*>")
 
 
-def short(sha: str) -> str:
-    return sha[:7]
-
-
 def first_line(cleaned_html: str) -> str:
     """The first line of text of some (already cleaned) HTML, for a folded entry's summary."""
     text = html.unescape(_TAGS.sub("", _BLOCK_END.sub("\n", cleaned_html)))
@@ -82,9 +78,8 @@ def title_of(message: str) -> str:
 
 @dataclass(frozen=True)
 class PushedCommit:
-    sha: str
+    sha: str  # the full sha: the page links it (repo_tags.commit_link)
     title: str
-    url: str  # this app's page of the commit
 
 
 @dataclass(frozen=True)
@@ -112,7 +107,7 @@ class Push:
 class ForcePush:
     at: datetime
     actor: str
-    before: str
+    before: str  # full shas, which the page shows short and links
     after: str
     kind: str = "force"
     mark: str = "↑"
@@ -190,10 +185,7 @@ def _push(events: list[TimelineEvent], pr: PullRequest, head: Summary | None, wh
     return Push(
         at=last.at,
         actor=who,
-        commits=tuple(
-            PushedCommit(event.sha, title_of(event.message), f"{pr.path}commits/{event.sha}/")
-            for event in events
-        ),
+        commits=tuple(PushedCommit(event.sha, title_of(event.message)) for event in events),
         is_head=is_head,
         summary=summary,
         glyph=glyph,
@@ -208,7 +200,7 @@ def _actor_of(event: TimelineEvent) -> str:
 
 def _item(event: TimelineEvent) -> Item | None:
     if event.kind == FORCE_PUSH:
-        return ForcePush(event.at, event.actor, short(event.before_sha), short(event.sha))
+        return ForcePush(event.at, event.actor, event.before_sha, event.sha)
     if event.kind == REVIEW:
         verb, mark, tone = _REVIEWS.get(event.review_state, _REVIEWS["commented"])
         return Review(

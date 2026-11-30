@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load run_tags %}
+{% load run_tags repo_tags %}
 {% comment %}
 One test's page under the pull request's heading. Takes the context of pulls.pr_views.render_test_form.
 Without `autofill`: the test's form to fill in by hand (Manual), or drawn again with what was sent and why a start was refused.
@@ -25,7 +25,7 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
       <div class="run-card-head">
         <p class="run-card-title autofill-title" id="autofill-title"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Autofilling</p>
         <p>{% if entry %}{{ entry.title }}{% else %}{{ autofill.project_key }} · {{ autofill.strategy_key }}{% endif %}</p>
-        <p class="run-card-meta">{{ autofill.elapsed }} · <span class="mono">{{ autofill.short_sha }}</span></p>
+        <p class="run-card-meta">{{ autofill.elapsed }} · {% commit_link autofill.head_sha pr %}</p>
       </div>
       <ol class="autofill-steps" aria-label="Latest steps">
 {% for step in autofill.recent_steps %}
@@ -53,10 +53,10 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
 {% endif %}
 {% else %}
 {% if autofill %}
-    <p class="autofill-note"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span>Filled by {{ autofill.model_label }} from <span class="mono">{{ autofill.short_sha }}</span>{% if autofill.spent %} · <span{% if autofill.spent_title %} title="{{ autofill.spent_title }}"{% endif %}>{{ autofill.spent }}</span>{% endif %}. Check every value before you start.</span></p>
+    <p class="autofill-note"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span>Filled by {{ autofill.model_label }} from {% commit_link autofill.head_sha pr %}{% if autofill.spent %} · <span{% if autofill.spent_title %} title="{{ autofill.spent_title }}"{% endif %}>{{ autofill.spent }}</span>{% endif %}. Check every value before you start.</span></p>
 {% if autofill.head_sha != pr.head_sha and pr.is_open %}
     <div class="banner warn row" role="status">
-      <span>The pull request has new commits since (now <span class="mono">{{ pr.short_sha }}</span>).</span>
+      <span>The pull request has new commits since (now {% commit_link pr.head_sha pr %}).</span>
 {% if can_autofill %}
 {% include "pulls/_autofill_button.html" with label="Autofill again" quiet=True %}
 {% endif %}

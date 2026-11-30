@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load run_tags %}
+{% load run_tags repo_tags %}
 {% block title %}Agentic testing: {{ pr.title }}{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
@@ -18,7 +18,7 @@
 {% for run in runs %}
               <tr>
                 <td><a href="{{ run.path }}">{% include "partials/run_result.html" with run=run %}</a></td>
-                <td><a href="{{ run.path }}">{{ run.label }}</a> on <span class="mono">{{ run.short_sha }}</span>{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
+                <td><a href="{{ run.path }}">{{ run.label }}</a> on {% commit_link run.head_sha_at_request pr %}{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}{% if run|retired %} <span class="tag">retired</span>{% endif %}</td>
                 <td>{{ run.created_at|ago }}<span class="cell-sub">{{ run.requested_login }}</span></td>
               </tr>
 {% endfor %}

@@ -46,7 +46,7 @@
       <section class="rail-box" aria-labelledby="asked-title">
         <h2 class="rail-h" id="asked-title">What was asked</h2>
         <dl class="kv run-kv">
-          <dt>Commit at start</dt><dd><span class="mono">{{ run.short_sha }}</span>{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}</dd>
+          <dt>Commit at start</dt><dd>{% commit_link run.head_sha_at_request run.pull project=run.project_key commits=pr_commits %}{% if run.newer_commits %} <span class="tag">newer commits</span>{% endif %}</dd>
 {% for option in run.options %}
           <dt>{{ option.label }}</dt><dd>{{ option.value_label }}</dd>
 {% endfor %}

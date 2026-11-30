@@ -70,7 +70,7 @@ def test_commits_in_a_row_by_one_person_are_one_push():
     push = pushes[0]
     assert push.count == 3 and push.actor == "example-dev"
     assert [c.title for c in push.commits] == ["Change"] * 3  # the first line of the message
-    assert push.commits[0].url == f"/pr/example-org/sample-app/7/commits/{'a' * 40}/"
+    assert push.commits[0].sha == "a" * 40  # in full: the page links it by the full sha
     assert push.at == at(9)  # when the last one arrived
 
 
@@ -141,14 +141,14 @@ def test_a_head_push_whose_checks_could_not_be_read_falls_back_to_the_rollup():
     assert push.is_head and push.summary is None and push.word == "Passed"
 
 
-def test_a_force_push_names_both_commits():
+def test_a_force_push_names_both_commits_in_full():
     event = TimelineEvent(FORCE_PUSH, at(1), actor="example-dev", sha="d" * 40, before_sha="e" * 40)
     item = build([event]).shown[0]
     assert (item.kind, item.actor, item.before, item.after) == (
         "force",
         "example-dev",
-        "eeeeeee",
-        "ddddddd",
+        "e" * 40,
+        "d" * 40,
     )
 
 

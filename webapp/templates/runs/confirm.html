@@ -33,7 +33,7 @@
     <dt>Pull request</dt><dd><span class="mono">{% repo_label pr.repo %} #{{ pr.number }}</span> · {{ pr.title }}</dd>
     <dt>Author</dt><dd>{{ pr.author_login }}</dd>
     <dt>Code from</dt><dd><span class="mono">{% if pr.head_repo %}{% head_label pr.head_repo pr.repo %}{% else %}(a repository that has been deleted){% endif %} · {{ pr.head_ref }}</span></dd>
-    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> · pull request last updated {{ updated }}</dd>
+    <dt>Commit now</dt><dd>{% commit_link pr.head_sha pr project=project.key %} · pull request last updated {{ updated }}</dd>
     <dt>Options</dt>
     <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>
     <dt>What to test</dt>

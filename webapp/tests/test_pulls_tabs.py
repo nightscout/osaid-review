@@ -87,6 +87,18 @@ def commits_of_the_pull():
     return get_gateway().pull_commits("jwoglom/TandemKit", 9004)
 
 
+def full(short):
+    """The full sha of the pull request's commit that begins `short`."""
+    return next(c.sha for c in commits_of_the_pull() if c.sha.startswith(short))
+
+
+def linked(short):
+    """A commit of the pull request by its short sha, as the pages link it: to its page here, by
+    its full sha, which is also the title."""
+    sha = full(short)
+    return f'<a class="sha mono" href="{PR}commits/{sha}/" title="{sha}">{short}</a>'
+
+
 # ---------------------------------------------------------------- Commits
 
 
@@ -306,7 +318,7 @@ def test_ci_annotations_and_threads_sit_under_their_lines(local_client):
 def test_one_commit_shows_the_threads_written_on_it_and_that_commits_annotations(local_client):
     html = page(local_client, PR + f"files/?commits={MIDDLE}")
     assert sections(html) == [file_anchor(ROW_FILE)]
-    assert 'Changes in <span class="mono">e02d6b1</span> only: 1 file,' in html
+    assert f"Changes in {linked(MIDDLE)} only: 1 file," in html
     assert '<span class="add">+5</span> <span class="del">−1</span>' in html
     assert f'<a href="{PR}files/">Show all commits</a>' in html
     assert 'data-current="e02d6b1"' in html
@@ -335,10 +347,7 @@ def test_a_range_compares_the_parent_of_its_first_commit_to_its_last(local_clien
         commits[1].sha,
     ) in spy.calls
     assert len(sections(html)) == 3
-    assert (
-        'Changes in 2 commits, <span class="mono">a17c3d0</span> to <span class="mono">e02d6b1</span>: 3 files'
-        in html
-    )
+    assert f"Changes in 2 commits, {linked(FIRST)} to {linked(MIDDLE)}: 3 files" in html
     assert 'data-current="a17c3d0..e02d6b1"' in html
     assert re.search(r"2 commits <span class=\"mono\">a17c3d0…e02d6b1</span>", html)
     options = re.findall(r'<a class="commit-opt( here)?" href="[^"]*" data-sha="(\w+)"', html)

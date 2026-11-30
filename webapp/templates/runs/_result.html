@@ -1,5 +1,5 @@
-{# What a run that has ended says, in the main column: the verdict and the summary as one post, then the report and the comment folded. Takes `run`, `provides`, `tested` (TestedCommit or None), `stopped`, `pr_url`, `rerun_url`, `retired` and `show_comment`. #}
-{% load run_tags %}
+{# What a run that has ended says, in the main column: the verdict and the summary as one post, then the report and the comment folded. Takes `run`, `provides`, `tested` (TestedCommit or None), `pr_commits`, `stopped`, `pr_url`, `rerun_url`, `retired` and `show_comment`. #}
+{% load run_tags repo_tags %}
 {% if run.state == "completed" %}
       <section class="stack" id="result" aria-labelledby="result-title">
         <h2 class="sr-only" id="result-title">Result</h2>
@@ -43,7 +43,7 @@
 {% endif %}
         </article>
 {% if "tested" in provides and tested and not tested.same %}
-        <p class="banner warn" role="status">Tested <span class="mono">{{ tested.tested_short }}</span>, which is newer than <span class="mono">{{ tested.requested_short }}</span>, the commit this test was started on. Read the newer commits on GitHub before trusting the verdict.</p>
+        <p class="banner warn" role="status">Tested {% commit_link tested.tested run.pull project=run.project_key commits=pr_commits %}, which is newer than {% commit_link tested.requested run.pull project=run.project_key commits=pr_commits %}, the commit this test was started on. Read the newer commits on GitHub before trusting the verdict.</p>
 {% endif %}
 {% if "report" in provides %}
 {% if run.report_key %}

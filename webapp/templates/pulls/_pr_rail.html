@@ -1,5 +1,5 @@
 {# The side rail of the Overview and Agentic testing tabs: the head's checks, and on the Overview the reviews and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, `rail` (pulls.rail) and, on the Overview, `reviews` (pulls.reviews). #}
-{% load run_tags %}
+{% load run_tags repo_tags %}
     <aside class="pr-rail stack" aria-label="{% if tab == 'overview' %}Reviews, checks and agentic tests{% else %}Checks{% endif %}">
 {% if tab == "overview" and reviews %}
       <section class="rail-box" aria-labelledby="reviews-title">
@@ -11,7 +11,7 @@
       <p class="banner warn caution rail-banner" role="note"><strong>{{ head_checks.awaiting_approval }} workflow{{ head_checks.awaiting_approval|pluralize }} awaiting approval.</strong>{% if head_checks.approval_url %} <a href="{{ head_checks.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
 {% endif %}
       <section class="rail-box" aria-labelledby="checks-title">
-        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">Checks</a> <span class="mono muted">{{ pr.short_sha }}</span></h2>
+        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">Checks</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% if head_checks.items %}
         <ul class="checks">
 {% for row in rail.attention %}
@@ -64,7 +64,7 @@
           <li>
             <a class="rail-run" href="{{ run.path }}">
               <span class="rail-run-top">{% include "partials/run_result.html" with run=run %}<span class="muted">{{ run.created_at|ago }}</span></span>
-              <span class="rail-run-what">{{ run.label }} on <span class="mono">{{ run.short_sha }}</span></span>
+              <span class="rail-run-what">{{ run.label }} on {% commit_link run.head_sha_at_request pr link=False %}</span>
             </a>
           </li>
 {% endfor %}

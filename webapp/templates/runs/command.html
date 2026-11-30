@@ -22,7 +22,7 @@
   <dl class="kv">
     <dt>Strategy</dt><dd>{{ project.name }} · {{ strategy.label }}</dd>
     <dt>Pull request</dt><dd><span class="mono">{% repo_label pr.repo %} #{{ pr.number }}</span> · {{ pr.title }}</dd>
-    <dt>Commit now</dt><dd><span class="mono">{{ pr.short_sha }}</span> (the command tests whatever the head is when it runs)</dd>
+    <dt>Commit now</dt><dd>{% commit_link pr.head_sha pr project=project.key %} (the command tests whatever the head is when it runs)</dd>
     <dt>Options</dt>
     <dd class="pairs">{% for option in options %}<span class="pair">{{ option.label }}: {{ option.value_label }}</span>{% empty %}<span class="muted">(none)</span>{% endfor %}</dd>
     <dt>What to test</dt>

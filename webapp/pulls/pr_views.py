@@ -103,11 +103,15 @@ def base_context(
     context_project: str | None = None,
 ) -> dict:
     """What every tab's template needs: the pull request, its heading's facts and counts, the
-    tab bar. Reads the pull request and its head's checks."""
+    tab bar, and which commits are the pull request's (`pr_commits`, the full shas, None when
+    they could not be read), so that a commit shown by its short sha links to this app's page of
+    it only when that page can show it (repo_tags.commit_link). Reads the pull request, its
+    head's checks and its commits."""
     registry = get_registry()
     context = _context_project(request, resolution, context_project)
     detail = data.detail()  # first: it may move the saved head that later reads key on
     head_checks = data.head_checks()
+    commits = data.commits()
     return {
         "title": pr.title,
         "pr": pr,
@@ -116,6 +120,7 @@ def base_context(
         "data": data,
         "detail": detail,
         "head_checks": summarise(head_checks) if head_checks else None,
+        "pr_commits": frozenset(c.sha for c in commits) if commits is not None else None,
         "tab": tab,
         "tabs": [Tab(key, label, tab_url(pr, key, context)) for key, label, _ in TABS],
         "tab_urls": {key: tab_url(pr, key, context) for key, _, _ in TABS},

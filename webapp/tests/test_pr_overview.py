@@ -223,7 +223,11 @@ def test_agentic_runs_are_in_the_conversation_and_the_rail(local_client, spy):
     runs = html.split('<li class="tl-run">')
     assert len(runs) == 3
     assert "example-dev</strong> ran the" in runs[1] and f'href="{done.path}"' in runs[1]
-    assert "Simulator test" in runs[1] and f'<span class="mono">{pull.short_sha}</span>' in runs[1]
+    assert "Simulator test" in runs[1]
+    sha = pull.head_sha
+    assert (
+        f' on <a class="sha mono" href="{HAND}commits/{sha}/" title="{sha}">{sha[:7]}</a>'
+    ) in runs[1]
     assert "Works as expected" in "".join(runs)
     rail = html.split('<aside class="pr-rail')[1]
     assert f'href="{done.path}"' in rail and f'href="{live.path}"' in rail

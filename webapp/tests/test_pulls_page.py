@@ -66,7 +66,10 @@ def test_the_facts_of_a_pull_request(local_client, spy):
     assert "by example-dev" in html
     assert '<span class="mono">last-contact-row</span>→<span class="mono">main</span>' in html
     sha = spy.inner.get_pull("jwoglom/TandemKit", 9004).head_sha
-    assert f'head <span class="mono">{sha[:7]}</span>' in html
+    assert (
+        f'head <a class="sha mono" href="/pr/jwoglom/TandemKit/9004/commits/{sha}/?project=trio"'
+        f' title="{sha}">{sha[:7]}</a>'
+    ) in html
     assert 'href="https://github.com/jwoglom/TandemKit/pull/9004"' in html
     assert "Open on GitHub ↗" in html
     assert 'href="/p/trio/"' in html  # back to where it was opened from

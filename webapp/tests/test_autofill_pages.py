@@ -52,6 +52,13 @@ def inline(monkeypatch):
     monkeypatch.setattr(runner, "spawn", lambda autofill: runner.run_autofill(autofill.pk))
 
 
+def head_link() -> str:
+    """The commit an autofill read, as its page links it: to that commit's page here, by its
+    full sha, which is the title too."""
+    href = f"{PR}commits/{TANDEM_HEAD}/?project=trio"
+    return f'<a class="sha mono" href="{href}" title="{TANDEM_HEAD}">{TANDEM_HEAD[:7]}</a>'
+
+
 def ask(client, **values):
     return post(client, ASK, **{**TRIO, **values})
 
@@ -273,7 +280,7 @@ def test_while_it_runs_the_page_says_what_the_agent_did_and_reloads_itself(local
         "The alert comes after Done.",
         "Searched &#x27;Resume delivery&#x27;",
     ]
-    assert re.search(r'run-card-meta">\d+ s · <span class="mono">4d2e8f6</span>', html)
+    assert re.search(rf'run-card-meta">\d+ s · {re.escape(head_link())}</p>', html)
     assert f'<a href="{MANUAL.replace("&", "&amp;")}">Fill in manually</a>' in html
     assert "strategy-form" not in html
     # no script: the reload is the page's own, which the policy allows
@@ -287,8 +294,7 @@ def test_once_filled_the_form_has_its_values_and_each_reason(local_client):
     html = body(response)
     assert '<meta http-equiv="refresh"' not in html
     assert (
-        'Filled by claude-opus-5-5 from <span class="mono">4d2e8f6</span>. '
-        "Check every value before you start."
+        f"Filled by claude-opus-5-5 from {head_link()}. Check every value before you start."
     ) in html
     card = form_card(html)
     assert "1. Settings &gt; Devices &gt; Insulin Pump &gt; Tandem Mobi &gt; Fill Tubing." in card
@@ -387,7 +393,15 @@ def test_when_the_pull_request_moved_on_it_says_so_and_offers_another(local_clie
     github_says(monkeypatch, "jwoglom/TandemKit", 9004, head_sha="e" * 40)  # a push
     PullRequest.objects.update(seen_at=timezone.now() - timedelta(hours=1))  # read it again
     html = body(local_client.get(autofill.path))
-    assert 'The pull request has new commits since (now <span class="mono">eeeeeee</span>).' in html
+    # the autofill's commit is still one of the pull request's, and links to its page here; the
+    # invented head is not among the fixtures' commits, so it goes to GitHub's page of it
+    assert f"Filled by claude-opus-5-5 from {head_link()}." in html
+    new = "e" * 40
+    assert (
+        "The pull request has new commits since (now "
+        f'<a class="sha mono" href="https://github.com/jwoglom/TandemKit/commit/{new}" '
+        f'title="{new}" target="_blank" rel="noopener noreferrer">eeeeeee</a>).'
+    ) in html
     again = html.split("has new commits since")[1].split("</div>")[0]
     assert 'action="/pr/jwoglom/TandemKit/9004/testing/autofill/"' in again
     assert ">Autofill again</button>" in again and 'class="linkbtn"' in again

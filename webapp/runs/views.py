@@ -23,6 +23,7 @@ from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.pr_views import manual_url, render_test_form
+from pulls.prdata import PullData
 from registry import repo_names
 from registry.describe import minutes_words
 from runs.pageforms import Bound
@@ -339,6 +340,18 @@ def _rerun_url(run: TestRun) -> str:
     )
 
 
+def _pull_commits(run: TestRun) -> frozenset[str] | None:
+    """The full shas of the pull request's commits, for the page to link a commit that is still
+    one of them to the pull request's page of it (repo_tags.commit_link). Read only once the pull
+    request has moved on from the commit the run was started on, the head, which is known to be
+    one of them without reading. Through the cache the pull request's tabs share; None when it is
+    not read or cannot be: the page then links any other commit to GitHub."""
+    if not run.newer_commits:
+        return None
+    commits = PullData(run.pull).commits()
+    return frozenset(commit.sha for commit in commits) if commits is not None else None
+
+
 def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
     return {
         "title": f"Test of {repo_names.display(run.pull.repo)} #{run.pull.number}",
@@ -350,6 +363,7 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "progress": progress.for_page(run),
         "provides": run.provides,
         "tested": results.tested_commit(run),
+        "pr_commits": _pull_commits(run),
         "stopped": _stopped_text(run) if run.state == "completed" else "",
         "can_cancel": _can_cancel(request, run),
         "retired": not _strategy_exists(run),
