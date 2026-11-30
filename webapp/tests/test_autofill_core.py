@@ -158,8 +158,14 @@ def test_a_value_the_form_refuses_is_dropped_to_its_default_and_the_reason_says_
     del given["inputs"]["claude_model"]
     values, reasons = answer.check(simulator(), TANDEM, "other", given)
     for name in ("pump", "agent_instructions", "trio", "devices", "claude_model"):
-        assert name not in values, name
         assert reasons[name].startswith("Dropped (") and "default" in reasons[name], name
+    # back to the field's default for this repository; a text with none is left blank
+    assert (values["pump"], values["devices"], values["claude_model"]) == (
+        "faketandem",
+        "phone",
+        "sonnet",
+    )
+    assert "agent_instructions" not in values and "trio" not in values
     assert "valid choice" in reasons["pump"]
     assert "at most 2000 characters" in reasons["agent_instructions"]
     assert "branch name" in reasons["trio"]
@@ -185,7 +191,7 @@ def test_numbers_bools_and_a_field_required_once_shown():
     }
     values, reasons = answer.check(demo, "o/demo", "root", given)
     assert values["verbose"] is True and values["loud"] is False and values["mode"] == "b"
-    assert "count" not in values and "less than or equal to 5" in reasons["count"]
+    assert values["count"] == 2 and "less than or equal to 5" in reasons["count"]
     # shown by mode = b, and required: blank is refused by the form as a whole
     assert "needed" not in values and "This field is required" in reasons["needed"]
     assert reasons["verbose"] == "More log." and reasons["branch"] == ""
@@ -196,7 +202,14 @@ def test_numbers_bools_and_a_field_required_once_shown():
 
 def test_an_answer_of_the_wrong_shape_drops_everything():
     values, reasons = answer.check(simulator(), TANDEM, "other", ["not", "an", "object"])
-    assert values == {}
+    assert values == {
+        "pump": "faketandem",
+        "pump_setup": "preseed",
+        "pump_scenario": "none",
+        "devices": "phone",
+        "agent_minutes": "30",
+        "claude_model": "sonnet",
+    }
     assert all(reason.startswith("Dropped (no value given)") for reason in reasons.values())
 
 

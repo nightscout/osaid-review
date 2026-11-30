@@ -6,27 +6,6 @@ document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
   });
 });
 
-// A pull request page draws a form for each strategy that can be started, and shows the selected
-// one: choosing another strategy in the picker swaps the form (without JavaScript the picker's
-// own button reloads the page with ?strategy=).
-document.querySelectorAll("form[data-picker]").forEach((picker) => {
-  const forms = () => document.querySelectorAll("form.strategy-form");
-  const show = () => {
-    const chosen = picker.querySelector("input[name=strategy]:checked");
-    if (!chosen) return;
-    forms().forEach((form) => {
-      form.hidden = form.dataset.strategy !== chosen.value;
-    });
-    picker.querySelectorAll("label.opt").forEach((label) => {
-      const radio = label.querySelector("input[name=strategy]");
-      label.classList.toggle("sel", radio !== null && radio.checked);
-    });
-  };
-  picker.querySelectorAll("input[name=strategy]").forEach((radio) => {
-    radio.addEventListener("change", show);
-  });
-});
-
 // A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
 // selected one's details, help and limits are shown (data-for-runner), and the one button takes
 // its words and is disabled while its limits are reached. Without JavaScript the server goes by

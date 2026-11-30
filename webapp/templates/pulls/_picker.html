@@ -1,27 +1,47 @@
-{# The strategy picker. Takes `picker` (pulls.picker.Picker). #}
-<fieldset class="options" role="radiogroup" aria-label="Test strategy">
-{% for entry in picker.entries %}
+{% comment %}
+The tests that apply to the pull request, in the picker's order. Takes `choices` (pulls.pr_views.TestChoice), `pr` and `autofill_blocked` (the daily limit's sentence, or "").
+Each says what it is, how it runs and whether this person may start it, then Autofill (an agent fills in its form) and Manual (its form, empty). One nobody here can use keeps only the reason.
+{% endcomment %}
+<ul class="tests" aria-label="Tests">
+{% for choice in choices %}{% with entry=choice.entry %}
 {% if entry.is_option %}
-  <label class="opt{% if entry.selected %} sel{% endif %}{% if not entry.enabled %} off{% endif %}" for="{{ entry.dom_id }}">
-    <input type="radio" name="strategy" value="{{ entry.value }}" id="{{ entry.dom_id }}"{% if entry.selected %} checked{% endif %}{% if not entry.enabled %} disabled{% endif %}>
-    <span class="opt-body">
-      <span class="opt-name">{{ entry.title }}</span>
-      <span>{{ entry.summary }}</span>
-      <span class="muted">{% if entry.runners|length == 1 %}{{ entry.runners.0.meta }}{% else %}Run with {{ entry.ways }}{% endif %}</span>
-      <span class="muted">{{ entry.access }}</span>
+  <li class="test{% if not entry.enabled %} off{% endif %}" id="{{ entry.dom_id }}" data-test="{{ entry.value }}">
+    <div class="test-body">
+      <p class="test-name">{{ entry.title }}</p>
+      <p>{{ entry.summary }}</p>
+      <p class="muted">{% if entry.runners|length == 1 %}{{ entry.runners.0.meta }}{% else %}Run with {{ entry.ways }}{% endif %}</p>
+      <p class="muted">{{ entry.access }}</p>
 {% for note in entry.notes %}
-      <span class="muted">{{ note }}</span>
+      <p class="muted">{{ note }}</p>
 {% endfor %}
-    </span>
-  </label>
-{% else %}
-  <div class="opt off">
-    <span aria-hidden="true"></span>
-    <span class="opt-body">
-      <span class="opt-name">{{ entry.project_name }}</span>
-      <span>{{ entry.nothing_set_up }}</span>
-    </span>
-  </div>
+    </div>
+{% if choice.manual_url %}
+    <div class="test-actions">
+{% if choice.autofill %}
+      <form method="post" action="{{ pr.path }}testing/autofill/">
+        {% csrf_token %}
+        <input type="hidden" name="project" value="{{ entry.project_key }}">
+        <input type="hidden" name="strategy" value="{{ entry.strategy_key }}">
+        <button type="submit" class="btn btn-ico"{% if autofill_blocked %} disabled{% endif %}><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Autofill</button>
+      </form>
 {% endif %}
-{% endfor %}
-</fieldset>
+      <a class="btn quiet" href="{{ choice.manual_url }}">Manual</a>
+{% if choice.last_autofill %}
+      <a class="test-last" href="{{ choice.last_autofill.path }}">{% if choice.last_autofill.is_pending %}Autofilling…{% else %}Last autofill{% endif %}</a>
+{% endif %}
+    </div>
+{% endif %}
+  </li>
+{% else %}
+  <li class="test off">
+    <div class="test-body">
+      <p class="test-name">{{ entry.project_name }}</p>
+      <p>{{ entry.nothing_set_up }}</p>
+    </div>
+  </li>
+{% endif %}
+{% endwith %}{% endfor %}
+</ul>
+{% if autofill_blocked %}
+<p class="muted">{{ autofill_blocked }}</p>
+{% endif %}

@@ -9,5 +9,6 @@ urlpatterns = [
     path("strategies/", registry_views.strategies, name="strategies"),
     path("accounts/", include("accounts.urls")),
     path("", include("runs.urls")),
+    path("", include("autofill.urls")),
     path("", include("pulls.urls")),
 ]

@@ -105,7 +105,7 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
     client = local_client
 
     # the form: three fields of different types, validated
-    html = body(client.get(PR + "testing/?project=demo"))
+    html = body(client.get(PR + "testing/new/?project=demo&strategy=flow"))
     assert '<textarea name="f_notes"' in html
     assert 'name="f_mode" value="slow"' in html
     assert 'type="number" name="f_retries"' in html
@@ -349,9 +349,10 @@ def test_9_a_run_whose_strategy_was_removed_renders_marked_retired_and_cannot_be
         assert "retired" in body(client.get(PR + "testing/"))
 
         # the prefill refuses: nothing is selected or filled in, and the page says why
-        prefill = body(client.get(f"{PR}testing/?project=demo&strategy=demo/plain&rerun={run.pk}"))
+        old_link = f"{PR}testing/?project=demo&strategy=demo/plain&rerun={run.pk}"
+        prefill = body(client.get(old_link, follow=True))
         assert "This strategy has been retired." in prefill
-        assert "Options filled in" not in prefill and 'data-strategy="demo/plain"' not in prefill
+        assert "Options filled in" not in prefill and 'id="form-s-demo-plain"' not in prefill
 
         # and so does the start, however it is crafted
         before = TestRun.objects.count()

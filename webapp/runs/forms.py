@@ -118,6 +118,7 @@ class Row:
     bound: BoundField
     show_if: str  # JSON for data-show-if, "" when always shown
     errors: tuple[str, ...]
+    reason: str = ""  # why an autofill chose its value, shown under the field
 
     @property
     def kind(self) -> str:
@@ -130,6 +131,16 @@ class Row:
     @property
     def hint_id(self) -> str:
         return f"{self.bound.auto_id}-hint"
+
+    @property
+    def reason_id(self) -> str:
+        return f"{self.bound.auto_id}-why"
+
+    @property
+    def described_by(self) -> str:
+        """The ids of the help and the reason under the field, for aria-describedby."""
+        ids = [self.hint_id] if self.field.help else []
+        return " ".join([*ids, self.reason_id] if self.reason else ids)
 
     @property
     def fixed(self) -> tuple[str, str] | None:

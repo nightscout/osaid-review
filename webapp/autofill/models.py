@@ -86,6 +86,11 @@ class Autofill(models.Model):
         return self.head_sha[:7]
 
     @property
+    def model_label(self) -> str:
+        """Who filled it, as the page says: the model, or the offline stand-in."""
+        return self.model if self.backend == "claude" else "the offline stand-in"
+
+    @property
     def elapsed_seconds(self) -> int:
         """How long it has run (or ran), from when it was asked for."""
         end = self.finished_at or timezone.now()

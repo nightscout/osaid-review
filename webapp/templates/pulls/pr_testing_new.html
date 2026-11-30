@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% comment %}
+One test's page under the pull request's heading. Takes the context of pulls.pr_views.render_test_form.
+Without `autofill`: the test's form to fill in by hand (Manual), or drawn again with what was sent and why a start was refused.
+With `autofill`: while it runs, what the agent has been doing (the page reloads itself every 5 seconds, without script); when it failed, why; when it succeeded, the form with its values and the agent's reason under each field.
+{% endcomment %}
+{% block title %}{% if autofill.is_pending %}Autofilling{% else %}{{ title }}{% endif %}: {{ pr.title }}{% endblock %}
+{% block extra_head %}{% if autofill.is_pending %}  <meta http-equiv="refresh" content="5">
+{% endif %}{% endblock %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_sprite.html" %}
+{% include "pulls/_pr_head.html" %}
+
+  <div class="test-page stack">
+{% if note %}
+    <p class="banner" role="status">{{ note }}</p>
+{% endif %}
+{% if error %}
+    <p class="banner warn" role="alert">{{ error }}</p>
+{% endif %}
+{% if autofill.is_pending %}
+    <section class="run-card autofill-wait" aria-labelledby="autofill-title">
+      <div class="run-card-head">
+        <p class="run-card-title autofill-title" id="autofill-title"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Autofilling</p>
+        <p>{% if entry %}{{ entry.title }}{% else %}{{ autofill.project_key }} · {{ autofill.strategy_key }}{% endif %}</p>
+        <p class="run-card-meta">{{ autofill.elapsed }} · <span class="mono">{{ autofill.short_sha }}</span></p>
+      </div>
+      <ol class="autofill-steps" aria-label="Latest steps">
+{% for step in autofill.recent_steps %}
+        <li>{{ step }}</li>
+{% empty %}
+        <li class="muted">Starting…</li>
+{% endfor %}
+      </ol>
+{% if manual_url %}
+      <div class="run-card-foot"><a href="{{ manual_url }}">Fill in manually</a></div>
+{% endif %}
+    </section>
+{% elif autofill.status == "failed" %}
+    <div class="banner bad" role="alert"><strong>Autofill failed.</strong> {{ autofill.error }}</div>
+    <div class="row">
+{% if can_autofill %}
+{% include "pulls/_autofill_button.html" with label="Autofill again" %}
+{% endif %}
+{% if manual_url and entry.enabled %}
+      <a class="btn quiet" href="{{ manual_url }}">Fill in manually</a>
+{% endif %}
+    </div>
+{% if can_autofill and autofill_blocked %}
+    <p class="muted">{{ autofill_blocked }}</p>
+{% endif %}
+{% else %}
+{% if autofill %}
+    <p class="autofill-note"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span>Filled by {{ autofill.model_label }} from <span class="mono">{{ autofill.short_sha }}</span>. Check every value before you start.</span></p>
+{% if autofill.head_sha != pr.head_sha and pr.is_open %}
+    <div class="banner warn row" role="status">
+      <span>The pull request has new commits since (now <span class="mono">{{ pr.short_sha }}</span>).</span>
+{% if can_autofill %}
+{% include "pulls/_autofill_button.html" with label="Autofill again" quiet=True %}
+{% endif %}
+    </div>
+{% endif %}
+{% endif %}
+{% if not pr.is_open %}
+    <p class="banner">This pull request is closed.</p>
+{% elif option %}
+{% include "runs/_form.html" with show_strategy=True %}
+{% elif entry %}
+    <div class="run-card">
+      <div class="run-card-head">
+        <p class="run-card-title">{{ entry.title }}</p>
+        <p>{{ entry.summary }}</p>
+        <p class="run-card-meta">{{ entry.access }}</p>
+{% for note in entry.notes %}
+        <p class="run-card-meta">{{ note }}</p>
+{% endfor %}
+      </div>
+    </div>
+{% endif %}
+{% endif %}
+  </div>
+{% endblock %}

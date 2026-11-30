@@ -13,7 +13,7 @@ from django.core.exceptions import ImproperlyConfigured
 from registry.loader import load_text
 from runs import execution, limits
 from runs.models import AuditEvent, TestRun
-from tests.pulls_helpers import SHIPPED_CONFIG, body, post, switch
+from tests.pulls_helpers import SHIPPED_CONFIG, body, listed_tests, post, switch
 
 PR = "/pr/nightscout/Trio/9001/"  # in Trio
 START = PR + "test/start/"
@@ -81,10 +81,10 @@ result = "osaid_review_result"
     assert TestRun.objects.count() == 1
 
 
-def test_the_tab_says_whether_this_computer_is_free_and_links_to_the_test_using_it(
+def test_the_form_says_whether_this_computer_is_free_and_links_to_the_test_using_it(
     local_client, here
 ):
-    url = LOOP_PR + "testing/?runner=local"
+    url = LOOP_PR + "testing/new/?project=loop&strategy=simulator&runner=local"
     switch(local_client, "another-example")
     loop = form_of(body(local_client.get(url)), "loop-simulator")
     assert "This computer is free" in loop and "Busy:" not in loop
@@ -139,6 +139,7 @@ result = "osaid_review_result"
     post(local_client, START, **TRIO, runner="local")
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert "Your Mac · usually 2 to 3 minutes · Busy: a test is already running on this" in html
+    assert listed_tests(html)[0] == ("trio/simulator", True, True)  # the tab says; the form stops
 
 
 def test_an_older_runs_max_active_is_not_read(local_client):

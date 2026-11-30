@@ -1,7 +1,5 @@
 """Extensibility acceptance tests (plan section 10), the pull request halves: 1, 5, 11 and 13."""
 
-import re
-
 import pytest
 
 from pulls.models import PullRequest
@@ -12,8 +10,10 @@ from tests.pulls_helpers import (
     Spy,
     body,
     gateway_from,
+    listed_tests,
     shipped_data,
     switch,
+    words_of,
 )
 
 
@@ -48,14 +48,6 @@ def page(client, path):
     return body(response)
 
 
-def radios(html):
-    """(value, checked, disabled) of each strategy option, in order."""
-    return [
-        (m.group(1), " checked" in m.group(2), " disabled" in m.group(2))
-        for m in re.finditer(r'<input type="radio" name="strategy" value="([^"]*)"([^>]*)>', html)
-    ]
-
-
 def go(client, link):
     """What the search box does with a pasted link."""
     return client.get("/search/", {"q": link})
@@ -82,7 +74,7 @@ def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_
     ):
         html = page(local_client, path)
         assert "No test is set up for this repository yet." in html
-        assert 'type="radio"' not in html and "strategy-form" not in html
+        assert listed_tests(html) == [] and "strategy-form" not in html
 
 
 def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separately(
@@ -92,18 +84,18 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     path = "/pr/loopandlearn/OmnipodKit/9005/testing/"  # public, listed by both projects
     # a Trio person: Trio's strategy is theirs, Loop's is view only
     html = page(local_client, path + "?project=trio")
-    assert radios(html) == [
-        ("trio/simulator", True, False),
-        ("loop/check", False, True),
+    assert listed_tests(html) == [
+        ("trio/simulator", True, True),
+        ("loop/check", False, False),
     ]
     assert "You can start this: you are in nightscout/trio-codeowners" in html
     assert "View only. Starting Loop tests needs write access to LoopKit/LoopWorkspace." in html
     # a Loop person: the other way round, except that Trio's test still gives them its command
-    # (it needs no access to start tests), while the one they can start is chosen first
+    # (it needs no access to start tests), but no autofill: that is for those who can start it
     switch(local_client, "another-example")
     html = page(local_client, path + "?project=trio")
-    assert radios(html) == [
-        ("trio/simulator", False, False),
+    assert listed_tests(html) == [
+        ("trio/simulator", True, False),
         ("loop/check", True, False),
     ]
     assert "You can start this: you have write access to LoopKit/LoopWorkspace" in html
@@ -136,15 +128,15 @@ def test_11_a_pull_request_opened_by_link_in_a_fork_resolves_through_its_nearest
         '<span class="tag"><span title="example-dev/LoopKit">example-dev&#x27;s fork</span></span>'
         in html
     )
-    assert radios(html) == []  # the only strategy: it heads its form
-    assert '<p class="run-card-title">Trio · Simulator test</p>' in html
+    assert listed_tests(html) == [("trio/simulator", True, True)]  # the only strategy
+    assert words_of(html, "trio/simulator").startswith("Trio · Simulator test")
     saved = PullRequest.objects.get(repository__full_name="example-dev/LoopKit", number=5)
     assert saved.title == "A change to the library"
     # the second fork: counts as the repository forked, in the role it has there
     opened = go(local_client, "https://github.com/example-dev/Trio/pull/12")
     html = page(local_client, opened["Location"] + "testing/")
     assert "<span>Trio</span>" in html
-    assert radios(html) == [] and '<p class="run-card-title">Trio · Simulator test</p>' in html
+    assert listed_tests(html) == [("trio/simulator", True, True)]
 
 
 def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_read_it(
@@ -175,14 +167,14 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     html = page(local_client, opened["Location"] + "testing/")
     # readable now, but a strategy only tests a private repository its machines can read: the
     # fork is not on any strategy's list. Trio's command, run with the person's own access, can.
-    assert radios(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
+    assert listed_tests(html) == [("trio/simulator", True, False), ("loop/check", False, False)]
     assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in html
     assert "The Build check cannot read this private repository, so it cannot test it yet." in html
     # the original, which the first strategy lists, is testable with it and not with the other
     original = page(local_client, "/pr/example-org/private-kit/3/testing/?project=trio")
-    assert radios(original) == [
-        ("trio/simulator", True, False),
-        ("loop/check", False, True),
+    assert listed_tests(original) == [
+        ("trio/simulator", True, True),
+        ("loop/check", False, False),
     ]
     assert "The Simulator test cannot read" not in original
     assert "The Build check cannot read this private repository" in original

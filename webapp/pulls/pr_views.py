@@ -4,15 +4,16 @@ changed, and Agentic testing.
 Every tab has the same pinned heading (title, facts, the tab bar with counts) and reads what it
 shows through `PullData`, which keeps GitHub's answers briefly so moving between tabs is cheap.
 A view reads everything before the template is drawn, so the heading's notice that GitHub could
-not be reached covers the whole page. Starting a test lives on the Agentic testing tab; the
-runs views draw it again (with the person's choices) through `render_pull`.
+not be reached covers the whole page. Starting a test begins on the Agentic testing tab, which
+lists the tests with Autofill and Manual; a test's form has a page of its own (testing/new/), which
+the runs views and the autofill views draw again through `render_test_form`.
 
 The address names the repository as it is called now. One that names it by a name it had before
 a rename or a transfer is sent on to the same tab under the name now (`follows_renames`).
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from typing import Any
 from urllib.parse import urlencode
@@ -23,18 +24,21 @@ from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_safe
 
 from accounts.access import project_decisions
+from autofill import offer as autofill_offer
+from autofill.models import Autofill
 from github import GitHubUnavailable, get_gateway
 from github.gateway import FileList
 from registry import get_registry, repo_names
 from runs import rerun
 from runs import sync as run_sync
 from runs.models import TestRun
-from runs.pageforms import Bound, OptionForm, option_forms
+from runs.pageforms import Bound, option_forms
 
 from . import checks_view, commits_view, files_view, lookup, picker, rail, reviews, timeline
 from .checks import summarise
 from .membership import Resolution
 from .models import PullRequest
+from .picker import Entry
 from .prdata import PullData
 from .render.sanitize import clean_html
 
@@ -146,9 +150,9 @@ def _runs_of(pr: PullRequest, request: HttpRequest) -> list[TestRun]:
 def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """The description, the conversation, and the head's checks."""
     if "rerun" in request.GET or "strategy" in request.GET:
-        # Choosing a strategy or testing again belongs to the Agentic testing tab
+        # Choosing a strategy or testing again belongs to the strategy's form
         return HttpResponseRedirect(
-            f"/pr/{owner}/{repo}/{int(number)}/testing/?{request.GET.urlencode()}"
+            f"/pr/{owner}/{repo}/{int(number)}/testing/new/?{request.GET.urlencode()}"
         )
     try:
         resolution, pr, data = _find(owner, repo, number)
@@ -308,26 +312,55 @@ def files(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRespo
 # ---------------------------------------------------------------- Agentic testing
 
 
+@dataclass(frozen=True)
+class TestChoice:
+    """One test on the Agentic testing tab: what the picker says of it, where its form is, whether
+    an agent may fill it in, and the person's latest autofill of it."""
+
+    __test__ = False  # not a pytest class
+
+    entry: Entry
+    manual_url: str  # "" when nobody can use it here
+    autofill: bool
+    last_autofill: Autofill | None = None
+
+
+def manual_url(pr: PullRequest, project_key: str, strategy_key: str, **more: Any) -> str:
+    """The address of one strategy's form: ?project=&strategy= and any of runner=, rerun=."""
+    query = {"project": project_key, "strategy": strategy_key}
+    query |= {key: str(value) for key, value in more.items() if value}
+    return f"{pr.path}testing/new/?{urlencode(query)}"
+
+
+def _latest_autofills(request: HttpRequest, pr: PullRequest) -> dict[str, Autofill]:
+    """The person's latest autofill of each strategy of this pull request, by entry value."""
+    found: dict[str, Autofill] = {}
+    if not request.user.is_authenticated:
+        return found
+    for autofill in Autofill.objects.filter(pull_id=pr.pk, requested_by=request.user).order_by(
+        "-created_at"
+    )[:20]:
+        found.setdefault(f"{autofill.project_key}/{autofill.strategy_key}", autofill)
+    return found
+
+
 def render_pull(
     request: HttpRequest,
     pr: PullRequest,
     resolution: Resolution,
     *,
     context_project: str = "",
-    selected: str | None = None,
-    runner: str = "",
-    bound: Bound | None = None,
     error: str = "",
-    rerun_note: str = "",
     status: int = 200,
 ) -> HttpResponse:
-    """The Agentic testing tab: the pull request's tests, the strategy picker with a form for
-    each option. `bound` redraws one option's form with what the person sent, and `error` says
-    why a start was refused. The runs views call this to show the form again."""
+    """The Agentic testing tab: the pull request's tests, then each test that applies, with its
+    access line and two ways to its form: Autofill (an agent fills it in) and Manual. `error`
+    says why a request for an autofill was refused."""
     registry = get_registry()
     context_key = _context_project(request, resolution, context_project)
+    choices: list[TestChoice] = []
     chosen = None
-    forms: list[OptionForm] = []
+    blocked = ""
     if pr.is_open:
         chosen = picker.build(
             registry,
@@ -335,31 +368,24 @@ def render_pull(
             project_decisions(request),
             request.user.get_username(),
             context_key or None,
-            selected,
-            runner,
         )
-        forms = option_forms(request.user, registry, chosen, resolution, bound)
+        latest = _latest_autofills(request, pr)
+        for entry in chosen.entries:
+            url = manual_url(pr, entry.project_key, entry.strategy_key) if entry.enabled else ""
+            choices.append(
+                TestChoice(entry, url, autofill_offer.offered(entry), latest.get(entry.value))
+            )
+        if any(choice.autofill for choice in choices):
+            blocked = autofill_offer.used_up(request.user)
     data = PullData(pr)
     context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
     context.update(
         {
             "rail": rail.build(data, context["head_checks"]),
             "picker": chosen,
-            "forms": forms,
+            "choices": choices,
+            "autofill_blocked": blocked,
             "error": error,
-            "rerun_note": rerun_note,
-            "repo_clash": repo_names.clashing(
-                [
-                    pr.repo,
-                    *(
-                        run.repo
-                        for form in forms
-                        for choice in form.runners
-                        if choice.limits
-                        for run in choice.limits.active
-                    ),
-                ]
-            ),
         }
     )
     return render(request, "pulls/pr_testing.html", context, status=status)
@@ -368,23 +394,129 @@ def render_pull(
 @require_safe
 @follows_renames
 def testing(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    """`?strategy=` preselects a strategy and `?runner=` one of its runners; `?rerun=<run id>`
-    fills its form from an earlier run."""
+    """The tab. An older address that named a strategy, a runner or a run to test again goes to
+    that strategy's form instead."""
+    if any(key in request.GET for key in ("strategy", "rerun", "runner")):
+        return HttpResponseRedirect(
+            f"/pr/{owner}/{repo}/{int(number)}/testing/new/?{request.GET.urlencode()}"
+        )
     try:
         resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), follow_renames=True)
     except GitHubUnavailable:
         return _unavailable(request)
-    selected = request.GET.get("strategy", "")
+    return render_pull(request, pr, resolution, context_project=request.GET.get("project", ""))
+
+
+def render_test_form(
+    request: HttpRequest,
+    pr: PullRequest,
+    resolution: Resolution,
+    *,
+    project_key: str,
+    strategy_key: str,
+    runner: str = "",
+    bound: Bound | None = None,
+    error: str = "",
+    note: str = "",
+    status: int = 200,
+    autofill: Autofill | None = None,
+    form: bool = True,
+) -> HttpResponse:
+    """One strategy's page under the pull request's heading: its form, filled in from `bound`
+    (what the person sent, an earlier run's values, or an autofill's), with `error` (why a start
+    was refused) or `note` above it. With `autofill`, the page is that autofill's: waiting,
+    failed, or (`form`) its values to check, each field with the agent's reason. The runs views
+    and the autofill views draw it too."""
+    registry = get_registry()
+    context_key = _context_project(request, resolution, project_key)
+    chosen = picker.build(
+        registry,
+        resolution,
+        project_decisions(request),
+        request.user.get_username(),
+        context_key or None,
+        f"{project_key}/{strategy_key}",
+        runner,
+    )
+    value = f"{project_key}/{strategy_key}"
+    entry = next((e for e in chosen.entries if e.is_option and e.value == value), None)
+    if entry is None and not (error or note or autofill):
+        raise Http404("That test is not offered for this pull request.")
+    option = None
+    if entry is not None and entry.enabled and pr.is_open and form:
+        entry = replace(entry, selected=True)
+        reasons = autofill.reasons if autofill is not None else None
+        forms = option_forms(
+            request.user, registry, picker.Picker((entry,)), resolution, bound, reasons
+        )
+        option = forms[0] if forms else None
+    data = PullData(pr)
+    context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
+    can_autofill = entry is not None and pr.is_open and autofill_offer.offered(entry)
+    context.update(
+        {
+            "title": entry.title if entry else "Run a test",
+            "entry": entry,
+            "option": option,
+            "error": error,
+            "note": note,
+            "autofill": autofill,
+            "can_autofill": can_autofill,
+            "autofill_blocked": autofill_offer.used_up(request.user) if can_autofill else "",
+            "manual_url": manual_url(pr, project_key, strategy_key) if entry else "",
+            "repo_clash": repo_names.clashing(
+                [
+                    pr.repo,
+                    *(
+                        run.repo
+                        for choice in (option.runners if option else ())
+                        if choice.limits
+                        for run in choice.limits.active
+                    ),
+                ]
+            ),
+        }
+    )
+    return render(request, "pulls/pr_testing_new.html", context, status=status)
+
+
+def _asked(query) -> tuple[str, str]:
+    """(project, strategy) from ?project=&strategy=, where an older address wrote the strategy as
+    "project/strategy"."""
+    project = query.get("project", "")[:64]
+    strategy = query.get("strategy", "")[:130]
+    if "/" in strategy:
+        project, _, strategy = strategy.partition("/")
+    elif "." in strategy:
+        project, _, strategy = strategy.partition(".")
+    return project[:64], strategy[:64]
+
+
+@require_safe
+@follows_renames
+def testing_new(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
+    """One strategy's form, to fill in by hand: ?project=&strategy=, with ?runner= one of its
+    runners, and ?rerun=<run id> its values from an earlier run of this pull request."""
+    try:
+        resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), follow_renames=True)
+    except GitHubUnavailable:
+        return _unavailable(request)
+    project_key, strategy_key = _asked(request.GET)
     bound, note = None, ""
     if request.GET.get("rerun", "").isdecimal():
-        selected, bound, note = rerun.fill(pr, int(request.GET["rerun"]), selected)
-    return render_pull(
+        selected, bound, note = rerun.fill(
+            pr, int(request.GET["rerun"]), f"{project_key}/{strategy_key}"
+        )
+        project_key, _, strategy_key = selected.partition("/")
+    if not strategy_key:  # no test named: the tab lists them
+        return HttpResponseRedirect(tab_url(pr, "testing", _context_project(request, resolution)))
+    return render_test_form(
         request,
         pr,
         resolution,
-        context_project=request.GET.get("project", ""),
-        selected=selected,
+        project_key=project_key,
+        strategy_key=strategy_key,
         runner=request.GET.get("runner", "")[:64],
         bound=bound,
-        rerun_note=note,
+        note=note,
     )

@@ -135,14 +135,15 @@ def test_clear_leaves_the_seeded_demo_alone(seeded):
 def test_the_pages_say_it_and_the_button_is_off(seeded, local_client, settings):
     settings.LOCAL_RUNS = True
     call_command("demo_limits", "used-up")
-    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
+    form = "/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator"
+    html = body(local_client.get(form))
     assert "You have started 6 Simulator tests in the last 24 hours." in html
     # GitHub Actions, the selected runner, is used up: its button is off, and stays off for it
     assert 'data-blocked="actions" disabled>Review and start</button>' in html
     call_command("demo_limits", "clear")
     call_command("demo_limits", "busy")
     busy = TestRun.objects.get(driver_state__seeded="pressure-busy")
-    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio&runner=local"))
+    html = body(local_client.get(form + "&runner=local"))
     assert "Busy: a test is already running on this computer." in html
     assert f'href="{busy.path}"' in html
     assert 'data-blocked="local" disabled>Review and start</button>' in html

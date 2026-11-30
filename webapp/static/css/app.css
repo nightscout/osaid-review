@@ -197,13 +197,34 @@ label { font-weight: 600; }
 /* Untrusted text from outside the team, shown as written: prose stays in the reading face */
 .pre { font: 400 14px/1.6 var(--sans); background: var(--sunken); border: 1px solid var(--line); border-radius: 5px; padding: 12px 15px;
   white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; }
-.options { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
-.opt { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 4px 10px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-weight: 400; cursor: pointer; }
-.opt.sel { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: var(--surface); }
-.opt.off { color: var(--muted); border-style: dashed; border-color: var(--line-strong); background: transparent; cursor: default; }
-.opt input { margin: 3px 0 0; accent-color: var(--accent); }
-.opt-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.opt-name { font-weight: 700; }
+/* The tests on the Agentic testing tab: what each is, then Autofill and Manual */
+.tests { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.test { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.test.off { color: var(--muted); border-style: dashed; border-color: var(--line-strong); background: transparent; }
+.test-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 320px; }
+.test-body p { margin: 0; }
+.test-name { font-weight: 700; }
+.test-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.test-actions form { margin: 0; }
+.test-last { font-size: var(--t-meta); }
+.btn-ico { display: inline-flex; align-items: center; gap: 6px; }
+.btn-ico .ico { width: 15px; height: 15px; }
+.inline-form { display: inline; margin: 0; }
+/* A test's own page: its form, or an autofill of it */
+.test-page { max-width: 760px; }
+.test-page > .banner { max-width: none; }
+.autofill-title { display: flex; align-items: center; gap: 7px; }
+.autofill-title .ico, .autofill-note .ico, .hint-why .ico { color: var(--accent); }
+.autofill-title .ico { animation: autofill-pulse 1.6s ease-in-out infinite; }
+@keyframes autofill-pulse { 50% { opacity: 0.35; } }
+.autofill-steps { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 14px 20px 16px; list-style: none; font: 400 13.5px/1.45 var(--mono); overflow-wrap: anywhere; }
+.autofill-steps li:last-child { color: var(--ink); font-weight: 600; }
+.autofill-steps li { color: var(--muted); }
+.autofill-note { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-size: 14px; }
+.autofill-note .ico { margin-top: 3px; }
+.hint-why { display: flex; align-items: flex-start; gap: 6px; color: var(--ink); }
+.hint-why .ico { width: 13px; height: 13px; margin-top: 3px; }
 
 /* The strategy's form and the confirm page */
 /* A strategy's form: one card, the strategy on top when it is the only one, the fields, then

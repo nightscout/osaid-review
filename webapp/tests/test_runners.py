@@ -21,6 +21,7 @@ from tests.conftest import make_gateway
 from tests.pulls_helpers import body, post, switch
 
 PR = "/pr/jwoglom/TandemKit/9004/"
+FORM = PR + "testing/new/?project=trio&strategy=simulator"
 TEST = PR + "test/"
 START = PR + "test/start/"
 TRIO = {"project": "trio", "strategy": "simulator"}
@@ -164,11 +165,11 @@ def test_the_shipped_harness_strategies_run_three_ways():
 
 def test_a_run_on_this_computer_is_offered_only_where_local_runs_are_on(local_client, settings):
     settings.LOCAL_RUNS = False
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert 'name="runner" value="actions"' in html and 'value="command"' in html
     assert 'value="local"' not in html
     settings.LOCAL_RUNS = True
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert re.findall(r'name="runner" value="(\w+)"', html)[:3] == ["actions", "local", "command"]
     assert "This computer&#x27;s iOS Simulator" in html or "This computer's iOS Simulator" in html
 
@@ -185,7 +186,7 @@ def test_what_runs_a_run_on_this_computer(local_mode, settings):
 
 
 def test_the_page_names_each_runners_button(local_client):
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert "Review and start</button>" in html
     labels = re.search(r'data-labels="([^"]*)"', html).group(1).replace("&quot;", '"')
     assert '"actions": "Review and start"' in labels and '"command": "Show the command"' in labels
@@ -223,7 +224,7 @@ def test_the_start_address_does_not_start_a_command(local_client):
 
 def test_someone_who_may_only_view_still_gets_the_command(local_client):
     switch(local_client, "another-example")  # may start Loop tests, and only view Trio's
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
     assert '<input type="hidden" name="runner" value="command">' in form
     assert "Show the command</button>" in form

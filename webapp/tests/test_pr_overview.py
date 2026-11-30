@@ -490,10 +490,12 @@ def test_only_the_first_three_failures_have_their_log_read(local_client, spy):
 # ---------------------------------------------------------------- old addresses and tabs
 
 
-def test_a_strategy_or_a_rerun_on_the_overview_goes_to_the_testing_tab(local_client, spy):
+def test_a_strategy_or_a_rerun_on_the_overview_goes_to_the_strategys_form(local_client, spy):
     response = local_client.get(HAND + "?project=trio&strategy=trio/simulator&rerun=3")
     assert response.status_code == 302
-    assert response["Location"] == HAND + "testing/?project=trio&strategy=trio%2Fsimulator&rerun=3"
+    assert response["Location"] == (
+        HAND + "testing/new/?project=trio&strategy=trio%2Fsimulator&rerun=3"
+    )
     assert local_client.get(HAND + "?strategy=x").status_code == 302
 
 

@@ -1,0 +1,7 @@
+{# The Autofill button for one test: a POST with CSRF. Takes `pr`, `entry`, `label`, `quiet` and `autofill_blocked` (the daily limit's sentence: the button is off while it applies). #}
+<form method="post" action="{{ pr.path }}testing/autofill/" class="inline-form">
+  {% csrf_token %}
+  <input type="hidden" name="project" value="{{ entry.project_key }}">
+  <input type="hidden" name="strategy" value="{{ entry.strategy_key }}">
+  <button type="submit" class="{% if quiet %}linkbtn{% else %}btn btn-ico{% endif %}"{% if autofill_blocked %} disabled{% endif %}>{% if not quiet %}<svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>{% endif %}{{ label }}</button>
+</form>

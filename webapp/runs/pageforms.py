@@ -1,17 +1,18 @@
-"""The forms a pull request page draws: one for each strategy the person can use, each with the
-limits of each runner that starts something. The page shows the selected one and swaps (in
-JavaScript) when the picker changes, and inside a form, the selected runner's details."""
+"""The form a pull request's test page draws for one strategy, with the limits of each runner
+that starts something. Inside the form the page shows the selected runner's details (and swaps
+them, in JavaScript, when another is chosen). An autofilled form also carries, for each field,
+why the agent chose its value."""
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from pulls.picker import Entry, Picker, RunnerOption
 from registry.model import Registry
 
 from . import limits
-from .forms import StrategyForm
+from .forms import Row, StrategyForm
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,14 @@ class OptionForm:
     entry: Entry
     form: StrategyForm
     runners: tuple[RunnerChoice, ...]
+    reasons: Mapping[str, str] = field(default_factory=dict)  # input -> the autofill's reason
+
+    @property
+    def rows(self) -> list[Row]:
+        return [
+            replace(row, reason=str(self.reasons.get(row.field.input, "")))
+            for row in self.form.rows
+        ]
 
     @property
     def selected(self) -> RunnerChoice | None:
@@ -63,10 +72,16 @@ class OptionForm:
 
 
 def option_forms(
-    user: Any, registry: Registry, picker: Picker | None, resolution, bound: Bound | None = None
+    user: Any,
+    registry: Registry,
+    picker: Picker | None,
+    resolution,
+    bound: Bound | None = None,
+    reasons: Mapping[str, str] | None = None,
 ) -> list[OptionForm]:
     """A form for each entry of the picker that can be started. A fork's form is drawn for the
-    repository it counts as: its fields and choices follow the original's."""
+    repository it counts as: its fields and choices follow the original's. `reasons` go with
+    the bound entry's form."""
     if picker is None:
         return []
     found = []
@@ -97,5 +112,5 @@ def option_forms(
             )
             for option in entry.usable_runners
         )
-        found.append(OptionForm(entry, form, choices))
+        found.append(OptionForm(entry, form, choices, dict(reasons or {}) if mine else {}))
     return found

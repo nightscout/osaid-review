@@ -1,9 +1,9 @@
-"""The strategy picker of a pull request page, as plain objects.
+"""The tests of a pull request page, as plain objects.
 
 One entry per (project, strategy) that applies to the pull request's repository, across every
-project it belongs to, in the order the page lists them, each with the ways it can be run (its
-runners) that this server offers. Milestone 5 draws its form from the selected entry and checks
-the same facts again on the server.
+project it belongs to, in the order the Agentic testing tab lists them, each with the ways it can
+be run (its runners) that this server offers. A test's own page draws its form from its entry,
+and the start checks the same facts again on the server.
 
 A runner that starts something needs the person to be allowed to start the project's tests, and
 a private repository its machines can read. One that hands out a command needs neither: the
@@ -130,18 +130,6 @@ class Picker:
     @property
     def has_options(self) -> bool:
         return any(e.is_option for e in self.entries)
-
-    @property
-    def single(self) -> bool:
-        """One strategy, which the person can start: nothing to choose, so the page shows it at
-        the top of its form instead of as a choice."""
-        options = [e for e in self.entries if e.is_option]
-        return len(options) == 1 and options[0].enabled
-
-    @property
-    def unset(self) -> tuple[Entry, ...]:
-        """The projects listing the repository that have no strategy yet."""
-        return tuple(e for e in self.entries if not e.is_option)
 
     @property
     def selected(self) -> Entry | None:

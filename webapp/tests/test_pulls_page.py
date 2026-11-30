@@ -1,7 +1,5 @@
 """One pull request: /pr/<owner>/<repo>/<number>/."""
 
-import re
-
 import pytest
 
 from github.fixtures import simulate_outage
@@ -13,9 +11,12 @@ from tests.pulls_helpers import (
     WITH_SECOND_STRATEGY,
     Spy,
     body,
+    form_card,
     gateway_from,
+    listed_tests,
     shipped_data,
     switch,
+    words_of,
 )
 
 
@@ -51,19 +52,9 @@ def page(client, path, status=200):
     return body(response)
 
 
-def options(html):
-    """(radio value, checked, disabled) of each strategy option, in order."""
-    return [
-        (m.group(1), " checked" in m.group(2), " disabled" in m.group(2))
-        for m in re.finditer(r'<input type="radio" name="strategy" value="([^"]*)"([^>]*)>', html)
-    ]
-
-
-def option_text(html, value):
-    start = html.index(">", html.index(f'value="{value}"')) + 1
-    return re.sub(
-        r"\s+", " ", re.sub(r"<[^>]+>", " ", html[start : html.index("</label>", start)])
-    ).strip()
+def manual(pull: str, project: str = "trio", strategy: str = "simulator") -> str:
+    """The address of a strategy's form on pull request "owner/repo/number"."""
+    return f"/pr/{pull}/testing/new/?project={project}&strategy={strategy}"
 
 
 def test_the_facts_of_a_pull_request(local_client, spy):
@@ -151,74 +142,77 @@ def test_a_closed_pull_request_keeps_its_page_and_loses_the_picker(local_client,
     html = page(local_client, "/pr/nightscout/Trio/8990/testing/?project=trio")
     assert "This pull request is closed." in html
     assert '<span class="tag">Merged</span>' in html
-    assert 'type="radio"' not in html and "Run a test" in html
+    assert listed_tests(html) == [] and "Run a test" in html
+    assert ">Manual</a>" not in html and "Autofill" not in html
     assert "Tests of this pull request" in html
     assert "No test is set up for this repository yet" not in html
 
 
-# ---------------------------------------------------------------- the picker
+# ---------------------------------------------------------------- the tests to run
 
 
-def test_one_option_per_strategy_across_projects_with_the_access_line(
+def test_one_entry_per_strategy_across_projects_with_the_access_line(
     local_client, spy, use_registry
 ):
     use_registry(WITH_SECOND_STRATEGY)
     html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
-    assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
-    first = option_text(html, "trio/simulator")
+    # Trio's has autofill set up; the second strategy has not, and example-dev cannot start it
+    assert listed_tests(html) == [("trio/simulator", True, True), ("loop/check", False, False)]
+    first = words_of(html, "trio/simulator")
     assert first.startswith("Trio · Simulator test Builds the pull request, installs it")
     # more than one way to run it (a run on this computer is off in tests): named here, and
-    # each one's details are in the form
+    # each one's details are on its form
     assert "Run with GitHub Actions or Command to copy" in first
-    # GitHub queues Actions runs itself, so there is nothing to say about how many run at once
-    assert (
-        "Self-hosted macOS workers, through jwoglom/trio-test-harness · usually 30 to 90 "
-        "minutes</p>"
-    ) in html
     assert "slots in use" not in html
-    assert first.endswith("You can start this: you are in nightscout/trio-codeowners")
-    second = option_text(html, "loop/check")
+    assert "You can start this: you are in nightscout/trio-codeowners" in first
+    assert first.endswith("Autofill Manual")
+    second = words_of(html, "loop/check")
     assert second.startswith("Loop · Build check Builds the pull request and starts it.")
     assert "Some machines · usually 5 to 10 minutes View only." in second
     assert "View only. Starting Loop tests needs write access to LoopKit/LoopWorkspace." in second
-    assert 'role="radiogroup"' in html
+    assert '<li class="test off" id="s-loop-check"' in html
+    # Manual is the strategy's own page; Autofill a POST with its CSRF token
+    assert (
+        'href="/pr/jwoglom/TandemKit/9004/testing/new/?project=trio&amp;strategy=simulator"' in html
+    )
+    form = html.split('action="/pr/jwoglom/TandemKit/9004/testing/autofill/"')[1].split("</form>")[
+        0
+    ]
+    assert 'name="csrfmiddlewaretoken"' in form
+    assert 'name="project" value="trio"' in form and 'name="strategy" value="simulator"' in form
+    assert '<use href="#i-sparkle"/>' in form and 'id="i-sparkle"' in html
 
 
-def test_the_context_project_is_listed_first_and_its_first_startable_option_selected(
-    local_client, spy, use_registry
-):
+def test_the_context_project_is_listed_first(local_client, spy, use_registry):
     use_registry(WITH_SECOND_STRATEGY)
     switch(local_client, "another-example")  # can start Loop, not Trio
     html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=loop")
-    # Trio's test stays open to them for its command, which needs no access to start tests
-    assert options(html) == [("loop/check", True, False), ("trio/simulator", False, False)]
-    text = option_text(html, "trio/simulator")
+    # Trio's test stays open to them for its command, which needs no access to start tests,
+    # but they cannot autofill it
+    assert listed_tests(html) == [("loop/check", True, False), ("trio/simulator", True, False)]
+    text = words_of(html, "trio/simulator")
     assert "View only. Starting Trio tests needs membership of the team" in text
     assert "You can still copy the command and run it yourself." in text
-    # opened from the project that cannot start anything: the first option that can start
     html = page(local_client, "/pr/loopandlearn/OmnipodKit/9005/testing/?project=trio")
-    assert options(html) == [("trio/simulator", False, False), ("loop/check", True, False)]
+    assert [t[0] for t in listed_tests(html)] == ["trio/simulator", "loop/check"]
     # no context, or one that is not a project of the repository: registry order
     for query in ("", "?project=nocturne", "?project=nothing"):
         html = page(local_client, f"/pr/loopandlearn/OmnipodKit/9005/testing/{query}")
-        assert [o[0] for o in options(html)] == ["trio/simulator", "loop/check"]
+        assert [t[0] for t in listed_tests(html)] == ["trio/simulator", "loop/check"]
 
 
-def test_the_only_strategy_heads_its_form_and_a_project_with_none_is_a_line(local_client, spy):
+def test_a_project_with_no_strategy_is_a_line_of_its_own(local_client, spy):
     html = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/?project=trio")
-    assert options(html) == []  # nothing to choose between
-    card = html.split('class="strategy-form run-card"')[1].split("</form>")[0]
-    assert '<p class="run-card-title">Trio · Simulator test</p>' in card
-    assert "You can start this: you are in nightscout/trio-codeowners" in card
-    assert '<p class="hint">No test is set up for Loop yet.</p>' in html
-    assert 'class="opt off"' not in html
+    assert listed_tests(html) == [("trio/simulator", True, True)]
+    assert "No test is set up for Loop yet." in html
+    assert "strategy-form" not in html  # the form is on the strategy's own page
 
 
-def test_no_strategy_at_all_replaces_the_picker_with_one_sentence(local_client, spy):
+def test_no_strategy_at_all_replaces_the_list_with_one_sentence(local_client, spy):
     html = page(local_client, "/pr/LoopKit/Loop/9010/testing/?project=loop")
     assert "No test is set up for this repository yet." in html
     assert '<a href="/strategies/">See Test strategies</a>' in html
-    assert 'type="radio"' not in html and "strategy-form" not in html
+    assert listed_tests(html) == [] and "strategy-form" not in html
     assert "No test is set up for Loop yet." not in html  # one sentence, not two
     assert "No test is set up for this repository yet." in page(
         local_client, "/pr/nightscout/nocturne/9020/testing/"
@@ -243,7 +237,7 @@ only_roles = ["root"]
 """
     )
     on_other = page(local_client, "/pr/jwoglom/TandemKit/9004/testing/")
-    assert [o[0] for o in options(on_other)] == ["trio/simulator", "loop/check"]
+    assert [t[0] for t in listed_tests(on_other)] == ["trio/simulator", "loop/check"]
     # a pull request in the project's root offers it
     from github import PullInfo
 
@@ -254,14 +248,14 @@ only_roles = ["root"]
         PullInfo(**{**base.__dict__, "repo": "LoopKit/LoopWorkspace", "number": 5})
     )
     on_root = page(local_client, "/pr/LoopKit/LoopWorkspace/5/testing/?project=loop")
-    assert [o[0] for o in options(on_root)] == ["loop/check", "loop/rootonly"]
+    assert [t[0] for t in listed_tests(on_root)] == ["loop/check", "loop/rootonly"]
 
 
 def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     use_registry(WITH_ALL_STRATEGIES)
     html = page(local_client, "/pr/example-dev/nocturne/3/testing/?project=nocturne")
-    assert options(html) == [("nocturne/check", False, True)]
-    text = option_text(html, "nocturne/check")
+    assert listed_tests(html) == [("nocturne/check", False, False)]
+    text = words_of(html, "nocturne/check")
     assert (
         "View only. Starting Nocturne tests needs write access to nightscout/nocturne. "
         "Owning this fork does not count."
@@ -272,13 +266,13 @@ def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     )
     # the same pull request seen by someone who is not its owner: no sentence about owning
     switch(local_client, "another-example")
-    text = option_text(page(local_client, "/pr/example-dev/nocturne/3/testing/"), "nocturne/check")
+    text = words_of(page(local_client, "/pr/example-dev/nocturne/3/testing/"), "nocturne/check")
     assert "Owning this fork does not count." not in text
     assert "Starting Nocturne tests needs write access to nightscout/nocturne." in text
     # the owner of a fork of a project they may test in is let through, on the original's rule
     switch(local_client, "example-dev")
     html = page(local_client, "/pr/example-dev/Trio/12/testing/?project=trio")
-    assert options(html) == [] and '<p class="run-card-title">Trio · Simulator test</p>' in html
+    assert listed_tests(html) == [("trio/simulator", True, True)]
     assert "You can start this: you are in nightscout/trio-codeowners" in html
     assert "Owning this fork" not in html
 
@@ -289,20 +283,21 @@ def test_a_private_repository_a_strategy_cannot_read_is_disabled_with_the_reason
     use_registry(PRIVATE_WITH_SECOND_STRATEGY)
     # example-org/private-kit is private: only the first strategy lists it in can_read_private
     html = page(local_client, "/pr/example-org/private-kit/3/testing/?project=trio")
-    assert options(html) == [("trio/simulator", True, False), ("loop/check", False, True)]
-    assert "cannot read this private repository" not in option_text(html, "trio/simulator")
+    assert listed_tests(html) == [("trio/simulator", True, True), ("loop/check", False, False)]
+    assert "cannot read this private repository" not in words_of(html, "trio/simulator")
     assert (
         "The Build check cannot read this private repository, so it cannot test it yet. "
         "Ask the people who run this test to give its machines access."
-    ) in option_text(html, "loop/check")
+    ) in words_of(html, "loop/check")
     # a private fork is another repository: the list names the original only. GitHub Actions
-    # cannot test it; the command, run with the person's own access, still can.
+    # cannot test it; the command, run with the person's own access, still can, and no agent
+    # reads it for a test nobody can start
     html = page(local_client, "/pr/sample-contributor/private-kit/7/testing/?project=trio")
-    assert [o[1:] for o in options(html)] == [(True, False), (False, True)]
-    text = option_text(html, "trio/simulator")
+    assert listed_tests(html) == [("trio/simulator", True, False), ("loop/check", False, False)]
+    text = words_of(html, "trio/simulator")
     assert "GitHub Actions cannot read this private repository, so it cannot test it yet." in text
     assert "You can start this" in text  # and says it is not that
-    form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
+    form = form_card(page(local_client, manual("sample-contributor/private-kit/7")))
     assert 'name="runner" value="command"' in form and 'value="actions"' not in form
 
 
@@ -312,8 +307,6 @@ def test_the_access_line_is_decided_on_the_projects_repository_not_the_pull_requ
     """Plan 8, 12: the owner of a fork who has no access to the original is refused."""
     use_registry(WITH_ALL_STRATEGIES)
     html = page(local_client, "/pr/example-dev/nocturne/3/testing/")
-    assert options(html)[0][1:] == (
-        False,
-        True,
-    )  # example-dev owns it and has only read on the original
+    # example-dev owns it and has only read on the original
+    assert listed_tests(html)[0] == ("nocturne/check", False, False)
     assert "Owning this fork does not count." in html

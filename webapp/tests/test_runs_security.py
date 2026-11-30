@@ -15,6 +15,7 @@ from tests.pulls_helpers import (
     WITH_ALL_STRATEGIES,
     WITH_SECOND_STRATEGY,
     body,
+    listed_tests,
     post,
     switch,
 )
@@ -178,7 +179,9 @@ def test_12_the_owner_of_a_fork_with_no_access_to_the_original_cannot_start_a_te
     use_registry(WITH_ALL_STRATEGIES)
     path = "/pr/example-dev/nocturne/3/"  # example-dev owns this fork: admin there, read upstream
     html = body(local_client.get(path + "testing/?project=nocturne"))
-    assert 'type="radio"' in html and 'class="strategy-form' not in html  # nothing to fill in
+    assert listed_tests(html) == [("nocturne/check", False, False)]  # nothing to fill in
+    form = body(local_client.get(path + "testing/new/?project=nocturne&strategy=check"))
+    assert 'class="strategy-form' not in form and "Owning this fork does not count." in form
     assert "Owning this fork does not count." in html
     data = {"project": "nocturne", "strategy": "check"}
     for suffix in ("test/", "test/start/"):

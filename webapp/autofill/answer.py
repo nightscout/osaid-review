@@ -113,9 +113,10 @@ def check(
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """(values, reasons) from the agent's answer, after the form has had its say.
 
-    `values` holds each input the form accepted, typed as StrategyForm.values() types them (a
-    value left blank is left out, so the form shows its default). `reasons` holds a sentence for
-    every field: the agent's, or why its value was dropped."""
+    `values` holds every input with a value, typed as StrategyForm.values() types them: the one
+    the form accepted, else its field's default for this repository (a field with neither is
+    left out, so the form shows it blank). `reasons` holds a sentence for every field: the
+    agent's, or why its value was dropped."""
     inputs = answer.get("inputs") if isinstance(answer, Mapping) else None
     given_reasons = answer.get("reasons") if isinstance(answer, Mapping) else None
     inputs = inputs if isinstance(inputs, Mapping) else {}
@@ -151,9 +152,20 @@ def check(
                 reasons[name] = _dropped(" ".join(messages))
                 data.pop(key, None)
                 cleaned.pop(name, None)
-    values = {
-        field.input: cleaned[field.input]
-        for field in form.declared
-        if field.input in cleaned and cleaned[field.input] not in (None, "")
-    }
+    values = {}
+    for field in form.declared:
+        value = cleaned.get(field.input)
+        if value in (None, ""):
+            value = _default(field, form)
+        if value not in (None, ""):
+            values[field.input] = value
     return values, reasons
+
+
+def _default(field: Field, form: StrategyForm) -> Any:
+    default = field.default_for(form.repo, form.role)
+    if field.type == "bool":
+        return bool(default)
+    if default is None:
+        return None
+    return int(default) if field.type == "number" else default

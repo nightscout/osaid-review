@@ -15,6 +15,7 @@ urlpatterns = [
     re_path(PR + r"checks/$", pr_views.checks, name="pull_checks"),
     re_path(PR + r"files/$", pr_views.files, name="pull_files"),
     re_path(PR + r"testing/$", pr_views.testing, name="pull_testing"),
+    re_path(PR + r"testing/new/$", pr_views.testing_new, name="pull_testing_new"),
     path("mine/", views.mine, name="mine"),
     path("search/", views.search, name="search"),
     # Images and videos from pull request text, behind the sign-in gate like every page

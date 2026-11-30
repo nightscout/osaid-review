@@ -1,7 +1,7 @@
-{# One field of a strategy's form. Takes `row` (runs.forms.Row). The page hides a field whose show_if is not met. A choice is a row of buttons (radios underneath); a choice with one option for this repository is shown as that value. #}
+{# One field of a strategy's form. Takes `row` (runs.forms.Row). The page hides a field whose show_if is not met. A choice is a row of buttons (radios underneath); a choice with one option for this repository is shown as that value. An autofill's reason goes under it. #}
 <div class="field field-{{ row.kind }}" id="{{ row.dom_id }}"{% if row.show_if %} data-show-if="{{ row.show_if }}"{% endif %}>
 {% if row.kind == "choice" %}
-  <fieldset class="field-set"{% if row.field.help %} aria-describedby="{{ row.hint_id }}"{% endif %}>
+  <fieldset class="field-set"{% if row.described_by %} aria-describedby="{{ row.described_by }}"{% endif %}>
     <legend>{{ row.field.label }}</legend>
 {% if row.fixed %}
     <input type="hidden" name="{{ row.bound.html_name }}" value="{{ row.fixed.0 }}">
@@ -22,6 +22,9 @@
 {% endif %}
 {% if row.field.help %}
   <p class="hint" id="{{ row.hint_id }}">{{ row.field.help }}</p>
+{% endif %}
+{% if row.reason %}
+  <p class="hint hint-why" id="{{ row.reason_id }}"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg><span><span class="sr-only">Autofill: </span>{{ row.reason }}</span></p>
 {% endif %}
 {% for message in row.errors %}
   <p class="field-error" role="alert">{{ message }}</p>

@@ -19,6 +19,7 @@ from tests.pulls_helpers import FORKS_ON, body, github_says, post, switch
 from tests.runs_helpers import DEPLOYED, age
 
 PR = "/pr/jwoglom/TandemKit/9004/"
+FORM = PR + "testing/new/?project=trio&strategy=simulator"
 TEST = PR + "test/"
 START = PR + "test/start/"
 BASE = {"project": "trio", "strategy": "simulator"}
@@ -36,11 +37,20 @@ def only_run():
     return TestRun.objects.get()
 
 
+def on_the_form_page(html: str) -> bool:
+    """The strategy's own page (testing/new/), not the tab's list of tests."""
+    return (
+        '<div class="test-page stack">' in html
+        and "<title>Trio · Simulator test: " in html
+        and "data-test=" not in html
+    )
+
+
 # ---------------------------------------------------------------- the form on the page
 
 
 def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client):
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert '<form method="post" action="/pr/jwoglom/TandemKit/9004/test/"' in html
     assert 'name="f_agent_instructions"' in html and 'maxlength="2000"' in html
     assert 'name="f_pump" value="faketandem"' in html  # TandemKit offers the emulated pump
@@ -49,11 +59,14 @@ def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client
     assert "slots in use" not in html and "at once" not in html  # GitHub queues Actions runs
     assert 'data-show-if="{&quot;pump&quot;:[&quot;faketandem&quot;]}"' in html
     assert 'name="f_trio"' in html  # an "other" repository takes the Trio branch
-    assert "hidden>" not in html.split('id="form-s-trio-simulator"')[1].split(">")[0] + ">"
+    assert 'class="strategy-form run-card" id="form-s-trio-simulator">' in html  # not hidden
+    assert '<p class="run-card-title">Trio · Simulator test</p>' in html
 
 
 def test_the_trio_branch_is_not_offered_for_the_root_repository(local_client):
-    html = body(local_client.get("/pr/nightscout/Trio/9001/testing/?project=trio"))
+    html = body(
+        local_client.get("/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator")
+    )
     assert 'name="f_pump" value="simulator"' in html
     assert 'value="faketandem"' not in html  # only TandemKit offers the emulated pump
     assert 'name="f_trio"' not in html
@@ -62,7 +75,9 @@ def test_the_trio_branch_is_not_offered_for_the_root_repository(local_client):
 def test_loops_test_runs_the_harness_in_its_loop_mode(local_client):
     """Shipped: Loop's strategy is the same harness with app = loop."""
     switch(local_client, "another-example")  # write access to LoopKit/LoopWorkspace
-    html = body(local_client.get("/pr/LoopKit/Loop/9010/testing/"))
+    html = body(
+        local_client.get("/pr/LoopKit/Loop/9010/testing/new/?project=loop&strategy=simulator")
+    )
     assert '<p class="run-card-title">Loop · Simulator test</p>' in html
     assert "LoopWorkspace branch" in html and "Trio branch" not in html
     assert 'name="f_pump" value="simulator"' in html
@@ -77,7 +92,7 @@ def test_loops_test_runs_the_harness_in_its_loop_mode(local_client):
 
 def test_tandemkit_in_loop_also_runs_on_the_emulated_tandem_pump(local_client):
     switch(local_client, "another-example")
-    html = body(local_client.get(PR + "testing/?project=loop"))
+    html = body(local_client.get(PR + "testing/new/?project=loop&strategy=simulator"))
     assert '<input type="hidden" name="f_pump" value="faketandem">' in html
     response = post(local_client, START, project="loop", strategy="simulator")
     assert response.status_code == 302
@@ -88,7 +103,7 @@ def test_tandemkit_in_loop_also_runs_on_the_emulated_tandem_pump(local_client):
     }
 
 
-def test_the_query_selects_a_strategy_on_the_server(local_client, use_registry):
+def test_the_address_names_the_strategy_whose_form_the_page_draws(local_client, use_registry):
     use_registry(
         FORKS_ON
         + """
@@ -103,23 +118,28 @@ result = "osaid_review_result"
 """
     )
 
-    def checked(html):
-        return re.search(r'value="([^"]+)" id="[^"]+" checked', html).group(1)
+    def titled(path):
+        html = body(local_client.get(path))
+        return re.findall(r'class="strategy-form run-card" id="form-([^"]+)"', html)
 
-    root = "/pr/nightscout/Trio/9001/testing/"
-    assert checked(body(local_client.get(root + "?project=trio"))) == "trio/simulator"
-    assert checked(body(local_client.get(root + "?project=trio&strategy=trio/quick"))) == (
-        "trio/quick"
+    root = "/pr/nightscout/Trio/9001/testing/new/"
+    assert titled(root + "?project=trio&strategy=simulator") == ["s-trio-simulator"]
+    assert titled(root + "?project=trio&strategy=quick") == ["s-trio-quick"]
+    # as older addresses wrote it
+    assert titled(root + "?strategy=trio/quick") == ["s-trio-quick"]
+    assert titled(root + "?project=trio&strategy=trio.quick") == ["s-trio-quick"]
+    # the tab sends an older address of a strategy on to its form
+    response = local_client.get(
+        "/pr/nightscout/Trio/9001/testing/?project=trio&strategy=trio/quick"
     )
-    assert checked(body(local_client.get(root + "?project=trio&strategy=trio.quick"))) == (
-        "trio/quick"
-    )
-    html = body(local_client.get(root + "?strategy=trio/quick"))
-    form = html.split('id="form-s-trio-quick"')[1].split(">")[0]
-    assert "hidden" not in form
-    assert "hidden" in html.split('id="form-s-trio-simulator"')[1].split(">")[0]
-    # a strategy that does not exist, or cannot be started, falls back to the usual one
-    assert checked(body(local_client.get(root + "?strategy=trio/none"))) == "trio/simulator"
+    assert response.status_code == 302
+    assert response["Location"] == root + "?project=trio&strategy=trio%2Fquick"
+    # a strategy that does not exist here is not found
+    assert local_client.get(root + "?project=trio&strategy=none").status_code == 404
+    # naming none: the tab, which lists them
+    response = local_client.get(root + "?project=trio")
+    assert response.status_code == 302
+    assert response["Location"] == "/pr/nightscout/Trio/9001/testing/?project=trio"
 
 
 # ---------------------------------------------------------------- the confirm page
@@ -201,6 +221,7 @@ def test_back_returns_to_the_form_with_every_choice_intact(local_client):
     assert response.status_code == 200
     html = body(response)
     assert "Review and start" in html and "Start this test?" not in html
+    assert on_the_form_page(html)
     assert "check the row</textarea>" in html
     assert '<input type="hidden" name="f_pump" value="faketandem">' in html  # TandemKit's only
     assert re.search(r'name="f_pump_setup" value="walk"[^>]* checked', html)
@@ -213,6 +234,7 @@ def test_a_value_that_does_not_fit_goes_back_to_the_form_with_a_message(local_cl
     response = ask(local_client, f_agent_instructions="x" * 2001, f_trio="a..b")
     html = body(response)
     assert "Start this test?" not in html and "Review and start" in html
+    assert on_the_form_page(html)
     assert "Ensure this value has at most 2000 characters" in html
     assert "A branch name uses letters, digits and . _ / - only" in html
     assert 'class="field-error"' in html
@@ -288,7 +310,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
     # the pull request page now lists it
     html = body(local_client.get(PR + "testing/?project=trio"))
     assert f'href="/runs/{run.pk}/"' in html and "Queued" in html
-    assert "You have 5 of 6 Simulator tests left today" in html
+    assert "You have 5 of 6 Simulator tests left today" in body(local_client.get(FORM))
 
 
 def test_a_run_moves_through_its_states_and_the_page_follows(local_client):
@@ -329,8 +351,8 @@ def test_a_refused_start_is_kept_as_could_not_start_and_does_not_count(local_cli
     assert "Could not start." in page and page.count("Nothing ran.") == 1
     assert 'href="/pr/jwoglom/TandemKit/9004/?project=trio"' in page
     # it uses none of the day's starts
+    assert "You have 6 of 6 Simulator tests left today" in body(local_client.get(FORM))
     html = body(local_client.get(PR + "testing/?project=trio"))
-    assert "You have 6 of 6 Simulator tests left today" in html
     assert ">Could not start<" in html  # in the table of tests of this pull request
 
 
@@ -452,7 +474,7 @@ def test_real_data_has_no_strip_on_any_page_but_the_confirm_page_says_starts_are
         html = body(real_data.get(path))
         assert 'class="strip' not in html and "Local:" not in html, path
         assert "starts real runs on real machines" not in html, path
-    html = body(real_data.get(PR + "testing/?project=trio"))
+    html = body(real_data.get(FORM))
     assert "Review and start" in html  # GitHub Actions is offered, and can be started
 
 
@@ -521,7 +543,7 @@ def test_github_actions_has_no_limit_on_how_many_run_at_once(local_client):
     for minutes in ("15", "30", "45"):
         assert start(local_client, f_agent_minutes=minutes).status_code == 302
     assert TestRun.objects.filter(state="queued").count() == 3
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert "Busy:" not in html and "slots in use" not in html
     assert not re.search(r'data-blocked="[^"]*actions[^"]*"', html)
     assert start(local_client, f_agent_minutes="60").status_code == 302
@@ -553,8 +575,9 @@ def test_the_personal_limit_names_the_time_the_next_start_opens(local_client, us
         f"You have started 2 Simulator tests in the last 24 hours. "
         f"Your next one is available at {when}."
     ) in body(response)
+    assert on_the_form_page(body(response))  # the refusal redraws the strategy's form
     assert TestRun.objects.count() == 2
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert "You have 0 of 2 Simulator tests left today" in html
     assert re.search(r'data-blocked="actions" disabled>Review and start', html)
     # once the oldest is more than 24 hours old it no longer counts
@@ -610,7 +633,7 @@ def test_a_value_left_at_its_default_is_the_same_option_as_one_not_given(local_c
 
 
 def test_tandemkit_cannot_be_tested_on_the_pump_simulator(local_client):
-    html = body(local_client.get(PR + "testing/?project=trio"))
+    html = body(local_client.get(FORM))
     assert '<input type="hidden" name="f_pump" value="faketandem">' in html
     assert 'name="f_pump" value="simulator"' not in html
     assert "the only choice for this repository" in html

@@ -1,11 +1,11 @@
 {% comment %}
-The form of one strategy, as a card: the strategy (when it is the only one, so the picker is not drawn), how to run it, its fields, and the button.
-Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. Shown when its picker entry is selected.
+The form of one strategy, as a card: the strategy (with `show_strategy`), how to run it, its fields, and the button.
+Takes `option` (runs.pageforms.OptionForm), `pr` and `show_strategy`. An autofilled form's rows carry the agent's reason for each value, shown under the field.
 A runner on this computer says whether it is free, beside where it runs; when it is busy, a banner there says so and links to the run using it. A day's starts used up is said above the button.
 Each runner's details, help and limits carry data-for-runner; the page shows the selected runner's and sets the one button's words and whether it is disabled (static/js/app.js). Without JavaScript the selected runner's are shown and the server goes by the radio sent.
 {% endcomment %}
 {% load repo_tags %}
-<form method="post" action="{{ pr.path }}test/" class="strategy-form run-card" id="form-{{ option.entry.dom_id }}" data-strategy="{{ option.entry.value }}"{% if not option.entry.selected %} hidden{% endif %}>
+<form method="post" action="{{ pr.path }}test/" class="strategy-form run-card" id="form-{{ option.entry.dom_id }}">
   {% csrf_token %}
   <input type="hidden" name="project" value="{{ option.entry.project_key }}">
   <input type="hidden" name="strategy" value="{{ option.entry.strategy_key }}">
@@ -60,7 +60,7 @@ Each runner's details, help and limits carry data-for-runner; the page shows the
 {% endfor %}
   </div>
   <div class="run-card-body">
-{% for row in option.form.rows %}
+{% for row in option.rows %}
 {% include "runs/_field.html" %}
 {% endfor %}
   </div>

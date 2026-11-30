@@ -22,7 +22,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
-from pulls.pr_views import render_pull
+from pulls.pr_views import manual_url, render_test_form
 from registry import repo_names
 from registry.describe import minutes_words
 from runs.pageforms import Bound
@@ -154,16 +154,27 @@ def _confirm_page(
     )
 
 
-def _refused_page(request, pr, resolution, post, refused: Refused) -> HttpResponse:
-    """Back to the pull request page with the form as it was and the reason a start was refused.
-    A limit is stated by the form itself, which is drawn from the current counts."""
-    return render_pull(
+def _form_page(request, pr, resolution, post, **kwargs) -> HttpResponse:
+    """The strategy's form again, as the person sent it."""
+    return render_test_form(
         request,
         pr,
         resolution,
-        context_project=post.get("project", ""),
-        selected=_selected(post),
+        project_key=str(post.get("project", ""))[:64],
+        strategy_key=str(post.get("strategy", ""))[:64],
         runner=_runner(post),
+        **kwargs,
+    )
+
+
+def _refused_page(request, pr, resolution, post, refused: Refused) -> HttpResponse:
+    """Back to the strategy's form as it was, with the reason a start was refused. A limit is
+    stated by the form itself, which is drawn from the current counts."""
+    return _form_page(
+        request,
+        pr,
+        resolution,
+        post,
         bound=Bound(_selected(post), post),
         error="" if refused.status == 429 else refused.message,
         status=refused.status,
@@ -171,15 +182,7 @@ def _refused_page(request, pr, resolution, post, refused: Refused) -> HttpRespon
 
 
 def _invalid_page(request, pr, resolution, post) -> HttpResponse:
-    return render_pull(
-        request,
-        pr,
-        resolution,
-        context_project=post.get("project", ""),
-        selected=_selected(post),
-        runner=_runner(post),
-        bound=Bound(_selected(post), post),
-    )
+    return _form_page(request, pr, resolution, post, bound=Bound(_selected(post), post))
 
 
 def _command_page(request: HttpRequest, prepared: Prepared) -> HttpResponse:
@@ -215,14 +218,8 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
     try:
         resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=not back)
         if back:
-            return render_pull(
-                request,
-                pr,
-                resolution,
-                context_project=post.get("project", ""),
-                selected=_selected(post),
-                runner=_runner(post),
-                bound=Bound(_selected(post), post, show_errors=False),
+            return _form_page(
+                request, pr, resolution, post, bound=Bound(_selected(post), post, show_errors=False)
             )
         try:
             prepared = prepare(request, resolution, pr, post)
@@ -337,10 +334,8 @@ def _can_cancel(request: HttpRequest, run: TestRun) -> bool:
 
 
 def _rerun_url(run: TestRun) -> str:
-    runner = f"&runner={run.runner_key}" if run.runner_key else ""
-    return (
-        f"{run.pull.path}testing/?project={run.project_key}"
-        f"&strategy={run.project_key}/{run.strategy_key}{runner}&rerun={run.pk}"
+    return manual_url(
+        run.pull, run.project_key, run.strategy_key, runner=run.runner_key, rerun=run.pk
     )
 
 

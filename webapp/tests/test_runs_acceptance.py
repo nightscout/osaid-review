@@ -9,18 +9,11 @@ import pytest
 from registry.testing import CONNECTIONS
 from runs import execution
 from runs.models import TestRun
-from tests.pulls_helpers import FORKS_ON, WITH_SECOND_STRATEGY, body, post, switch
+from tests.pulls_helpers import FORKS_ON, WITH_SECOND_STRATEGY, body, listed_tests, post, switch
 from tests.runs_helpers import DEPLOYED
 
 ROOT = Path(__file__).resolve().parent.parent
 PR = "/pr/jwoglom/TandemKit/9004/"
-
-
-def radios(html):
-    return [
-        (m.group(1), " checked" in m.group(2), " disabled" in m.group(2))
-        for m in re.finditer(r'<input type="radio" name="strategy" value="([^"]*)"([^>]*)>', html)
-    ]
 
 
 # ---------------------------------------------------------------- 3: a new strategy by config
@@ -81,7 +74,10 @@ def test_3_a_workflow_strategy_by_config_alone_draws_validates_and_confirms(
     use_registry(WORKFLOW_STRATEGY)
     client.force_login(django_user_model.objects.create(username="someone"))
     root = "/pr/nightscout/Trio/9001/"
-    html = body(client.get(root + "testing/"))
+    tab = body(client.get(root + "testing/"))
+    assert "Demo · Workflow test" in tab and "A hosted runner" in tab
+    assert listed_tests(tab) == [("demo/flow", True, False)]  # no autofill set up
+    html = body(client.get(root + "testing/new/?project=demo&strategy=flow"))
     assert "Demo · Workflow test" in html and "A hosted runner" in html
     assert '<textarea name="f_notes"' in html and 'maxlength="100"' in html
     assert 'type="number" name="f_retries"' in html and 'min="0"' in html and 'max="3"' in html
@@ -122,8 +118,10 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     use_registry(TWO_STRATEGIES)
     root = "/pr/nightscout/Trio/9001/"
     html = body(local_client.get(root + "testing/?project=trio"))
-    assert radios(html) == [("trio/simulator", True, False), ("trio/quick", False, False)]
-    assert 'id="form-s-trio-simulator"' in html and 'id="form-s-trio-quick"' in html
+    assert listed_tests(html) == [("trio/simulator", True, True), ("trio/quick", True, False)]
+    for strategy in ("simulator", "quick"):
+        form = body(local_client.get(f"{root}testing/new/?project=trio&strategy={strategy}"))
+        assert f'id="form-s-trio-{strategy}"' in form
 
     def run(strategy, **values):
         return post(
@@ -142,10 +140,14 @@ def test_4_two_strategies_on_one_pull_request(local_client, use_registry):
     assert (simulator.strategy_key, simulator.label) == ("simulator", "Simulator test")
     assert quick.strategy_snapshot["driver"] == "fake"
     assert simulator.strategy_snapshot["driver"] == "github_workflow"
+
     # each strategy counts its own: one is used up, the other has room
+    def form_of(strategy):
+        html = body(local_client.get(f"{root}testing/new/?project=trio&strategy={strategy}"))
+        return html.split(f'id="form-s-trio-{strategy}"')[1].split("</form>")[0]
+
+    quick_form, simulator_form = form_of("quick"), form_of("simulator")
     html = body(local_client.get(root + "testing/?project=trio"))
-    quick_form = html.split('id="form-s-trio-quick"')[1].split("</form>")[0]
-    simulator_form = html.split('id="form-s-trio-simulator"')[1].split("</form>")[0]
     assert "You have 0 of 1 Quick check left today" in quick_form
     assert "You have 5 of 6 Simulator tests left today" in simulator_form
     assert re.search(r"data-runner-button[^>]* disabled>Review and start", quick_form)
@@ -202,7 +204,7 @@ def test_6_the_whole_flow_passes_with_the_second_driver(
     use_registry(DEPLOYED)
     client.force_login(django_user_model.objects.create(username="someone"))
     data = {"project": "demo", "strategy": "s", "f_note": "look closely", "f_mode": "b"}
-    page = body(client.get(PR + "testing/"))
+    page = body(client.get(PR + "testing/new/?project=demo&strategy=s"))
     assert "Demo · Check" in page and 'name="f_note"' in page
     confirm = client.post(PR + "test/", data)
     assert confirm.status_code == 200 and "Mode: Beta" in body(confirm)

@@ -1,5 +1,6 @@
 """Shared pieces of the pull request tests (not collected as tests)."""
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -179,6 +180,29 @@ def switch(client, login):
 
 def body(response) -> str:
     return response.content.decode()
+
+
+_TEST = re.compile(r'<li class="test( off)?" id="[^"]*" data-test="([^"]*)">(.*?)</li>', re.S)
+
+
+def listed_tests(html: str) -> list[tuple[str, bool, bool]]:
+    """(test, Manual offered, Autofill offered) of each test on the Agentic testing tab, in
+    order: "trio/simulator"."""
+    return [
+        (m.group(2), ">Manual</a>" in m.group(3), "Autofill</button>" in m.group(3))
+        for m in _TEST.finditer(html)
+    ]
+
+
+def words_of(html: str, value: str) -> str:
+    """The words of one test on the tab, as one line."""
+    found = next(m for m in _TEST.finditer(html) if m.group(2) == value)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", found.group(3))).strip()
+
+
+def form_card(html: str) -> str:
+    """The strategy's form on a test's own page."""
+    return html.split('class="strategy-form run-card"')[1].split("</form>")[0]
 
 
 __all__ = ["CONNECTIONS"]

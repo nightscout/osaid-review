@@ -139,7 +139,9 @@ def test_the_demo_leaves_room_to_start_a_test(seeded, local_client, settings):
     settings.LOCAL_RUNS = True
     assert limits.on_this_computer() == ()
     for runner in ("actions", "local"):
-        url = f"/pr/nightscout/Trio/9001/testing/?project=trio&runner={runner}"
+        url = (
+            f"/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator&runner={runner}"
+        )
         html = body(local_client.get(url))
         assert "Review and start" in html and 'btn" disabled' not in html
         assert "This computer is free" in html and "Busy:" not in html
