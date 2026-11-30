@@ -96,7 +96,7 @@ def test_the_schema_has_every_field_a_submodule_sees_typed_as_its_control():
     assert fields["agent_minutes"]["enum"] == ["15", "30", "45", "60"]
     assert fields["agent_instructions"] == {
         "type": "string",
-        "maxLength": 2000,
+        "maxLength": 10000,
         "description": fields["agent_instructions"]["description"],
     }
     assert fields["agent_instructions"]["description"].startswith("What to test. Numbered steps")
@@ -150,7 +150,7 @@ def test_a_value_the_form_refuses_is_dropped_to_its_default_and_the_reason_says_
     given["inputs"].update(
         {
             "pump": "simulator",  # not offered for TandemKit
-            "agent_instructions": "x" * 2001,
+            "agent_instructions": "x" * 10001,
             "trio": "feat/..bad",
             "devices": 3,  # not a choice's kind of value
         }
@@ -167,7 +167,7 @@ def test_a_value_the_form_refuses_is_dropped_to_its_default_and_the_reason_says_
     )
     assert "agent_instructions" not in values and "trio" not in values
     assert "valid choice" in reasons["pump"]
-    assert "at most 2000 characters" in reasons["agent_instructions"]
+    assert "at most 10000 characters" in reasons["agent_instructions"]
     assert "branch name" in reasons["trio"]
     assert reasons["devices"] == "Dropped (not a choice value): the default is filled in instead."
     assert reasons["claude_model"].startswith("Dropped (no value given)")
@@ -416,7 +416,7 @@ def test_a_claude_session_reads_the_pull_request_and_its_scrubbed_code_and_fills
     assert "jwoglom/TandemKit#9004" in prompt and '`pump` "Pump": one of `faketandem`' in prompt
     system = process.args[process.args.index("--append-system-prompt") + 1]
     assert "Must reach:" in system and "inconclusive, not works" in system
-    assert '"What to test" (`agent_instructions`)' in system and "2000 characters" in system
+    assert '"What to test" (`agent_instructions`)' in system and "10000 characters" in system
     # the code from the head repository, without what Claude Code would take as instructions
     assert code_gateway.asked == [(TANDEM, autofill.head_sha, context.TARBALL_MAX_BYTES)]
     code = work / "code"

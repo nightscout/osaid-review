@@ -52,7 +52,7 @@ facts = "autofill/trio-simulator.md"   # relative to webapp/config/
 input = "agent_instructions"
 label = "What to test"
 type = "text"
-max_length = 2000
+max_length = 10000
 help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
 
 [[projects.trio.strategies.simulator.fields]]

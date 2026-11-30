@@ -35,6 +35,8 @@ from registry.model import BRANCH_PATTERN, Field, Strategy
 
 FIELD_PREFIX = "f_"
 TEXT_ROWS = 6
+TEXT_ROWS_MAX = 24
+TEXT_LINE_CHARS = 90  # about one line of a text field at desktop width
 BRANCH_MAX = 100
 # The same pattern as BRANCH_PATTERN for the browser, which reads it in its stricter "v" mode:
 # "/" and "-" in a character class are escaped
@@ -152,6 +154,13 @@ class Row:
         return (str(choices[0][0]), str(choices[0][1])) if len(choices) == 1 else None
 
 
+def text_rows(text: str) -> int:
+    """Rows for a text field holding `text`: enough to show it all, from TEXT_ROWS to
+    TEXT_ROWS_MAX."""
+    lines = sum(max(1, math.ceil(len(line) / TEXT_LINE_CHARS)) for line in str(text).splitlines())
+    return max(TEXT_ROWS, min(lines + 1, TEXT_ROWS_MAX))
+
+
 class StrategyForm(forms.Form):
     """The form of `strategy` for a repository in `role`. Bind it to POST data to validate."""
 
@@ -173,6 +182,10 @@ class StrategyForm(forms.Form):
         self.by_input = {f.input: f for f in self.declared}
         for declared in self.declared:
             self.fields[input_name(declared)] = self._build(declared, repo, role)
+            if self.is_bound and declared.type == "text":
+                # a filled-in form (autofill, a rerun, a redraw) shows its text without scrolling
+                name = input_name(declared)
+                self.fields[name].widget.attrs["rows"] = text_rows(self.data.get(name) or "")
         self.visible: dict[str, bool] = {}
 
     # ---------------------------------------------------------------- building

@@ -52,7 +52,7 @@ def on_the_form_page(html: str) -> bool:
 def test_the_page_draws_the_selected_strategys_form_with_its_limits(local_client):
     html = body(local_client.get(FORM))
     assert '<form method="post" action="/pr/jwoglom/TandemKit/9004/test/"' in html
-    assert 'name="f_agent_instructions"' in html and 'maxlength="2000"' in html
+    assert 'name="f_agent_instructions"' in html and 'maxlength="10000"' in html
     assert 'name="f_pump" value="faketandem"' in html  # TandemKit offers the emulated pump
     assert "Review and start" in html
     assert "You have 6 of 6 Simulator tests left today" in html
@@ -231,11 +231,11 @@ def test_back_returns_to_the_form_with_every_choice_intact(local_client):
 
 
 def test_a_value_that_does_not_fit_goes_back_to_the_form_with_a_message(local_client):
-    response = ask(local_client, f_agent_instructions="x" * 2001, f_trio="a..b")
+    response = ask(local_client, f_agent_instructions="x" * 10001, f_trio="a..b")
     html = body(response)
     assert "Start this test?" not in html and "Review and start" in html
     assert on_the_form_page(html)
-    assert "Ensure this value has at most 2000 characters" in html
+    assert "Ensure this value has at most 10000 characters" in html
     assert "A branch name uses letters, digits and . _ / - only" in html
     assert 'class="field-error"' in html
     assert not TestRun.objects.exists() and not AuditEvent.objects.exists()
