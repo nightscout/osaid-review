@@ -51,6 +51,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 # git and the tools print UTF-8; Windows would otherwise decode their output as cp1252
@@ -366,6 +367,11 @@ def scope(a, cfg):
     span = span_of(a.base)
     files = reviewable(span, cfg)
     spec = span[1]
+    if a.base is not None and spec:
+        # Upstream's own content, as the push hook judges it, is not the fork's change: a sync merge is
+        # checked and recorded on the files the fork changed, never on upstream's (29 Nov 2026).
+        upstream = published({p: blob(p, spec, st) for p, st in files.items()}, span[0], [spec])
+        files = {p: st for p, st in files.items() if p not in upstream}
     if spec == "":
         dirty = unstaged(list(files))
         if dirty:
@@ -412,7 +418,13 @@ def cmd_checks(a):
     span, files, blobs = scope(a, cfg)
     # a symlink's content is its target's path; semgrep refuses one as a scan root
     live = [p for p, s in files.items() if s != "D" and not os.path.islink(p)]
-    checks = [("lint (new findings)", [*lint, *(["--staged"] if a.base is None else ["--base", a.base])])]
+    only = []
+    if a.base is not None:
+        fd, listing = tempfile.mkstemp(prefix="review-lint-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("".join(f"{p}\0" for p in files))  # NUL: a path may hold a newline
+        only = ["--only", listing]
+    checks = [("lint (new findings)", [*lint, *(["--staged"] if a.base is None else ["--base", a.base]), *only])]
     if live:
         checks.append(("secrets (trufflehog)", [sys.executable, os.path.join(here, "review.py"), "secrets", *live]))
         checks.append(("semgrep (kit rules)", ["semgrep", "scan", "--metrics=off", "--error", "--quiet",
@@ -421,17 +433,21 @@ def cmd_checks(a):
         # sh where there is one (Git for Windows provides it); otherwise the platform's own shell
         checks.append((f"tests: {name}", ["sh", "-c", command] if shutil.which("sh") else command))
     results = []
-    for name, command in checks:
-        try:
-            if isinstance(command, list):
-                command = [shutil.which(command[0]) or command[0], *command[1:]]  # finds .cmd shims on Windows
-            p = subprocess.run(command, capture_output=True, **UTF8, shell=isinstance(command, str))  # noqa: S602 nosemgrep
-            result = "pass" if p.returncode == 0 else "fail"
-            tail = (p.stdout + p.stderr).strip().splitlines()[-1:] or [""]
-            results.append({"name": name, "result": result, "detail": tail[0][:200].replace("|", "/")})
-        except FileNotFoundError:
-            results.append({"name": name, "result": "not run", "detail": f"{command[0]} is not installed"})
-        print(f"{results[-1]['result']:8} {name}  {results[-1]['detail']}")
+    try:
+        for name, command in checks:
+            try:
+                if isinstance(command, list):
+                    command = [shutil.which(command[0]) or command[0], *command[1:]]  # finds .cmd shims on Windows
+                p = subprocess.run(command, capture_output=True, **UTF8, shell=isinstance(command, str))  # noqa: S602 nosemgrep
+                result = "pass" if p.returncode == 0 else "fail"
+                tail = (p.stdout + p.stderr).strip().splitlines()[-1:] or [""]
+                results.append({"name": name, "result": result, "detail": tail[0][:200].replace("|", "/")})
+            except FileNotFoundError:
+                results.append({"name": name, "result": "not run", "detail": f"{command[0]} is not installed"})
+            print(f"{results[-1]['result']:8} {name}  {results[-1]['detail']}")
+    finally:
+        if only:  # the scope list, written above for lintgate
+            os.unlink(only[1])
     if not cfg.get("tests"):
         # said in the record, so a reader is not left to infer it from a test row that is missing
         results.append({"name": "tests", "result": "not configured", "detail": "no [tests] in tiers.toml"})
@@ -568,10 +584,16 @@ def published(pairs, base, tips):
     for r in upstream_refs():
         for t in tips:
             m = git("merge-base", r, t, check=False)
-            if not left or not m or subprocess.run(["git", "merge-base", "--is-ancestor", m, base]).returncode == 0:
+            # captured: with a tree base (`:root`) git prints an error, which is not a failure here
+            contained = subprocess.run(["git", "merge-base", "--is-ancestor", m, base], capture_output=True)
+            if not left or not m or contained.returncode == 0:
                 continue
-            fork = git("merge-base", m, base)
-            at_m, at_fork, at_base = (blobs_at(c, list(left)) for c in (m, fork, base))
+            at_m = blobs_at(m, list(left))
+            if has_commit(f"{base}^{{commit}}"):
+                fork = git("merge-base", m, base)
+                at_fork, at_base = (blobs_at(c, list(left)) for c in (fork, base))
+            else:  # `:root`, measured from the empty tree: the fork held nothing before the span
+                at_fork = at_base = {}
             for path, b in list(left.items()):
                 ours = None if b == DELETED else b
                 if at_base.get(path) == at_fork.get(path) and at_m.get(path) == ours:
@@ -638,6 +660,26 @@ def cmd_check(a):
     return report(missing)
 
 
+def nearest_origin_branch(tip):
+    """The origin branch the fewest of tip's commits are missing from, so a branch made from a feature
+    branch is measured from that branch and not the default one; ':root' when there is none. Only
+    refs whose commit origin still has count, since a local remote-tracking ref can be set by hand."""
+    p = subprocess.run(["git", "ls-remote", "--heads", "origin"], capture_output=True, **UTF8)
+    if p.returncode != 0:  # origin unreachable: the default branch, as before, rather than exempting more
+        return next((r for r in ("origin/HEAD", "origin/main", "origin/master") if has_commit(r)), ":root")
+    live = {line.split()[0] for line in p.stdout.splitlines() if line.strip()}
+    best = None
+    for ref in git("for-each-ref", "--format=%(refname)", "refs/remotes/origin", check=False).split():
+        sha = git("rev-parse", ref, check=False)
+        if sha not in live:
+            continue
+        mb = subprocess.run(["git", "merge-base", ref, tip], capture_output=True, **UTF8).stdout.strip()
+        if mb:
+            n = int(git("rev-list", "--count", f"{mb}..{tip}"))
+            best = min(best or (n, ref), (n, ref))
+    return best[1] if best else ":root"
+
+
 def cmd_check_push(a):
     """Lines on stdin are '<local ref> <local sha> <remote ref> <remote sha>', one per ref pushed."""
     cfg = config()
@@ -650,11 +692,11 @@ def cmd_check_push(a):
         if remote != ZERO and has_commit(remote):
             base = remote
         else:
-            # a new branch: measure from the remote's default branch, or from nothing on a first push
-            base = next((r for r in ("origin/HEAD", "origin/main", "origin/master") if has_commit(r)), ":root")
+            # a new branch: measure from the origin branch it grew from, or from nothing on a first push
+            base = nearest_origin_branch(local)
             if base == ":root":
-                print(f"review: no remote sha or origin default branch for {parts[0]}, so it is measured from "
-                      "the empty tree and every file it holds needs a record", file=sys.stderr)
+                print(f"review: no remote sha, and no origin branch shares history with {parts[0]}, so it is "
+                      "measured from the empty tree and every file it holds needs a record", file=sys.stderr)
         missing += [f"{p} (in {parts[0]})" for p in uncovered(span_of(base, local), cfg)]
     return report(missing)
 

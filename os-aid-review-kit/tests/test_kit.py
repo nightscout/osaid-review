@@ -1438,7 +1438,7 @@ def test_a_staged_rename_is_not_taken_for_a_dirty_tree(repo):
     with_tests(repo, "true")
     sh(repo, "git", "mv", "app.py", "renamed.py")
     p = review(repo, "checks")
-    assert "whole working tree" not in p.stderr, p.stderr
+    assert "whole working tree" not in p.stderr and "tests: unit" in p.stdout, p.stdout + p.stderr
 
 
 # A kit moved into a subdirectory of a larger repository, as this one was moved into another
@@ -1521,3 +1521,130 @@ def test_secrets_in_a_subdirectory_reads_paths_from_where_it_was_started(nested)
     p = sh(nested / ".review", PY, "bin/review.py", "secrets", "planted.env", check=False)
     assert p.returncode == 1 and "SECRET" in p.stdout, p.stdout + p.stderr
     assert ".review/planted.env" in p.stdout.replace("\\", "/")  # TruffleHog prints \ on Windows
+
+
+def test_a_sync_merge_in_a_subdirectory_is_checked_on_the_forks_files_only(nested, tmp_path):
+    # the two features met in the 30 Nov 2026 merge: upstream's paths are read from the kit's directory
+    top = nested.parent
+    with_tests(nested, "true")
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(top), str(up))
+    (up / "tool" / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(top, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(top, "git", "remote", "add", "upstream", str(up))
+    sh(top, "git", "fetch", "-q", "upstream")
+    sh(top, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (nested / "mine.py").write_text("x = 1\n")
+    sh(top, "git", "add", "tool/mine.py")
+    sh(top, "git", "commit", "-qm", "merge", "--no-verify")
+    p = review(nested, "checks", "--base", before)
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+def test_a_sync_merge_is_checked_and_recorded_on_the_forks_files_only(plain, tmp_path):
+    # upstream changes app.py; the fork, merging it, also adds mine.py. Measured from before the merge,
+    # only mine.py is the fork's change, so only mine.py is linted and recorded (29 Nov 2026).
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    (up / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    sh(plain, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (plain / "mine.py").write_text("x = 1\n")
+    sh(plain, "git", "add", "mine.py")
+    sh(plain, "git", "commit", "-qm", "merge", "--no-verify")
+    p = ambient(plain, "checks", "--base", before)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "1 file(s) checked" in p.stdout, p.stdout
+    (tmp_path / "exp.txt").write_text("Adds mine.py while taking upstream's app.py.\n")
+    p = ambient(plain, "record", "--base", before, "--author", "claude-opus-5-5",
+                "--reviewer", "claude-opus-5-5, fresh context", "--explanation", str(tmp_path / "exp.txt"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    text = open(p.stdout.strip().splitlines()[-1], encoding="utf-8").read()
+    rec = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
+    assert [f["path"] for f in rec["files"]] == ["mine.py"], rec["files"]
+
+
+def test_a_fork_edit_made_inside_a_sync_merge_stays_in_scope(plain, tmp_path):
+    # the fork changes app.py while merging upstream's change to it: that edit is the fork's, not upstream's
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    (up / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    sh(plain, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (plain / "app.py").write_text("import os\n\n\ndef f():\n    return 6\n")
+    sh(plain, "git", "commit", "-qam", "merge", "--no-verify")
+    p = ambient(plain, "checks", "--base", before)
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+def test_checks_from_the_root_work_with_an_upstream_remote(plain, tmp_path):
+    # a first push is measured from the empty tree, which is not a commit; with an upstream remote that
+    # once crashed in merge-base. Upstream's unchanged files are its own; the fork's file is in scope.
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    (plain / "mine.py").write_text("x = 1\n")
+    sh(plain, "git", "add", "mine.py")
+    sh(plain, "git", "commit", "-qm", "mine", "--no-verify")
+    p = ambient(plain, "checks", "--base", ":root")
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_rules_match_their_annotated_targets(tmp_path):
+    # the targets hold every violation on purpose, and the commit hook skips them; this is what checks
+    # that each `ruleid` line is still found and each `ok` line is not. The rules leave out paths with
+    # "test" in them, so the copies go to a directory without it.
+    work = tmp_path / "rules"
+    work.mkdir()
+    shutil.copy(os.path.join(KIT, "templates", ".semgrep", "custom-ai-guardrails.yml"), work)
+    targets = os.path.join(KIT, "tests", "semgrep_targets")
+    for name in os.listdir(targets):
+        shutil.copy(os.path.join(targets, name), work)
+    p = subprocess.run(["semgrep", "--test", "--metrics=off", str(work)], capture_output=True, **UTF8)
+    assert p.returncode == 0 and "All tests passed" in p.stdout, p.stdout + p.stderr
+
+
+def _branch_from_pushed_feature(plain, tmp_path):
+    """main and an unreviewed feat on origin (gated when it was pushed), then next made from feat."""
+    remote = tmp_path / "remote.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", str(remote))
+    sh(plain, "git", "remote", "add", "origin", str(remote))
+    sh(plain, "git", "push", "-q", "--no-verify", "origin", "main")
+    sh(plain, "git", "remote", "set-head", "origin", "main")
+    sh(plain, "git", "checkout", "-qb", "feat")
+    stage_change(plain)
+    sh(plain, "git", "commit", "-qm", "on origin", "--no-verify")
+    sh(plain, "git", "push", "-q", "--no-verify", "origin", "feat")
+    sh(plain, "git", "checkout", "-qb", "next")
+    return sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+
+
+def test_new_branch_is_measured_from_the_origin_branch_it_grew_from(plain, tmp_path):
+    tip = _branch_from_pushed_feature(plain, tmp_path)
+    line = f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n"
+    p = ambient(plain, "check-push", stdin=line)
+    assert p.returncode == 0, p.stdout + p.stderr  # app.py is feat's, already on origin
+    (plain / "notes.md").write_text("changed on next\n")
+    sh(plain, "git", "commit", "-qam", "next's own", "--no-verify")
+    tip = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    p = ambient(plain, "check-push", stdin=f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n")
+    assert p.returncode == 1 and "unreviewed: notes.md" in p.stdout and "app.py" not in p.stdout, p.stdout
+
+
+def test_a_hand_set_remote_tracking_ref_exempts_nothing(plain, tmp_path):
+    tip = _branch_from_pushed_feature(plain, tmp_path)
+    (plain / "notes.md").write_text("never pushed\n")
+    sh(plain, "git", "commit", "-qam", "local only", "--no-verify")
+    tip = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "update-ref", "refs/remotes/origin/fake", tip)  # origin has no such branch
+    p = ambient(plain, "check-push", stdin=f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n")
+    assert p.returncode == 1 and "unreviewed: notes.md" in p.stdout, p.stdout
