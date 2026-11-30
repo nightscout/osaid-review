@@ -302,7 +302,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
         "What was asked",
         "Commit at start",
         "<dt>Pump</dt><dd>Emulated Tandem pump</dd>",
-        '<div class="pre run-instructions">look</div>',
+        '<div class="pre run-instructions" id="run-instructions" data-clamp>look</div>',
         "<strong>Fake run.</strong> A local stand-in played it, not the strategy&#x27;s own",
     ):
         assert expected in page, expected

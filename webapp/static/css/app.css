@@ -298,6 +298,12 @@ label { font-weight: 600; }
 .run-kv { font-size: 13.5px; gap: 5px 14px; }
 @media (max-width: 560px) { .run-kv { grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; } .run-kv dd { margin-bottom: 0; } }
 .run-instructions { font-size: 13.5px; padding: 10px 12px; }
+/* A box marked data-clamp is cut to about ten lines with a fade once app.js has clamped it; the
+   fade is the box's own background, so it follows the colour scheme. Without script nothing clamps. */
+.pre.is-clamped { position: relative; max-height: calc(10 * 1.6em + 22px); overflow: hidden; }
+.pre.is-clamped::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3.6em; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, var(--sunken)); }
+.clamp-toggle { align-self: flex-start; margin-top: -4px; font-size: var(--t-meta); }
 .rail-box .run-steps { font-size: 14px; }
 details.passed > .run-steps { margin-top: 10px; }
 .btn-s { padding: 5px 12px; font-size: 13px; }

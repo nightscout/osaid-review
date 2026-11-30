@@ -126,6 +126,54 @@ function selectText(element) {
   selection.addRange(range);
 }
 
+// A box marked data-clamp (with an id) shows about ten lines, faded at the bottom edge, with a
+// "Show all" button under it ("Show less" once opened). The page is served with the whole text, so
+// without JavaScript nothing is cut. The button is added only when the text is taller than the
+// clamp, so short text looks as it always did. Collapsing keeps the button where it was on the
+// screen, so the page does not jump away from the box. Called again when the run page swaps in
+// its content.
+function clampBoxes() {
+  document.querySelectorAll("[data-clamp]:not([data-clamp-ready])").forEach((box) => {
+    if (!box.id) return;
+    box.dataset.clampReady = "";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "linkbtn clamp-toggle";
+    button.setAttribute("aria-controls", box.id);
+    button.hidden = true;
+    box.after(button);
+    let open = false;
+    const draw = () => {
+      box.classList.toggle("is-clamped", !open);
+      button.setAttribute("aria-expanded", String(open));
+      button.textContent = open ? "Show less" : "Show all";
+    };
+    // Whether the text is taller than the clamp (it wraps differently as the window changes)
+    const taller = () => {
+      const clamped = box.classList.contains("is-clamped");
+      box.classList.add("is-clamped");
+      const over = box.scrollHeight > box.clientHeight + 1;
+      box.classList.toggle("is-clamped", clamped);
+      return over;
+    };
+    const place = () => {
+      if (!box.isConnected) return window.removeEventListener("resize", place);
+      button.hidden = !(open || taller());
+      box.classList.toggle("is-clamped", !open && !button.hidden);
+    };
+    button.addEventListener("click", () => {
+      const before = button.getBoundingClientRect().top;
+      open = !open;
+      draw();
+      if (!open) window.scrollBy(0, button.getBoundingClientRect().top - before);
+    });
+    draw();
+    place();
+    window.addEventListener("resize", place);
+  });
+}
+clampBoxes();
+
 // While a run is active its page asks <status.json> every 20 seconds and rewrites the progress
 // region from the answer (as text, never markup). When the state changes or the run is over, it
 // fetches the page itself and swaps the main content in, so the result appears without a reload.
@@ -175,6 +223,7 @@ function selectText(element) {
     if (fresh && current) current.replaceChildren(...Array.from(fresh.childNodes));
     const title = next.querySelector("title");
     if (title) document.title = title.textContent;
+    clampBoxes();
     start();
   };
 
