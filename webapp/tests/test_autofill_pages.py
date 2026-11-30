@@ -327,7 +327,7 @@ USAGE = {
     "cache_creation_input_tokens": 22765,
     "cache_read_input_tokens": 101817,
 }
-NOTE = '<span>Filled by claude-opus-5-5 from <span class="mono">4d2e8f6</span>'
+NOTE = f"<span>Filled by claude-opus-5-5 from {head_link()}"
 
 
 def test_the_filled_line_has_the_tokens_and_cost_and_the_turns_in_a_tooltip(local_client):
@@ -469,7 +469,8 @@ def test_offline_the_stand_in_fills_the_form_from_the_button_to_the_confirm_page
     autofill = the_one()
     assert autofill.status == SUCCEEDED and autofill.cost_usd > 0
     assert re.search(
-        r'from <span class="mono">[0-9a-f]{7}</span> · <span title="5 turns, 4 tool calls">'
+        r'from <a class="sha mono" href="[^"]+/commits/[0-9a-f]{40}/\?project=trio" '
+        r'title="[0-9a-f]{40}">[0-9a-f]{7}</a> · <span title="5 turns, 4 tool calls">'
         r"[\d,]+ tokens in, [\d,]+ out · \$\d+\.\d\d</span>\. Check every value",
         html,
     )
