@@ -86,16 +86,16 @@ infrastructure comes first, the Apps second, and the first green deploy third.
    ```
 
    It creates the state bucket and the Terraform identity, moves its own state into the bucket,
-   and sets the repository's `TF_SCW_*` secrets and `SCW_DEFAULT_*` variables.
+   and sets the repository's `TF_SCW_*` secrets and `SCW_DEFAULT_*` variables. Any project can be
+   the key's preferred one: the scripts reach the state bucket as `ACCESS_KEY@PROJECT_ID`.
 
 2. **Infrastructure**: merge the pull request that adds `infra/`. `terraform.yml` applies prod:
    the container starts with a placeholder image (nginx). That push's deploy fails at "check prod
    is provisioned", as it should.
 
-3. **The deploy's inputs**: with the same admin key,
+3. **The deploy's inputs**: with the same admin key still exported,
 
    ```sh
-   export AWS_ACCESS_KEY_ID=$SCW_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$SCW_SECRET_KEY
    infra/scripts/sync_github_secrets.sh
    ```
 

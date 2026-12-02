@@ -8,8 +8,8 @@
 #   infra/scripts/bootstrap_state.sh apply       # later: rotate the key, change policy
 #
 # first-run applies with local state, then migrates that state into the bucket it just
-# created. The key's preferred Object Storage project must be TF_VAR_project_id, or the
-# migration fails with NoSuchBucket/403; rerunning first-run is safe.
+# created; rerunning it is safe. Object Storage looks buckets up in the key's preferred project,
+# so the backend is given ACCESS_KEY@PROJECT_ID, which names the project whatever the key prefers.
 #
 # Requires: terraform, gh (authenticated, admin on the repo).
 set -euo pipefail
@@ -23,8 +23,8 @@ cd "$(dirname "$0")/../terraform/bootstrap"
 
 export SCW_DEFAULT_PROJECT_ID="$TF_VAR_project_id"
 export SCW_DEFAULT_REGION=fr-par SCW_DEFAULT_ZONE=fr-par-1
-# The S3 backend reads AWS_* (same key pair).
-export AWS_ACCESS_KEY_ID="$SCW_ACCESS_KEY" AWS_SECRET_ACCESS_KEY="$SCW_SECRET_KEY"
+# The S3 backend reads AWS_* (same key pair, aimed at this project).
+export AWS_ACCESS_KEY_ID="$SCW_ACCESS_KEY@$TF_VAR_project_id" AWS_SECRET_ACCESS_KEY="$SCW_SECRET_KEY"
 
 if [[ "$MODE" == "first-run" ]]; then
   # *_override.tf replaces the s3 backend with local state until the bucket exists.

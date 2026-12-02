@@ -4,8 +4,9 @@
 # not exist yet, limited to the main branch. The project and organisation IDs are repo
 # variables (bootstrap_state.sh), not repeated here.
 #
-# Usage, after the first apply and whenever these outputs change (an admin key for the state):
-#   export AWS_ACCESS_KEY_ID=<SCW access key> AWS_SECRET_ACCESS_KEY=<SCW secret key>
+# Usage, after the first apply and whenever these outputs change, with a key that can read the
+# state bucket (an admin's own, as for bootstrap_state.sh):
+#   export SCW_ACCESS_KEY=... SCW_SECRET_KEY=...
 #   infra/scripts/sync_github_secrets.sh
 #
 # Outputs go straight from state into GitHub; nothing is written to disk or printed.
@@ -14,7 +15,11 @@
 set -euo pipefail
 
 ENV_NAME=prod
-: "${AWS_ACCESS_KEY_ID:?}" "${AWS_SECRET_ACCESS_KEY:?}"
+PROJECT_ID=92a8ba00-9e4d-4262-9e69-425548f23cda
+: "${SCW_ACCESS_KEY:?}" "${SCW_SECRET_KEY:?}"
+# The S3 backend reads AWS_*. ACCESS_KEY@PROJECT_ID: the state bucket is looked up in this
+# project, whatever project the key prefers.
+export AWS_ACCESS_KEY_ID="$SCW_ACCESS_KEY@$PROJECT_ID" AWS_SECRET_ACCESS_KEY="$SCW_SECRET_KEY"
 TERRAFORM="${TERRAFORM:-terraform}"
 cd "$(dirname "$0")/../terraform/environments/prod"
 "$TERRAFORM" init -input=false >/dev/null
