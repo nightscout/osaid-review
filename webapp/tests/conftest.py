@@ -7,7 +7,7 @@ from django.test import Client
 from django.urls import clear_url_caches
 
 from github.fixtures import FixtureGateway, Identity
-from osaid_review.localmode import OFFLINE
+from osaid_review.localmode import OFFLINE, SQLITE_ENGINE
 
 SHIPPED_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "github.toml"
 SHIPPED_PULL_FIXTURES = SHIPPED_FIXTURES.with_name("github_pulls.toml")
@@ -21,11 +21,25 @@ def _reload_urls() -> None:
 
 
 @pytest.fixture
-def local_mode(settings, db):
+def local_mode(settings, db, monkeypatch):
     """Local mode as settings_local sets it up, with the URLs routed to match.
 
     Returns a function that switches the mode, for tests that need more than one.
     """
+    if settings.DATABASES["default"]["ENGINE"] != SQLITE_ENGINE:
+        # The PostgreSQL run (TEST_DATABASE_URL): local mode refuses any database but SQLite,
+        # rightly, and here the database is pytest's own throwaway one. The guard still checks
+        # DEBUG and the hosts; test_localmode tests its database check.
+        from accounts import local
+
+        real_guard = local.assert_local_safe
+        monkeypatch.setattr(
+            local,
+            "assert_local_safe",
+            lambda debug, _databases, hosts: real_guard(
+                debug, {"default": {"ENGINE": SQLITE_ENGINE}}, hosts
+            ),
+        )
     settings.DEBUG = True
     settings.ALLOWED_HOSTS = ["localhost"]
     middleware = list(settings.MIDDLEWARE)

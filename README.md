@@ -36,7 +36,9 @@ static files, the projects configuration (`webapp/config/`), local-mode fixtures
 at the top, and so
 do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported from `webapp/`
 (`manage.py` and pytest put it on the Python path), so a server needs the same, for example
-`gunicorn --pythonpath webapp osaid_review.wsgi`. `os-aid-review-kit/` is a separate project.
+`gunicorn --pythonpath webapp osaid_review.wsgi`. `deploy/` holds the image and its entrypoint,
+`infra/` the Terraform and scripts that deploy it ([docs/deployment.md](docs/deployment.md)).
+`os-aid-review-kit/` is a separate project.
 
 ## Autofill
 
@@ -104,11 +106,11 @@ Each is one branch in the code, so either answer needs a setting at most:
 
 ## Not done yet
 
-- Phase 3, deployment: Postgres, object storage, container, infrastructure. Nothing is written.
-  When it is, the reverse proxy must keep the query string of `/media/` out of its access log:
-  it carries GitHub's short-lived signed address of an image or video. It also needs a shared
-  cache: `CACHE_URL` pointing at Redis, and the `redis` package in the image (see
-  [Cache](#cache)).
+- Phase 3, deployment, is written ([docs/deployment.md](docs/deployment.md)): Terraform for
+  Scaleway (a serverless container, PostgreSQL, a private bucket for reports, the cache in a
+  database table), and the workflows that apply it and deploy. It waits on the GitHub Apps. A
+  reverse proxy put in front of it must keep the query string of `/media/` out of its access log:
+  it carries GitHub's short-lived signed address of an image or video (gunicorn logs no requests).
 - The follow-ups for the test harness (plan section 11): emit `osaid-review-result`, pin the
   commit, build pull requests that live in a fork, attribution, no secrets in the build step.
 - Trio has `forks = false` until the harness is confirmed to build a pull request in a fork.
@@ -143,7 +145,10 @@ Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` an
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and
 `GITHUB_APP_CLIENT_SECRET`; and `SESSION_TOKEN_KEY` (a Fernet key). Outside local mode a missing
 one stops start-up and names the variable. `CACHE_URL` and `CACHE_KEY_PREFIX` choose the cache
-(below).
+(below). `DATABASE_URL` names the database (SQLite by default, PostgreSQL deployed), and
+`DB_CONN_MAX_AGE` how long a connection is kept (default 60 seconds). With `S3_BUCKET` set, reports
+are kept in that bucket instead of under `data/`, with `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`,
+`S3_ENDPOINT_URL` and `S3_REGION` (Scaleway's `fr-par` by default).
 
 ### Cache
 
@@ -154,7 +159,10 @@ repository (10 minutes), and the short pause after a failed run check. `CACHE_UR
 
 - Unset, as in local development and the tests: each process's own memory, up to 5000 entries,
   lost on restart. Nothing to set up.
-- A deployment: a Redis server, shared by every process and kept across restarts, for example
+- A deployment: a table in the app's own database, `CACHE_URL=dbcache://osaid_review_cache`, as
+  the Scaleway deployment does (`manage.py createcachetable` makes it; `deploy/entrypoint.sh
+  migrate` runs that). Shared by every process and kept across restarts, at a query per read.
+- Or a Redis server, for example
   `CACHE_URL=redis://cache.internal:6379/0`, or `rediss://:password@cache.internal:6380/0` for
   TLS with a password. This is Django's built-in `RedisCache`, which needs the `redis` package.
   It is not in `requirements.txt`: install it in the deployment's image, pinned with its hash.

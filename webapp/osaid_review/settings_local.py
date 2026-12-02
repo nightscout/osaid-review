@@ -83,6 +83,8 @@ LOCAL_MODE = _mode
 assert_local_safe(DEBUG, DATABASES, ALLOWED_HOSTS)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 GITHUB_STARTUP_CHECKS = False  # local modes have nothing to verify at start-up
+# runserver serves webapp/static/ itself; whitenoise is for a deployment's collected files
+MIDDLEWARE = [m for m in MIDDLEWARE if not m.startswith("whitenoise.")]
 
 # Local only: when no key is given, one is derived from the (not secret) local SECRET_KEY
 if not SESSION_TOKEN_KEY:

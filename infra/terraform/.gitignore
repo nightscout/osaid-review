@@ -1,0 +1,9 @@
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+!*.tfvars.example
+!.terraform.lock.hcl
+*_override.tf
+*.tfplan
+plan.txt
