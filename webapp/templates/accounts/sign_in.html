@@ -3,7 +3,7 @@
 {% block content %}
   <section class="notice" aria-labelledby="sign-in-title">
     <h1 id="sign-in-title">osaid-review</h1>
-    <p class="lede">Start and read agentic tests of pull requests for {{ projects_sentence }}.</p>
+    <p class="lede">Manage agentic tests of pull requests for {{ projects_sentence }}.</p>
 {% if github_login_url %}
     <form method="post" action="{{ github_login_url }}">
       {% csrf_token %}
