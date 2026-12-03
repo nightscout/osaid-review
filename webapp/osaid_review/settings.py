@@ -49,6 +49,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Static files from the image, with far-future caching of their hashed names
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -80,15 +82,22 @@ TEMPLATES = [
 ]
 
 # Files: the database and stored files go under one folder. Reports are saved through the
-# default storage at reports/<run id>/report.html, so they land in <STORAGE_ROOT>/reports/. They
-# are only ever served by the app's own gated view, never from a public URL.
+# default storage at reports/<run id>/report.html, so they land in <STORAGE_ROOT>/reports/, or in
+# the S3_BUCKET when one is set (a deployment: its disk does not outlive the instance). They are
+# only ever served by the app's own gated view, never from a public URL.
 DATA_DIR = Path(env.str("DATA_DIR", default=str(REPO_DIR / "data")))
 STORAGE_ROOT = Path(env.str("STORAGE_ROOT", default=str(DATA_DIR)))
 
-# SQLite is the only database for now: the ORM and JSONField only, nothing database-specific
+# SQLite locally and in the tests, PostgreSQL deployed (CI runs the tests on both): the ORM and
+# JSONField only, nothing database-specific
 DATABASES = {
     "default": env.db_url("DATABASE_URL", default=f"sqlite:///{DATA_DIR / 'local.sqlite3'}")
 }
+# Keep a connection for a minute rather than opening one per request: a deployment's database
+# is across the network, behind TLS. Checked before reuse, since a serverless database that
+# scaled to zero drops it.
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # The cache: each process's memory unless CACHE_URL names a shared server, such as
@@ -109,12 +118,39 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = REPO_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
-STORAGES = {
-    "default": {
+# Reports in a private bucket when S3_BUCKET is set, with the S3_* credentials (django-storages);
+# nothing is public and no address is signed for a browser: the gated view reads and serves them.
+S3_BUCKET = env.str("S3_BUCKET", default="")
+if S3_BUCKET:
+    _default_storage = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": S3_BUCKET,
+            "endpoint_url": env.str("S3_ENDPOINT_URL", default="https://s3.fr-par.scw.cloud"),
+            "region_name": env.str("S3_REGION", default="fr-par"),
+            "access_key": env.str("S3_ACCESS_KEY_ID"),
+            "secret_key": env.str("S3_SECRET_ACCESS_KEY"),
+            "default_acl": None,
+            "querystring_auth": True,
+            "file_overwrite": True,
+        },
+    }
+else:
+    _default_storage = {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
         "OPTIONS": {"location": str(STORAGE_ROOT)},
+    }
+STORAGES = {
+    "default": _default_storage,
+    # Hashed names, compressed copies: whitenoise serves them from the image (collectstatic at
+    # build). DEBUG serves webapp/static/ itself, as runserver always has.
+    "staticfiles": {
+        "BACKEND": (
+            "django.contrib.staticfiles.storage.StaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        )
     },
-    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
 
 # Security (TLS terminates at the proxy in front of a deployment)

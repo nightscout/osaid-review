@@ -1,0 +1,248 @@
+# Plan on pull requests into main, apply on merge to main: infra/terraform/environments/prod.
+# infra/terraform/bootstrap is only validated here; an operator applies it by hand
+# (infra/scripts/bootstrap_state.sh). See docs/deployment.md.
+name: terraform
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: "Resource address to replace (key rotation), e.g. module.service.module.ci_iam.scaleway_iam_api_key.this"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.14.9"
+  TF_IN_AUTOMATION: "true"
+
+  # Terraform identity from infra/terraform/bootstrap. Repo-level, not environment-level, so
+  # pull request plans can use them (the prod environment only accepts main).
+  SCW_ACCESS_KEY: ${{ secrets.TF_SCW_ACCESS_KEY }}
+  SCW_SECRET_KEY: ${{ secrets.TF_SCW_SECRET_KEY }}
+  SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+  SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+  SCW_DEFAULT_REGION: fr-par
+  SCW_DEFAULT_ZONE: fr-par-1
+  # The S3 backend reads AWS_* (same key pair).
+  AWS_ACCESS_KEY_ID: ${{ secrets.TF_SCW_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.TF_SCW_SECRET_KEY }}
+
+  TF_VAR_project_id: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+  # A list input is HCL; an unset variable would be an empty string, which does not parse.
+  TF_VAR_bucket_admin_principals: ${{ vars.TF_BUCKET_ADMIN_PRINCIPALS || '[]' }}
+  # The GitHub Apps (docs/deployment.md). Empty until they exist: the apply succeeds, the app
+  # does not start.
+  TF_VAR_conn_nightscout_app_id: ${{ vars.TF_CONN_NIGHTSCOUT_APP_ID }}
+  TF_VAR_conn_nightscout_installation_id: ${{ vars.TF_CONN_NIGHTSCOUT_INSTALLATION_ID }}
+  TF_VAR_conn_nightscout_private_key: ${{ secrets.TF_CONN_NIGHTSCOUT_PRIVATE_KEY }}
+  TF_VAR_conn_trio_harness_app_id: ${{ vars.TF_CONN_TRIO_HARNESS_APP_ID }}
+  TF_VAR_conn_trio_harness_installation_id: ${{ vars.TF_CONN_TRIO_HARNESS_INSTALLATION_ID }}
+  TF_VAR_conn_trio_harness_private_key: ${{ secrets.TF_CONN_TRIO_HARNESS_PRIVATE_KEY }}
+  TF_VAR_github_app_client_id: ${{ vars.TF_GITHUB_APP_CLIENT_ID }}
+  TF_VAR_github_app_client_secret: ${{ secrets.TF_GITHUB_APP_CLIENT_SECRET }}
+  TF_VAR_github_read_token: ${{ secrets.TF_GITHUB_READ_TOKEN }}
+  TF_VAR_claude_code_oauth_token: ${{ secrets.TF_CLAUDE_CODE_OAUTH_TOKEN }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [bootstrap, environments/prod]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive infra/terraform
+      - name: terraform validate
+        working-directory: infra/terraform/${{ matrix.root }}
+        run: |
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate -no-color
+
+  plan:
+    # Fork pull requests get no secrets.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: terraform-plan-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/prod
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init -input=false -lockfile=readonly
+
+      # Read-only: plans may overlap with an apply, so take no state lock.
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -no-color -lock=false > plan.txt 2>&1
+          status=$?
+          set -e
+          cat plan.txt
+          exit $status
+
+      # One comment, updated on every push. Terraform redacts sensitive values; the rest
+      # (environment variables, names) is visible to the repository's readers.
+      - name: comment plan on PR
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          OUTCOME: ${{ steps.plan.outcome }}
+          PLAN_FILE: infra/terraform/environments/prod/plan.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan:prod -->';
+            let plan = fs.existsSync(process.env.PLAN_FILE) ? fs.readFileSync(process.env.PLAN_FILE, 'utf8') : '(no plan output)';
+            if (plan.length > 60000) plan = '…(truncated)\n' + plan.slice(-60000);
+            const summary = (plan.match(/^(Plan:.*|No changes\..*)$/m) || ['see details'])[0];
+            const body = [
+              marker,
+              `### terraform plan: \`prod\` (${process.env.OUTCOME})`,
+              `${summary} at ${context.payload.pull_request.head.sha.slice(0, 7)}`,
+              '',
+              '<details><summary>Show plan</summary>',
+              '',
+              '```',
+              plan,
+              '```',
+              '',
+              '</details>',
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.body.startsWith(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+  apply:
+    if: github.event_name != 'pull_request' && github.ref_name == 'main'
+    needs: validate
+    runs-on: ubuntu-latest
+    # The prod environment only accepts main. The gate is the main branch's rules: changes
+    # arrive by pull request with passing checks.
+    environment: prod
+    permissions:
+      contents: read
+      actions: read # find this push's deploy run
+    concurrency:
+      group: terraform-apply-main
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/prod
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # Code goes out before the infrastructure that configures it: an image that predates a
+      # setting can refuse to start with it. When this push also runs deploy.yml (anything
+      # outside its paths-ignore changed), apply only after that deploy has succeeded. Nothing to
+      # wait for before the first sync_github_secrets.sh (no container to deploy to yet), or on a
+      # manual run.
+      - name: wait for this push's deploy
+        if: github.event_name == 'push' && vars.SCW_CONTAINER_ID != ''
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # Unknown base (new branch, force push): assume the push deploys.
+          deploys=true
+          if [[ "$BEFORE" != 0000000000000000000000000000000000000000 ]] \
+            && git fetch -q --depth=1 origin "$BEFORE"; then
+            deploys=false
+            while IFS= read -r f; do
+              # Keep in step with deploy.yml's paths-ignore.
+              case "$f" in
+                docs/*|infra/*|*.md|os-aid-review-kit/*|.github/workflows/terraform.yml|.github/workflows/kit-*) ;;
+                *) deploys=true; echo "this push deploys ($f changed)"; break ;;
+              esac
+            done < <(git diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA")
+          fi
+          if [[ "$deploys" == false ]]; then
+            echo "only infra or docs changed: no deploy to wait for"
+            exit 0
+          fi
+
+          DEADLINE=$(( $(date +%s) + 3600 ))
+          while :; do
+            RUN=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?head_sha=${GITHUB_SHA}&event=push&per_page=1" \
+              --jq '.workflow_runs[0] | select(.) | [.status, (.conclusion // "-"), .html_url] | @tsv')
+            if [[ -n "$RUN" ]]; then
+              IFS=$'\t' read -r STATUS CONCLUSION URL <<< "$RUN"
+              echo "deploy: $STATUS/$CONCLUSION $URL"
+              if [[ "$STATUS" == completed ]]; then
+                if [[ "$CONCLUSION" == success ]]; then
+                  exit 0
+                fi
+                echo "::error::The deploy for this push did not succeed, so nothing was applied. Once the code is deployed, run this workflow manually on main to apply." >&2
+                exit 1
+              fi
+            else
+              echo "deploy: not started yet"
+            fi
+            if (( $(date +%s) >= DEADLINE )); then
+              echo "::error::No finished deploy for ${GITHUB_SHA} after 60 minutes; nothing was applied." >&2
+              exit 1
+            fi
+            sleep 20
+          done
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform init
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: terraform plan
+        env:
+          REPLACE: ${{ inputs.replace }}
+        run: terraform plan -input=false -no-color -out=apply.tfplan ${REPLACE:+"-replace=$REPLACE"}
+
+      - name: terraform apply
+        run: terraform apply -input=false -no-color apply.tfplan
+
+      # If any of these changed, rerun infra/scripts/sync_github_secrets.sh.
+      - name: print non-sensitive outputs
+        run: |
+          for o in project_id container_id container_url registry_endpoint manage_job_definition_id public_url reports_bucket_name; do
+            echo "$o=$(terraform output -raw "$o")"
+          done

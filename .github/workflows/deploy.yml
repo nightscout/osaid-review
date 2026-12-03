@@ -1,0 +1,296 @@
+# A push to main deploys prod: test, build and push the image, migrate with the manage job,
+# switch the container to the new image, smoke-test /healthz, and roll back on failure. Changes
+# reach main only by pull request with passing checks, which is the prod gate.
+# Secrets and variables live in the GitHub environment "prod"; infra/scripts/sync_github_secrets.sh
+# fills them from Terraform's outputs (docs/deployment.md).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "infra/**"
+      - "**/*.md"
+      - "os-aid-review-kit/**"
+      - ".github/workflows/terraform.yml"
+      - ".github/workflows/kit-*.yml"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit SHA to deploy (defaults to main's HEAD)."
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    # The prod environment only accepts main (its branch policy).
+    environment: prod
+    env:
+      SCW_ACCESS_KEY: ${{ secrets.SCW_ACCESS_KEY }}
+      SCW_SECRET_KEY: ${{ secrets.SCW_SECRET_KEY }}
+      SCW_DEFAULT_ORGANIZATION_ID: ${{ vars.SCW_DEFAULT_ORGANIZATION_ID }}
+      SCW_DEFAULT_PROJECT_ID: ${{ vars.SCW_DEFAULT_PROJECT_ID }}
+      SCW_DEFAULT_REGION: ${{ vars.SCW_DEFAULT_REGION }}
+      SCW_CONTAINER_ID: ${{ vars.SCW_CONTAINER_ID }}
+      SCW_CONTAINER_URL: ${{ vars.SCW_CONTAINER_URL }}
+      SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
+      SCW_JOB_DEFINITION_ID: ${{ vars.SCW_JOB_DEFINITION_ID }}
+    steps:
+      # The environment's branch policy enforces this too; this is a second guard.
+      - name: deploy only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "deploys run from main (got ${GITHUB_REF})" >&2
+          exit 1
+
+      - name: check prod is provisioned
+        run: |
+          for v in SCW_ACCESS_KEY SCW_SECRET_KEY SCW_DEFAULT_PROJECT_ID SCW_DEFAULT_REGION \
+                   SCW_CONTAINER_ID SCW_CONTAINER_URL SCW_REGISTRY_ENDPOINT SCW_JOB_DEFINITION_ID; do
+            if [[ -z "${!v}" ]]; then
+              echo "::error::$v is not set. Apply infra/terraform/environments/prod, then run infra/scripts/sync_github_secrets.sh (docs/deployment.md)." >&2
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+
+      - name: resolve deploy SHA
+        id: sha
+        run: |
+          SHA="$(git rev-parse HEAD)"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "image=${SCW_REGISTRY_ENDPOINT}/osaid-review:${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: install scw CLI
+        env:
+          SCW_VERSION: 2.56.0
+        run: |
+          curl -fsSL -o /tmp/scw \
+            "https://github.com/scaleway/scaleway-cli/releases/download/v${SCW_VERSION}/scaleway-cli_${SCW_VERSION}_linux_amd64"
+          sudo install -m 0755 /tmp/scw /usr/local/bin/scw
+          scw version
+
+      - name: configure scw
+        run: |
+          mkdir -p "$HOME/.config/scw"
+          cat > "$HOME/.config/scw/config.yaml" <<EOF
+          access_key: ${SCW_ACCESS_KEY}
+          secret_key: ${SCW_SECRET_KEY}
+          default_organization_id: ${SCW_DEFAULT_ORGANIZATION_ID}
+          default_project_id: ${SCW_DEFAULT_PROJECT_ID}
+          default_region: ${SCW_DEFAULT_REGION}
+          default_zone: ${SCW_DEFAULT_REGION}-1
+          EOF
+
+      - name: extract IDs
+        id: ids
+        run: |
+          echo "container=${SCW_CONTAINER_ID##*/}" >> "$GITHUB_OUTPUT"
+          echo "job=${SCW_JOB_DEFINITION_ID##*/}" >> "$GITHUB_OUTPUT"
+
+      # A previous failed deploy can leave the container in a transient state for a minute or
+      # two; `update` rejects requests then. Poll up to 5 minutes.
+      - name: wait for container to be ready to deploy
+        run: |
+          DEADLINE=$(( $(date +%s) + 300 ))
+          while :; do
+            STATUS=$(scw container container get ${{ steps.ids.outputs.container }} \
+              region=${SCW_DEFAULT_REGION} -o json | jq -r '.status')
+            echo "status=$STATUS"
+            case "$STATUS" in
+              ready|error) exit 0 ;;
+            esac
+            if (( $(date +%s) >= DEADLINE )); then
+              echo "container still in transient state '$STATUS' after 5 minutes" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+      # The running image, so a failed deploy can roll back without a rebuild. Absent on the first
+      # deploy (Terraform's placeholder image).
+      - name: snapshot container image
+        id: snapshot
+        run: |
+          set +e
+          IMG=$(scw container container get ${{ steps.ids.outputs.container }} \
+            region=${SCW_DEFAULT_REGION} -o json 2>/dev/null | jq -r '.image // empty')
+          if [[ -z "$IMG" || "$IMG" != "${SCW_REGISTRY_ENDPOINT}/"* ]]; then
+            echo "no previous app image to snapshot"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "previous image: $IMG"
+          echo "image=$IMG" >> "$GITHUB_OUTPUT"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: snapshot manage job image
+        id: job_snapshot
+        run: |
+          set +e
+          IMG=$(scw jobs definition get ${{ steps.ids.outputs.job }} \
+            region=${SCW_DEFAULT_REGION} -o json 2>/dev/null | jq -r '.image_uri // empty')
+          if [[ -z "$IMG" || "$IMG" != "${SCW_REGISTRY_ENDPOINT}/"* ]]; then
+            echo "no previous app image to snapshot"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "previous image: $IMG"
+          echo "image=$IMG" >> "$GITHUB_OUTPUT"
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: registry login
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ vars.SCW_REGISTRY_ENDPOINT }}
+          username: nologin
+          password: ${{ secrets.SCW_SECRET_KEY }}
+
+      - name: build and push image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.sha.outputs.image }}
+            ${{ vars.SCW_REGISTRY_ENDPOINT }}/osaid-review:latest
+          build-args: |
+            GIT_SHA=${{ steps.sha.outputs.sha }}
+          cache-from: type=gha,scope=prod
+          cache-to: type=gha,mode=max,scope=prod
+
+      # A job run cannot override the image, so the definition moves to the new image first.
+      - name: point manage job at new image
+        id: job_image
+        run: |
+          scw jobs definition update ${{ steps.ids.outputs.job }} \
+            image-uri="${{ steps.sha.outputs.image }}" \
+            region=${SCW_DEFAULT_REGION}
+
+      # The job's own command: deploy/entrypoint.sh migrate (the schema, then the cache table).
+      # Runs before the container switches, so the old revision serves on the new schema for a
+      # moment, and a rollback does not undo a migration: keep migrations backward compatible.
+      - name: run migrations
+        run: |
+          RUN_ID=$(scw jobs definition start ${{ steps.ids.outputs.job }} \
+            region=${SCW_DEFAULT_REGION} -o json | jq -r '.job_runs[0].id')
+          echo "migrate run: $RUN_ID"
+          # The job definition times out after 15 minutes
+          for i in $(seq 1 100); do
+            JSON=$(scw jobs run get "$RUN_ID" region=${SCW_DEFAULT_REGION} -o json)
+            STATE=$(echo "$JSON" | jq -r '.state')
+            echo "state=$STATE (attempt $i)"
+            case "$STATE" in
+              succeeded)
+                exit 0
+                ;;
+              failed|canceled|internal_error|interrupted)
+                echo "$JSON" | jq '{state, reason, exit_code, error_message}' >&2
+                echo "migrations failed; see the run's logs in Cockpit (docs/deployment.md)" >&2
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "timed out waiting for migrations" >&2
+          exit 1
+
+      - name: update container image
+        id: update
+        run: |
+          scw container container update ${{ steps.ids.outputs.container }} \
+            image="${{ steps.sha.outputs.image }}" \
+            region=${SCW_DEFAULT_REGION}
+
+      # Status can briefly read `ready` for the previous revision, so also wait for the image.
+      - name: wait for deploy to finish
+        run: |
+          EXPECTED="${{ steps.sha.outputs.image }}"
+          for i in $(seq 1 60); do
+            JSON=$(scw container container get ${{ steps.ids.outputs.container }} \
+              region=${SCW_DEFAULT_REGION} -o json)
+            STATUS=$(echo "$JSON" | jq -r '.status')
+            IMAGE=$(echo "$JSON" | jq -r '.image')
+            echo "status=$STATUS image=$IMAGE (attempt $i)"
+            case "$STATUS" in
+              ready)
+                if [[ "$IMAGE" == "$EXPECTED" ]]; then
+                  exit 0
+                fi
+                echo "ready but still serving previous image, waiting"
+                ;;
+              error)
+                echo "$JSON" | jq -r '.error_message // empty' >&2
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          echo "timed out waiting for deploy" >&2
+          exit 1
+
+      # Generous retries: the first request to the new revision may be a cold start.
+      - name: smoke test /healthz
+        id: smoke
+        run: |
+          for i in $(seq 1 8); do
+            if curl -fsS --max-time 20 "${SCW_CONTAINER_URL}/healthz"; then
+              echo
+              echo "OK"
+              exit 0
+            fi
+            echo "attempt $i failed, retrying in 10s"
+            sleep 10
+          done
+          exit 1
+
+      # The image was switched and then the deploy or the smoke test failed: restore the previous
+      # image so prod keeps serving. The job still fails, for visibility.
+      - name: roll back container image
+        if: failure() && steps.update.conclusion == 'success' && steps.smoke.conclusion != 'success' && steps.snapshot.outputs.available == 'true'
+        run: |
+          echo "rolling back to ${{ steps.snapshot.outputs.image }}"
+          scw container container update ${{ steps.ids.outputs.container }} \
+            image="${{ steps.snapshot.outputs.image }}" \
+            region=${SCW_DEFAULT_REGION}
+          for i in $(seq 1 60); do
+            STATUS=$(scw container container get ${{ steps.ids.outputs.container }} \
+              region=${SCW_DEFAULT_REGION} -o json | jq -r '.status')
+            echo "rollback status=$STATUS (attempt $i)"
+            case "$STATUS" in
+              ready) exit 0 ;;
+              error) exit 1 ;;
+            esac
+            sleep 5
+          done
+          echo "timed out waiting for rollback" >&2
+          exit 1
+
+      # The job moved to the new image before migrating; restore it with the container. The
+      # schema stays migrated either way.
+      - name: roll back manage job image
+        if: failure() && steps.job_image.conclusion == 'success' && steps.smoke.conclusion != 'success' && steps.job_snapshot.outputs.available == 'true'
+        run: |
+          echo "rolling back the manage job to ${{ steps.job_snapshot.outputs.image }}"
+          scw jobs definition update ${{ steps.ids.outputs.job }} \
+            image-uri="${{ steps.job_snapshot.outputs.image }}" \
+            region=${SCW_DEFAULT_REGION}

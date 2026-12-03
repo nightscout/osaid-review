@@ -1,0 +1,194 @@
+# One environment of osaid-review: identities, report bucket, database, secrets, the web
+# container and the job that migrates. environments/prod calls this module.
+
+data "scaleway_account_project" "this" {
+  project_id = var.project_id
+}
+
+locals {
+  organization_id = data.scaleway_account_project.this.organization_id
+}
+
+# --- Identities --------------------------------------------------------------
+# The project holds nothing but this service, so project-scoped rules reach only this bucket
+# and this database.
+
+module "runtime_iam" {
+  source             = "../iam_app"
+  organization_id    = local.organization_id
+  name               = "${var.name}-runtime"
+  description        = "Runtime identity for ${var.name}: report objects and the Serverless SQL database"
+  default_project_id = var.project_id
+
+  rules = [
+    {
+      project_ids = [var.project_id]
+      permission_set_names = [
+        "ObjectStorageObjectsRead",
+        "ObjectStorageObjectsWrite",
+        "ObjectStorageObjectsDelete",
+        # HEAD of a report that is not there answers 404 only with list rights; 403 otherwise
+        "ObjectStorageBucketsRead",
+        "ServerlessSQLDatabaseReadWrite",
+      ]
+    },
+  ]
+}
+
+module "ci_iam" {
+  source             = "../iam_app"
+  organization_id    = local.organization_id
+  name               = "${var.name}-ci"
+  description        = "GitHub Actions deploy identity for ${var.name} (image push, container and job update)"
+  default_project_id = var.project_id
+
+  rules = [
+    {
+      project_ids = [var.project_id]
+      permission_set_names = [
+        "ContainerRegistryFullAccess",
+        "ContainersFullAccess",
+        "ServerlessJobsFullAccess",
+      ]
+    },
+  ]
+}
+
+# --- Data --------------------------------------------------------------------
+
+module "reports_bucket" {
+  source                 = "../bucket"
+  name                   = var.reports_bucket_name
+  project_id             = var.project_id
+  region                 = var.region
+  runtime_application_id = module.runtime_iam.application_id
+  admin_principals       = var.bucket_admin_principals
+}
+
+module "database" {
+  source         = "../sql_database"
+  name           = var.name
+  project_id     = var.project_id
+  region         = var.region
+  max_cpu        = var.database_max_cpu
+  application_id = module.runtime_iam.application_id
+  secret_key     = module.runtime_iam.secret_key
+}
+
+# --- Configuration -----------------------------------------------------------
+
+resource "random_password" "django_secret_key" {
+  length  = 64
+  special = false
+}
+
+# SESSION_TOKEN_KEY: a Fernet key (url-safe base64 of 32 bytes) for the GitHub token kept
+# encrypted in each person's session. Replacing it signs everyone out.
+resource "random_bytes" "session_token_key" {
+  length = 32
+}
+
+locals {
+  session_token_key = replace(replace(random_bytes.session_token_key.base64, "+", "-"), "/", "_")
+
+  # The app's settings (webapp/osaid_review/settings.py, README "Configuration"). Empty values
+  # are left out, so an unset installation ID is unset rather than "".
+  app_environment_variables = { for name, value in {
+    DEBUG                = "false"
+    ALLOWED_HOSTS        = join(",", compact([var.domain, ".functions.fnc.${var.region}.scw.cloud", "localhost"]))
+    CSRF_TRUSTED_ORIGINS = var.domain != "" ? "https://${var.domain}" : ""
+    LOG_LEVEL            = var.log_level
+    # GitHub's replies, shared by every process (osaid_review/cacheconfig.py); the table is made
+    # by `deploy/entrypoint.sh migrate`
+    CACHE_URL       = "dbcache://osaid_review_cache"
+    S3_ENDPOINT_URL = module.reports_bucket.endpoint
+    S3_REGION       = module.reports_bucket.region
+    S3_BUCKET       = module.reports_bucket.name
+    # The connections of webapp/config/projects.toml: App A (nightscout) signs people in and
+    # reads; App B (trio-harness) starts runs on the harness repository, from one installation
+    CONN_NIGHTSCOUT_APP_ID            = var.conn_nightscout_app_id
+    CONN_NIGHTSCOUT_INSTALLATION_ID   = var.conn_nightscout_installation_id
+    CONN_TRIO_HARNESS_APP_ID          = var.conn_trio_harness_app_id
+    CONN_TRIO_HARNESS_INSTALLATION_ID = var.conn_trio_harness_installation_id
+    GITHUB_APP_CLIENT_ID              = var.github_app_client_id
+    GITHUB_APP_SLUG                   = var.github_app_slug
+    ACCESS_PERMISSION_VIA_USER_TOKEN  = tostring(var.access_permission_via_user_token)
+    # auto: the claude command when CLAUDE_CODE_OAUTH_TOKEN is set, else no Autofill button
+    AUTOFILL_BACKEND = var.autofill_backend
+  } : name => value if value != "" }
+
+  web_environment_variables = merge(local.app_environment_variables, {
+    WEB_CONCURRENCY  = tostring(var.web_concurrency)
+    GUNICORN_THREADS = tostring(var.gunicorn_threads)
+    GUNICORN_TIMEOUT = tostring(var.request_timeout)
+  })
+
+  # Set once the GitHub Apps exist (docs/deployment.md), or optional. Left out while empty, since
+  # Secret Manager stores no empty versions. The app does not start without the App ones.
+  optional_secret_values = {
+    CONN_NIGHTSCOUT_PRIVATE_KEY   = var.conn_nightscout_private_key
+    CONN_TRIO_HARNESS_PRIVATE_KEY = var.conn_trio_harness_private_key
+    GITHUB_APP_CLIENT_SECRET      = var.github_app_client_secret
+    GITHUB_READ_TOKEN             = var.github_read_token
+    CLAUDE_CODE_OAUTH_TOKEN       = var.claude_code_oauth_token
+  }
+
+  # Names are listed separately: for_each keys may not be sensitive
+  secret_names = concat(
+    ["SECRET_KEY", "SESSION_TOKEN_KEY", "DATABASE_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
+    [for name, value in local.optional_secret_values : name if nonsensitive(value != "")],
+  )
+
+  secret_values = merge(
+    {
+      SECRET_KEY           = random_password.django_secret_key.result
+      SESSION_TOKEN_KEY    = local.session_token_key
+      DATABASE_URL         = module.database.database_url
+      S3_ACCESS_KEY_ID     = module.runtime_iam.access_key
+      S3_SECRET_ACCESS_KEY = module.runtime_iam.secret_key
+    },
+    { for name, value in local.optional_secret_values : name => value if nonsensitive(value != "") },
+  )
+}
+
+module "secrets" {
+  source     = "../secrets"
+  project_id = var.project_id
+  region     = var.region
+  path       = "/${var.name}"
+  names      = local.secret_names
+  values     = local.secret_values
+}
+
+# --- Compute -----------------------------------------------------------------
+
+module "container" {
+  source              = "../container"
+  name                = var.name
+  project_id          = var.project_id
+  region              = var.region
+  memory_limit        = var.container_memory_limit
+  cpu_limit           = var.container_cpu_limit
+  local_storage_limit = var.container_local_storage_limit
+  min_scale           = var.min_scale
+  max_scale           = var.max_scale
+  timeout             = var.request_timeout
+  max_concurrency     = var.web_concurrency * var.gunicorn_threads
+  custom_domain       = var.bind_custom_domain ? var.domain : ""
+
+  environment_variables        = local.web_environment_variables
+  secret_environment_variables = local.secret_values
+}
+
+# Migrations, before each deploy switches the image, and any management command by hand. Not
+# the claude token: no command it runs needs one.
+module "manage_job" {
+  source                = "../job"
+  name                  = "${var.name}-manage"
+  description           = "Runs deploy/entrypoint.sh migrate for each deploy (deploy.yml), or a management command by hand."
+  project_id            = var.project_id
+  region                = var.region
+  command               = ["/app/deploy/entrypoint.sh", "migrate"]
+  environment_variables = local.app_environment_variables
+  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if name != "CLAUDE_CODE_OAUTH_TOKEN" }
+}

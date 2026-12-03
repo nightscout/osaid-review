@@ -2,8 +2,10 @@
 
 Unset, the cache is Django's LocMemCache: in each process's memory, lost on restart, and big
 enough (LOCMEM_MAX_ENTRIES) for a few hundred pull requests' worth of reads. A deployment points
-CACHE_URL at a Redis server instead, and every process then shares one cache that outlives a
-restart. Nothing else changes: the code only ever talks to Django's cache (osaid_review.caching).
+CACHE_URL at a shared cache instead, and every process then shares one cache that outlives a
+restart: a Redis server, or a table in the app's own database (dbcache://<table>, made by
+`manage.py createcachetable`; the deployment in infra/ uses this). Nothing else changes: the code
+only ever talks to Django's cache (osaid_review.caching).
 
 The URL takes django-environ's forms. redis://, rediss:// and rediscache:// always mean Django's
 built-in RedisCache, which needs the `redis` package (django-environ would otherwise choose
@@ -21,10 +23,13 @@ import environ
 from django.core.exceptions import ImproperlyConfigured
 
 LOCMEM = "django.core.cache.backends.locmem.LocMemCache"
+DATABASE = "django.core.cache.backends.db.DatabaseCache"
 REDIS = "django.core.cache.backends.redis.RedisCache"
 REDIS_SCHEMES = ("redis", "rediss", "rediscache")
 
 LOCMEM_MAX_ENTRIES = 5000  # Django's default of 300 holds about nine fully browsed pull requests
+# A table holds what every process reads, so more: still a small table (each row a pickled reply)
+DATABASE_MAX_ENTRIES = 20000
 REDIS_TIMEOUT_SECONDS = 1
 DEFAULT_KEY_PREFIX = "osaid-review"
 # Bump when the shape of anything cached changes (the dataclasses in github/gateway.py, the tuples
@@ -51,6 +56,8 @@ def caches_from_url(url: str, key_prefix: str = DEFAULT_KEY_PREFIX) -> dict:
     options = config.setdefault("OPTIONS", {})
     if config["BACKEND"] == LOCMEM:
         options.setdefault("MAX_ENTRIES", LOCMEM_MAX_ENTRIES)
+    elif config["BACKEND"] == DATABASE:
+        options.setdefault("MAX_ENTRIES", DATABASE_MAX_ENTRIES)
     elif config["BACKEND"] == REDIS:
         options.setdefault("socket_connect_timeout", REDIS_TIMEOUT_SECONDS)
         options.setdefault("socket_timeout", REDIS_TIMEOUT_SECONDS)

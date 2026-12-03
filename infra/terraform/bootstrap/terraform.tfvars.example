@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored), or export TF_VAR_project_id instead.
+project_id = "92a8ba00-9e4d-4262-9e69-425548f23cda"
+
+# terraform_key_expires_at = "2027-12-01T00:00:00Z"

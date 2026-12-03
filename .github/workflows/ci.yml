@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  # deploy.yml runs these before it builds the image
+  workflow_call:
 
 permissions:
   contents: read
@@ -30,4 +32,30 @@ jobs:
       - name: Check config
         run: python manage.py check_config
       - name: Pytest
+        run: pytest
+
+  # The same tests on PostgreSQL, the deployed database (Scaleway Serverless SQL is PostgreSQL 16)
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install
+        run: pip install --require-hashes -r requirements-dev.txt
+      - name: Pytest
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/osaid
         run: pytest

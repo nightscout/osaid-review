@@ -145,6 +145,15 @@ def test_a_locmem_url_gets_the_larger_default_unless_it_says_otherwise():
     assert config["OPTIONS"]["MAX_ENTRIES"] == 50
 
 
+def test_a_dbcache_url_is_a_table_with_room_for_every_processs_reads():
+    config = caches_from_url("dbcache://osaid_review_cache")["default"]
+    assert config["BACKEND"] == "django.core.cache.backends.db.DatabaseCache"
+    assert config["LOCATION"] == "osaid_review_cache"
+    assert config["OPTIONS"]["MAX_ENTRIES"] == 20000
+    config = caches_from_url("dbcache://osaid_review_cache?max_entries=50")["default"]
+    assert config["OPTIONS"]["MAX_ENTRIES"] == 50
+
+
 def test_the_version_is_the_codes_whatever_the_url_says():
     config = caches_from_url("redis://cache.internal:6379/0?version=7")["default"]
     assert config["VERSION"] == cacheconfig.VERSION

@@ -1,0 +1,16 @@
+# Only manage.py, webapp/, requirements.txt and deploy/ go into the image (deploy/Dockerfile)
+.git
+.github
+.venv
+.env
+data
+staticfiles
+docs
+infra
+os-aid-review-kit
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+*.egg-info
+webapp/tests

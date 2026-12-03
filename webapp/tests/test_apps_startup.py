@@ -386,8 +386,9 @@ def test_it_is_still_refused_without_debug_or_with_foreign_hosts(real_sign_in, s
         assert_local_safe(settings.DEBUG, settings.DATABASES, settings.ALLOWED_HOSTS)
     settings.DEBUG = True
     settings.ALLOWED_HOSTS = ["review.example.org"]
+    sqlite = {"default": {"ENGINE": "django.db.backends.sqlite3"}}  # as on the PostgreSQL run
     with pytest.raises(ImproperlyConfigured, match="localhost only"):
-        assert_local_safe(settings.DEBUG, settings.DATABASES, settings.ALLOWED_HOSTS)
+        assert_local_safe(settings.DEBUG, sqlite, settings.ALLOWED_HOSTS)
     assert LocalAutoLoginMiddleware  # imported only to show where the other guard lives
 
 
