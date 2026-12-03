@@ -55,6 +55,9 @@ env:
   TF_VAR_github_app_slug: ${{ vars.TF_GITHUB_APP_SLUG || 'osaid-review' }}
   TF_VAR_github_read_token: ${{ secrets.TF_GITHUB_READ_TOKEN }}
   TF_VAR_claude_code_oauth_token: ${{ secrets.TF_CLAUDE_CODE_OAUTH_TOKEN }}
+  # osaidprojects.org (docs/deployment.md, "The domain"). Unset: nothing is bought.
+  TF_VAR_domain_owner_contact: ${{ secrets.TF_DOMAIN_OWNER_CONTACT }}
+  TF_VAR_bind_custom_domain: ${{ vars.TF_BIND_CUSTOM_DOMAIN || 'false' }}
 
 jobs:
   validate:
@@ -244,6 +247,6 @@ jobs:
       # If any of these changed, rerun infra/scripts/sync_github_secrets.sh.
       - name: print non-sensitive outputs
         run: |
-          for o in project_id container_id container_url registry_endpoint manage_job_definition_id public_url reports_bucket_name; do
+          for o in project_id container_id container_url registry_endpoint manage_job_definition_id public_url custom_domain_url domain_registered reports_bucket_name; do
             echo "$o=$(terraform output -raw "$o")"
           done

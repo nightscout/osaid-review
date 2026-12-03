@@ -48,6 +48,8 @@ resource "scaleway_iam_policy" "terraform" {
       "ServerlessJobsFullAccess",
       "ServerlessSQLDatabaseFullAccess",
       "SecretManagerFullAccess",
+      # Buys osaidprojects.org and keeps its DNS records (environments/prod/domain.tf).
+      "DomainsDNSFullAccess",
     ]
   }
 
