@@ -32,9 +32,18 @@ errorlog = "-"
 loglevel = os.environ.get("GUNICORN_LOG_LEVEL", "info")
 
 
-# Each worker pushes its own Prometheus metrics to Cockpit (osaid_review.metrics): a thread
-# started in the worker (a thread started before the fork would not survive it), and a last
-# push as it exits.
+# Each worker has its own pool of database connections (osaid_review/settings.py): forget any
+# pool the master made before the fork (it never opens one, but a pool's sockets must never be
+# shared between processes).
+def post_fork(server, worker):
+    from django.db.backends.postgresql.base import DatabaseWrapper
+
+    DatabaseWrapper._connection_pools.clear()
+
+
+# Each worker starts its own threads (one started before the fork would not survive it): the push
+# of its Prometheus metrics to Cockpit (osaid_review.metrics), with a last push as it exits, and
+# the background sync of the pull requests (pulls.background).
 def post_worker_init(worker):
     from django.conf import settings
 
@@ -45,6 +54,12 @@ def post_worker_init(worker):
         settings.COCKPIT_METRICS_TOKEN,
         settings.METRICS_PUSH_SECONDS,
     )
+
+    # The projects' pull requests, synced at once and every 5 minutes, so pages read only the
+    # database (pulls.background). Workers and instances share the work through a lease.
+    from pulls import background
+
+    background.start()
 
 
 def worker_exit(server, worker):

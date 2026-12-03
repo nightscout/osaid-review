@@ -9,6 +9,9 @@ GitHub's signed URL there), the status and the numbers. Nothing from the request
 cookies or body. /healthz and /static/ are not logged: they are the load balancer's and the
 browser's, many times a minute.
 
+With the database pool, a "new connection" is one taken from the pool (Django's
+connection_created fires for each), and its time says whether it had to be opened.
+
 The counters live in a context variable, so a thread the request hands work to (the pull
 request lists' pool) adds to the request's own: it runs the work inside `attached(stats)`.
 """

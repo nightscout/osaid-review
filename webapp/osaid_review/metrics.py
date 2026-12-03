@@ -20,6 +20,7 @@ The series (docs/deployment.md, "Metrics"):
     osaid_db_connect_seconds                                   histogram
     osaid_github_requests_total{method,endpoint,status}        counter
     osaid_github_request_duration_seconds{method,endpoint}     histogram
+    osaid_background_sync_seconds{outcome}                     histogram
     process_*, python_*                                        prometheus_client's own
 
 `route` is Django's URL pattern (`pr/<str:owner>/<str:repo>/<int:number>/`), "unmatched" when
@@ -107,6 +108,14 @@ GITHUB_SECONDS = Histogram(
 )
 
 
+BACKGROUND_SYNCS = Histogram(
+    "osaid_background_sync_seconds",
+    "Time of one background sync of the projects' pull requests (pulls.background), by outcome.",
+    ["outcome"],
+    buckets=(1, 2.5, 5, 10, 20, 40, 60, 120, 300),
+)
+
+
 # ---------------------------------------------------------------- recording
 
 
@@ -129,6 +138,10 @@ def observe_request(
     if github_calls:
         HTTP_GITHUB_CALLS.labels(route).inc(github_calls)
         HTTP_GITHUB_SECONDS.labels(route).inc(github_seconds)
+
+
+def observe_background_sync(outcome: str, seconds: float) -> None:
+    BACKGROUND_SYNCS.labels(outcome).observe(seconds)
 
 
 def observe_db_connect(seconds: float) -> None:

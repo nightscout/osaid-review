@@ -13,7 +13,7 @@ from accounts.access import project_decisions, user_token
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from registry import describe, get_registry, repo_names
 
-from . import clock, listing, repositories, sync, text
+from . import background, clock, listing, repositories, sync, text
 from .listing import Filters, make_row
 from .membership import Listings, Resolution, could_belong, resolve
 from .models import PullRequest
@@ -96,7 +96,8 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     if request.method == "POST":
         _press_refresh(request, repos, gateway)
         return HttpResponseRedirect(request.get_full_path())
-    sync.refresh(repos, gateway=gateway)
+    if not background.running():  # where a thread keeps them fresh, the page only reads
+        sync.refresh(repos, gateway=gateway)
 
     tested = projects if key else [p for p in projects if p.strategies]
     everything = listing.shown_repos(tested, listings, Filters())
