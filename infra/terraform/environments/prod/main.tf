@@ -22,6 +22,7 @@ module "service" {
   conn_trio_harness_private_key     = var.conn_trio_harness_private_key
   github_app_client_id              = var.github_app_client_id
   github_app_client_secret          = var.github_app_client_secret
+  github_app_slug                   = var.github_app_slug
   github_read_token                 = var.github_read_token
 
   claude_code_oauth_token = var.claude_code_oauth_token

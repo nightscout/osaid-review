@@ -68,6 +68,12 @@ variable "github_app_client_id" {
   default     = ""
 }
 
+variable "github_app_slug" {
+  description = "App A's slug, the last part of https://github.com/apps/<slug>, for its install link."
+  type        = string
+  default     = "osaid-review"
+}
+
 variable "github_app_client_secret" {
   description = "App A's client secret."
   type        = string

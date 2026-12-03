@@ -52,6 +52,7 @@ env:
   TF_VAR_conn_trio_harness_private_key: ${{ secrets.TF_CONN_TRIO_HARNESS_PRIVATE_KEY }}
   TF_VAR_github_app_client_id: ${{ vars.TF_GITHUB_APP_CLIENT_ID }}
   TF_VAR_github_app_client_secret: ${{ secrets.TF_GITHUB_APP_CLIENT_SECRET }}
+  TF_VAR_github_app_slug: ${{ vars.TF_GITHUB_APP_SLUG || 'osaid-review' }}
   TF_VAR_github_read_token: ${{ secrets.TF_GITHUB_READ_TOKEN }}
   TF_VAR_claude_code_oauth_token: ${{ secrets.TF_CLAUDE_CODE_OAUTH_TOKEN }}
 

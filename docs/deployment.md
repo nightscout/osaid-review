@@ -56,6 +56,7 @@ environment):
 | `TF_CONN_NIGHTSCOUT_INSTALLATION_ID` | variable | Optional: App A's home installation. |
 | `TF_GITHUB_APP_CLIENT_ID` | variable | App A's client ID (sign-in). |
 | `TF_GITHUB_APP_CLIENT_SECRET` | secret | App A's client secret. |
+| `TF_GITHUB_APP_SLUG` | variable | Optional: App A's slug, if GitHub did not make it `osaid-review`. |
 | `TF_CONN_TRIO_HARNESS_APP_ID` | variable | App B's ID. |
 | `TF_CONN_TRIO_HARNESS_PRIVATE_KEY` | secret | App B's private key, the whole PEM. |
 | `TF_CONN_TRIO_HARNESS_INSTALLATION_ID` | variable | App B's installation on the harness repository. |
@@ -101,9 +102,9 @@ infrastructure comes first, the Apps second, and the first green deploy third.
 
    It creates the `prod` environment (main only) and fills it. It prints the app's address.
 
-4. **The GitHub Apps**: create them as [below](#the-github-apps), with the address from step 3, and
-   set their secrets and variables (table above). Set `TF_CLAUDE_CODE_OAUTH_TOKEN` too, for
-   Autofill.
+4. **The GitHub Apps**: create and install them as [below](#the-github-apps), with the address
+   from step 3, and set their secrets and variables, `TF_CLAUDE_CODE_OAUTH_TOKEN` included for
+   Autofill ([Setting the secrets and variables](#setting-the-secrets-and-variables)).
 
 5. **Configure and deploy**: run `terraform` by hand on `main` (Actions ▸ terraform ▸ Run
    workflow), which gives the container and the job the App credentials, then run `deploy` by
@@ -113,31 +114,162 @@ After that, merging to `main` is the whole process.
 
 ## The GitHub Apps
 
-Both belong to the organisation that owns the projects (`nightscout`). Neither needs a webhook:
-untick Active.
+There are two, because they need different powers. App A only reads, for everyone who signs in.
+App B can start workflows, on one repository. ([Adding a strategy](adding-a-strategy.md) says why
+a strategy that runs code gets its own App.)
 
-**App A** (connection `nightscout`, slug `osaid-review`): signs people in and reads everything the
-pull request pages show.
+Both are created under the `nightscout` organisation, by one of its owners or a GitHub App manager:
+**github.com/organizations/nightscout/settings/apps ▸ New GitHub App**. Both are set to
+"Any account", because App B goes on a personal account's repository
+(`jwoglom/trio-test-harness`) and App A may go on repositories outside `nightscout`. Anyone could
+then install them, but an installation only lets the App into that account's repositories, and
+the app reads and starts runs only where `webapp/config/projects.toml` says.
 
-- Callback URL: `<public_url>/accounts/github/login/callback/`. Leave "Request user
-  authorization (OAuth) during installation" off, and "Expire user authorization tokens" on.
-- Repository permissions, all read-only: Metadata, Contents, Pull requests, Checks, Actions,
-  Commit statuses. Organization permissions: Members, read-only.
-- Install it on the organisations and repositories of the projects in
-  `webapp/config/projects.toml`.
-- Generate a client secret and a private key.
+Below, *the address* is the `public_url` output, today
+`https://osaidreviewproda9bbed8b-osaid-review-prod.functions.fnc.fr-par.scw.cloud`.
+`sync_github_secrets.sh` prints it, and it is the `prod` environment's `SCW_CONTAINER_URL`.
 
-**App B** (connection `trio-harness`): starts runs on the test harness and reads their results,
-nothing else.
+### App A: `osaid-review`
 
-- No callback URL, no user authorization.
-- Repository permissions: Actions read and write, Metadata read. Nothing else.
-- Install it only on `jwoglom/trio-test-harness`; its installation ID is in the address of the
-  installation's settings page.
-- Generate a private key. See [adding a strategy](adding-a-strategy.md) for why this is a separate
-  App.
+Connection `nightscout`. It signs people in, checks who may start tests, and reads everything the
+pull request pages show. It only reads.
 
-The README's "To verify once the GitHub Apps exist" lists what to check once they do.
+**1. Create it**, with these fields of the New GitHub App form:
+
+| Field | Value |
+|---|---|
+| GitHub App name | `osaid-review`. The name becomes the slug in `github.com/apps/osaid-review`, which the app links to for installing it. If GitHub makes a different slug, set the repository variable `TF_GITHUB_APP_SLUG` to it. |
+| Homepage URL | The address. |
+| Callback URL | The address followed by `/accounts/github/login/callback/`, trailing slash included. Only this one. |
+| Expire user authorization tokens | On. The app keeps only the access token, encrypted in the session, and the session ends when the token does (8 hours). |
+| Request user authorization (OAuth) during installation | Off. |
+| Enable Device Flow | Off. |
+| Setup URL, Redirect on update | Empty, off. |
+| Webhook ▸ Active | Off. No webhook URL or secret is then needed. |
+| Where can this GitHub App be installed? | Any account. |
+
+Permissions, everything else at "No access":
+
+| Repository permission | Access | What the app reads with it |
+|---|---|---|
+| Actions | Read-only | Job logs, on the pull request's Checks tab |
+| Checks | Read-only | Check runs and their annotations |
+| Commit statuses | Read-only | Commit statuses |
+| Contents | Read-only | Files, `.gitmodules`, commits, comparisons, and the tarball Autofill reads |
+| Metadata | Read-only (always on) | Repositories, and a person's permission on one |
+| Pull requests | Read-only | Pull requests, their commits and their files |
+
+| Organization permission | Access | What for |
+|---|---|---|
+| Members | Read-only | Team rules, such as Trio's `nightscout/trio-codeowners` |
+
+No account permissions. In particular the app never asks for email addresses
+(`SOCIALACCOUNT_QUERY_EMAIL` is off). A person's token after sign-in can do no more than these
+permissions allow, and no more than the person can.
+
+**2. Collect its credentials**, from the App's General page:
+
+| On the page | Becomes |
+|---|---|
+| App ID | Variable `TF_CONN_NIGHTSCOUT_APP_ID` |
+| Client ID (starts with `Iv`) | Variable `TF_GITHUB_APP_CLIENT_ID` |
+| Client secrets ▸ Generate a new client secret (shown once) | Secret `TF_GITHUB_APP_CLIENT_SECRET` |
+| Private keys ▸ Generate a private key (downloads a `.pem`) | Secret `TF_CONN_NIGHTSCOUT_PRIVATE_KEY`: the whole file, `BEGIN` and `END` lines included |
+
+**3. Install it** (Install App, in the App's settings) on `nightscout`. "Only select
+repositories" with `Trio` and `nocturne`, the projects' roots, is enough; more can be added later.
+Being installed on the organisation is what lets it read team memberships, whichever repositories
+are selected.
+
+The installation's ID is the number at the end of its settings page's address,
+`github.com/organizations/nightscout/settings/installations/<ID>`. It becomes the variable
+`TF_CONN_NIGHTSCOUT_INSTALLATION_ID`. That installation is App A's "home". The app uses it for
+public repositories where App A is not installed: submodules owned by other accounts, and
+`LoopKit/LoopWorkspace`.
+
+Installing it elsewhere is optional. The owner of another account, for example of `jwoglom` for
+`TandemKit`, can install it on their repositories. The app finds every installation itself, so
+this needs no setting. It is needed only if the home installation turns out not to read public
+repositories outside itself; the alternative is `TF_GITHUB_READ_TOKEN`. See the README, "To
+verify once the GitHub Apps exist".
+
+### App B: `osaid-review-harness`
+
+Connection `trio-harness`. It starts the harness's workflows and reads their results, and nothing
+else.
+
+**1. Create it** the same way, with these differences:
+
+| Field | Value |
+|---|---|
+| GitHub App name | `osaid-review-harness`. Its slug is not used. |
+| Homepage URL | The address. |
+| Callback URL | Empty: nobody signs in with App B. |
+| Request user authorization (OAuth) during installation, Enable Device Flow | Off. |
+| Webhook ▸ Active | Off. |
+| Where can this GitHub App be installed? | Any account. |
+
+Permissions, everything else at "No access":
+
+| Repository permission | Access | What the app does with it |
+|---|---|---|
+| Actions | Read and write | Starts a workflow (`workflow_dispatch`), finds and cancels its run, downloads its artifacts |
+| Metadata | Read-only (always on) | |
+
+No organization or account permissions.
+
+**2. Collect its credentials**: App ID becomes the variable `TF_CONN_TRIO_HARNESS_APP_ID`.
+Private keys ▸ Generate a private key becomes the secret `TF_CONN_TRIO_HARNESS_PRIVATE_KEY`.
+App B has no client secret.
+
+**3. Install it** only on `jwoglom/trio-test-harness`. The owner of that account opens
+`github.com/apps/osaid-review-harness`, then Install ▸ their account ▸ Only select repositories
+▸ `trio-test-harness`. The installation's ID is the number at the end of
+`github.com/settings/installations/<ID>` (a personal account's installations). It becomes the
+variable `TF_CONN_TRIO_HARNESS_INSTALLATION_ID`. It is required: App B uses this installation and
+no other.
+
+### Setting the secrets and variables
+
+At the repository level (`gh`'s default, not `--env prod`), from a checkout:
+
+```sh
+gh variable set TF_CONN_NIGHTSCOUT_APP_ID --body <App A's App ID>
+gh variable set TF_CONN_NIGHTSCOUT_INSTALLATION_ID --body <its installation on nightscout>
+gh variable set TF_GITHUB_APP_CLIENT_ID --body <App A's Client ID>
+gh secret set TF_GITHUB_APP_CLIENT_SECRET      # paste it at the prompt, so it is not in the shell's history
+gh secret set TF_CONN_NIGHTSCOUT_PRIVATE_KEY < ~/Downloads/osaid-review.<date>.private-key.pem
+
+gh variable set TF_CONN_TRIO_HARNESS_APP_ID --body <App B's App ID>
+gh variable set TF_CONN_TRIO_HARNESS_INSTALLATION_ID --body <its installation on the harness>
+gh secret set TF_CONN_TRIO_HARNESS_PRIVATE_KEY < ~/Downloads/osaid-review-harness.<date>.private-key.pem
+
+claude setup-token                             # for Autofill: prints a long-lived token
+gh secret set TF_CLAUDE_CODE_OAUTH_TOKEN       # paste it at the prompt
+```
+
+Then delete the two `.pem` files. GitHub never shows a private key again, so a lost one is
+replaced, not recovered: generate a new key, set the secret, apply, and delete the old key in
+the App's settings.
+
+Then apply and deploy (step 5 of [the first deploy](#the-first-deploy)), from the Actions tab or:
+
+```sh
+gh workflow run terraform.yml --ref main       # wait until it is green
+gh workflow run deploy.yml --ref main
+```
+
+### Checking
+
+- If the deploy's migrations or `/healthz` fail, the manage job's or the container's log starts
+  with `osaid-review cannot start:` and names each missing or malformed variable, never its value
+  (see [Logs](#operations)).
+- Open the address and sign in with GitHub. The first time, GitHub asks to authorize
+  `osaid-review`. Someone whom no project's access rule lets in sees "Access denied", as they
+  should.
+- Start a Trio test. A run appears in `jwoglom/trio-test-harness`'s Actions, started by
+  `osaid-review-harness[bot]`.
+- Then go through the README's "To verify once the GitHub Apps exist".
 
 ## Operations
 
@@ -163,6 +295,9 @@ next).
 Replacing `module.service.module.runtime_iam.scaleway_iam_api_key.this` also changes the
 database password and the bucket's keys; the container gets them in the same apply. The
 Terraform identity's own key is rotated by `bootstrap_state.sh apply`.
+An App's private key or client secret: generate a new one in the App's settings, `gh secret set`
+it, run `terraform` by hand, and once the container is back, delete the old one in the App's
+settings.
 
 **Update the `claude` command**: change `CLAUDE_CODE_VERSION` and `CLAUDE_CODE_SHA256` in
 `deploy/Dockerfile` (the `linux-x64` checksum from
