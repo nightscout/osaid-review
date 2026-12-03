@@ -11,11 +11,10 @@
       {% if next and next != "/" %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       <p><button type="submit" class="btn">Sign in with GitHub</button></p>
     </form>
-    <p class="hint">For developers of any project listed above. Your access is read from GitHub.</p>
-    <p class="hint">osaid-review asks GitHub who you are and keeps your GitHub sign-in only for this browser session, at most 8 hours. It is deleted when you sign out.</p>
+    <p class="hint">For developers of any project listed above with GitHub repo access.</p>
 {% else %}
     <p><button type="button" class="btn" disabled aria-disabled="true">Sign in with GitHub</button></p>
-    <p class="hint">For developers of any project listed above. Your access is read from GitHub.</p>
+    <p class="hint">For developers of any project listed above with GitHub repo access.</p>
     <p class="hint">Signing in with GitHub is not switched on in this setup. Local setups sign you in automatically.</p>
 {% endif %}
   </section>

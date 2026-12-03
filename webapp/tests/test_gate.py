@@ -79,7 +79,7 @@ def test_the_sign_in_page(client):
     assert '<form method="post" action="/accounts/github/login/">' in page
     assert 'name="csrfmiddlewaretoken"' in page
     assert '<button type="submit" class="btn">Sign in with GitHub</button>' in page
-    assert "For developers of any project listed above. Your access is read from GitHub." in page
+    assert "For developers of any project listed above with GitHub repo access." in page
     assert 'class="app-nav"' not in page  # no navigation on this page
 
 
