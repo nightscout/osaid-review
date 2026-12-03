@@ -5,7 +5,7 @@
 # (JSON, see var.domain_owner_contact). The registrant is personal data: it is never in this
 # repository, only in that secret and in the (private) state. Once bought, the registration
 # cannot be destroyed by Terraform (prevent_destroy), and its contact is changed in the
-# Scaleway console, not here (ignore_changes).
+# Scaleway console, not here (ignore_changes). The state marks its contacts sensitive.
 
 locals {
   domain_zone   = "osaidprojects.org"
@@ -45,9 +45,11 @@ resource "scaleway_domain_registration" "this" {
     }
   }
 
+  # After the purchase, the contact is changed in the Scaleway console, and renewal is
+  # auto_renew's: the API reports no duration, and a change to it must never buy another year.
   lifecycle {
     prevent_destroy = true
-    ignore_changes  = [owner_contact]
+    ignore_changes  = [owner_contact, duration_in_years]
   }
 }
 
