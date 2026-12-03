@@ -15,6 +15,7 @@ one environment: prod, deployed from `main`.
 | Run reports, `reports/<run id>/report.html` | Private bucket `osaid-review-reports-prod`, served only through the app's gated view | `modules/bucket` |
 | Migrations before each deploy, and management commands by hand | Serverless Job `osaid-review-prod-manage`, no schedule | `modules/job` |
 | Every secret the container gets, also read by the job | Secret Manager, `/osaid-review-prod/` | `modules/secrets` |
+| The app's Prometheus metrics, pushed by each gunicorn worker | Cockpit data source `osaid-review-prod-app`, 31 days, and a push-only token | `modules/service` |
 | Identities | IAM applications `osaid-review-prod-runtime` (bucket objects, database), `osaid-review-prod-ci` (registry, container, job) and `osaid-review-terraform` | `modules/iam_app`, `bootstrap/` |
 | Terraform state | Bucket `osaid-review-tfstate`, versioned | `bootstrap/` |
 | The domain `osaidprojects.org`, and `review.osaidprojects.org` pointing at the container | Domains and DNS: the registration, its DNS zone and a CNAME | `environments/prod/domain.tf` |
@@ -278,7 +279,17 @@ gh workflow run deploy.yml --ref main
 ## Operations
 
 **Logs**: Scaleway console ▸ Cockpit ▸ Grafana, the "Serverless Containers" and "Serverless Jobs"
-log dashboards (the container's and the manage job's stdout).
+log dashboards (the container's and the manage job's stdout). Each request is one line, with the
+path but never the query string:
+
+```
+request GET /pulls/<project>/ 200 in 21534 ms; db 312 queries 4012 ms, 8 new connections 412 ms; github 121 calls 15230 ms
+```
+
+GitHub calls are logged at INFO when they fail or answer 400 or more, with their duration
+(`github GET /repos/<owner>/<repo>/installation -> 404 in 412 ms`); the others are at DEBUG
+(`LOG_LEVEL=DEBUG`). Pool threads count towards the request they work for, so the GitHub time can
+exceed the request's.
 
 **A management command** (for example `collect_results <run id>`), with the app's environment:
 
@@ -310,6 +321,44 @@ settings.
 **Cost**: the container is up around the clock (`min_scale = 1`), so it is most of the bill. A
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
 and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
+
+## Metrics
+
+Each gunicorn worker pushes its Prometheus metrics to Cockpit every 60 seconds with remote-write
+(`webapp/osaid_review/metrics.py`, started by `deploy/gunicorn.conf.py`). Cockpit does not scrape
+Serverless Containers, so there is no `/metrics` page. Terraform creates the data source
+(`osaid-review-prod-app`, kept 31 days) and a token that can only push metrics, and gives the
+container `COCKPIT_METRICS_PUSH_URL` and the secret `COCKPIT_METRICS_TOKEN`. The manage job pushes
+nothing. Grafana lists the source under its name: Explore ▸ `osaid-review-prod-app`.
+
+Every series has `job="osaid-review"` and `instance="<host>-<pid>"`, one per worker. A worker is
+replaced after about 1000 requests (gunicorn's `max_requests`), and each deploy brings new hosts,
+so sum over `instance`:
+
+| Series | What |
+|---|---|
+| `osaid_http_requests_total{method,route,status}` | Requests answered. `route` is Django's URL pattern, `unmatched` for none, never a path. |
+| `osaid_http_request_duration_seconds{method,route}` | Histogram of the time to answer, middleware included. |
+| `osaid_http_request_db_queries_total{route}`, `osaid_http_request_db_seconds_total{route}` | Database queries made for requests, and their time. |
+| `osaid_http_request_github_calls_total{route}`, `osaid_http_request_github_seconds_total{route}` | Calls to GitHub made for requests, and their time. |
+| `osaid_db_connections_opened_total`, `osaid_db_connect_seconds` | New database connections, and a histogram of the time to open one. |
+| `osaid_github_requests_total{method,endpoint,status}` | Every call to GitHub. `endpoint` is the API path with names and numbers replaced (`/repos/:owner/:repo/installation`); `[download]` and `[media]` are the hosts downloads and images come from; `status="none"` is no answer. |
+| `osaid_github_request_duration_seconds{method,endpoint}` | Histogram of one call's time. |
+| `process_*`, `python_*` | prometheus_client's own: memory, CPU, open files, garbage collection. |
+
+For example, the slowest pages, and where their time goes:
+
+```
+histogram_quantile(0.95, sum by (route, le) (rate(osaid_http_request_duration_seconds_bucket[15m])))
+sum by (route) (rate(osaid_http_request_github_seconds_total[15m])) / sum by (route) (rate(osaid_http_requests_total[15m]))
+sum by (endpoint, status) (rate(osaid_github_requests_total[15m]))
+```
+
+Cockpit bills custom metrics by the samples it ingests: every push is one sample per series. With
+two workers and the pages in use, that is a few hundred series per worker. The variables
+`metrics_push_seconds`, `metrics_retention_days` and `metrics_enabled` of `modules/service` trade
+it off. Turning metrics on needs `ObservabilityFullAccess` for the Terraform identity
+(`bootstrap/main.tf`, applied with `bootstrap_state.sh apply`).
 
 ## The domain
 

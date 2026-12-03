@@ -59,3 +59,8 @@ output "reports_bucket_name" {
 output "database_endpoint" {
   value = module.database.endpoint
 }
+
+output "metrics_source_url" {
+  description = "The Cockpit data source of the app's metrics (Prometheus query API), empty when metrics are off."
+  value       = var.metrics_enabled ? scaleway_cockpit_source.metrics[0].url : ""
+}

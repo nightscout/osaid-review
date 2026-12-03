@@ -203,3 +203,21 @@ variable "claude_code_oauth_token" {
   sensitive   = true
   default     = ""
 }
+
+variable "metrics_enabled" {
+  description = "Create a Cockpit metrics source and a push token, and have the app push its Prometheus metrics there."
+  type        = bool
+  default     = true
+}
+
+variable "metrics_retention_days" {
+  description = "How long Cockpit keeps the app's metrics."
+  type        = number
+  default     = 31
+}
+
+variable "metrics_push_seconds" {
+  description = "How often each gunicorn worker pushes its metrics (METRICS_PUSH_SECONDS). Every push is one sample per series: halving this doubles what Cockpit ingests."
+  type        = number
+  default     = 60
+}
