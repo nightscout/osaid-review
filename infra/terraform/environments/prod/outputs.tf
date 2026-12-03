@@ -83,3 +83,8 @@ output "domain_registered" {
   description = "Whether osaidprojects.org is bought (TF_DOMAIN_OWNER_CONTACT is set)."
   value       = local.register_domain
 }
+
+output "metrics_source_url" {
+  description = "The Cockpit data source of the app's Prometheus metrics."
+  value       = module.service.metrics_source_url
+}

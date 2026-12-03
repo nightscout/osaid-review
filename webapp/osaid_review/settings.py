@@ -177,6 +177,12 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": env.str("LOG_LEVEL", default="INFO")},
 }
 
+# Prometheus metrics, pushed to Scaleway Cockpit by each gunicorn worker (osaid_review.metrics,
+# deploy/gunicorn.conf.py). Unset: nothing is pushed.
+COCKPIT_METRICS_PUSH_URL = env.str("COCKPIT_METRICS_PUSH_URL", default="")
+COCKPIT_METRICS_TOKEN = env.str("COCKPIT_METRICS_TOKEN", default="")
+METRICS_PUSH_SECONDS = env.int("METRICS_PUSH_SECONDS", default=60)
+
 # The files of invented users and invented GitHub data, read only in local mode
 LOCAL_USERS_FILE = BASE_DIR / "config" / "local_users.toml"
 GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"

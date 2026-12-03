@@ -25,6 +25,8 @@ from django.db.backends.signals import connection_created
 from django.dispatch import receiver
 from django.http import HttpRequest, HttpResponse
 
+from . import metrics
+
 logger = logging.getLogger("osaid_review.timing")
 
 UNLOGGED_PREFIXES = ("/healthz", "/static/")
@@ -68,6 +70,7 @@ def attached(stats: Stats | None) -> Iterator[None]:
 def record_github(method: str, path: str, status: int | None, seconds: float) -> None:
     """One call to GitHub, its media hosts or its download host. `path` is the API path, or
     "[download]" or "[media]"; `status` is None when there was no answer."""
+    metrics.observe_github(method, path, status, seconds)
     stats = _current.get()
     if stats is not None:
         stats.add(github_calls=1, github_seconds=seconds)
@@ -90,10 +93,11 @@ def _time_new_connection(sender, connection, **kwargs) -> None:
     the moment Django asked for it (`connect` sets that, see below)."""
     if _db_timer not in connection.execute_wrappers:
         connection.execute_wrappers.append(_db_timer)
+    started = getattr(connection, "_osaid_connect_started", None)
+    took = time.perf_counter() - started if started is not None else 0.0
+    metrics.observe_db_connect(took)
     stats = _current.get()
     if stats is not None:
-        started = getattr(connection, "_osaid_connect_started", None)
-        took = time.perf_counter() - started if started is not None else 0.0
         stats.add(db_connections=1, db_connect_seconds=took)
 
 
@@ -144,12 +148,25 @@ class RequestTimingMiddleware:
             status = response.status_code
             return response
         finally:
-            logger.info(
-                line(
-                    request.method or "-",
-                    request.path,
-                    status,
-                    time.perf_counter() - started,
-                    stats,
-                )
+            seconds = time.perf_counter() - started
+            logger.info(line(request.method or "-", request.path, status, seconds, stats))
+            metrics.observe_request(
+                request.method if request.method in METHODS else "other",
+                route(request),
+                status,
+                seconds,
+                db_queries=stats.db_queries,
+                db_seconds=stats.db_seconds,
+                github_calls=stats.github_calls,
+                github_seconds=stats.github_seconds,
             )
+
+
+METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+
+
+def route(request: HttpRequest) -> str:
+    """The URL pattern the request matched, "unmatched" when none did: a label of few values,
+    with no repository name or number in it."""
+    match = getattr(request, "resolver_match", None)
+    return (match.route or "unmatched") if match is not None else "unmatched"

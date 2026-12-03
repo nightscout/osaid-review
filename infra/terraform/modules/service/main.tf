@@ -121,7 +121,11 @@ locals {
     WEB_CONCURRENCY  = tostring(var.web_concurrency)
     GUNICORN_THREADS = tostring(var.gunicorn_threads)
     GUNICORN_TIMEOUT = tostring(var.request_timeout)
-  })
+    }, var.metrics_enabled ? {
+    # Each gunicorn worker pushes its Prometheus metrics here (osaid_review.metrics)
+    COCKPIT_METRICS_PUSH_URL = scaleway_cockpit_source.metrics[0].push_url
+    METRICS_PUSH_SECONDS     = tostring(var.metrics_push_seconds)
+  } : {})
 
   # Set once the GitHub Apps exist (docs/deployment.md), or optional. Left out while empty, since
   # Secret Manager stores no empty versions. The app does not start without the App ones.
@@ -137,6 +141,7 @@ locals {
   secret_names = concat(
     ["SECRET_KEY", "SESSION_TOKEN_KEY", "DATABASE_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
     [for name, value in local.optional_secret_values : name if nonsensitive(value != "")],
+    var.metrics_enabled ? ["COCKPIT_METRICS_TOKEN"] : [],
   )
 
   secret_values = merge(
@@ -148,7 +153,37 @@ locals {
       S3_SECRET_ACCESS_KEY = module.runtime_iam.secret_key
     },
     { for name, value in local.optional_secret_values : name => value if nonsensitive(value != "") },
+    var.metrics_enabled ? { COCKPIT_METRICS_TOKEN = scaleway_cockpit_token.metrics_push[0].secret_key } : {},
   )
+
+  # The secrets the manage job does not get: no command it runs needs the claude token, and it
+  # pushes no metrics
+  web_only_secrets = ["CLAUDE_CODE_OAUTH_TOKEN", "COCKPIT_METRICS_TOKEN"]
+}
+
+# --- Metrics -----------------------------------------------------------------
+# A Cockpit data source of the app's own Prometheus metrics, which each gunicorn worker pushes
+# to with remote-write, and a token that can only push metrics (osaid_review/metrics.py,
+# docs/deployment.md "Metrics"). Grafana shows the source under its name.
+
+resource "scaleway_cockpit_source" "metrics" {
+  count          = var.metrics_enabled ? 1 : 0
+  project_id     = var.project_id
+  region         = var.region
+  name           = "${var.name}-app"
+  type           = "metrics"
+  retention_days = var.metrics_retention_days
+}
+
+resource "scaleway_cockpit_token" "metrics_push" {
+  count      = var.metrics_enabled ? 1 : 0
+  project_id = var.project_id
+  region     = var.region
+  name       = "${var.name}-metrics-push"
+
+  scopes {
+    write_metrics = true
+  }
 }
 
 module "secrets" {
@@ -190,5 +225,5 @@ module "manage_job" {
   region                = var.region
   command               = ["/app/deploy/entrypoint.sh", "migrate"]
   environment_variables = local.app_environment_variables
-  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if name != "CLAUDE_CODE_OAUTH_TOKEN" }
+  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.web_only_secrets, name) }
 }
