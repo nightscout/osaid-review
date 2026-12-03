@@ -38,6 +38,7 @@ from django.db import transaction
 
 from github import GitHubError, PullInfo, PullPage, get_gateway
 from github.gateway import Gateway, RowFactsPage
+from osaid_review import timing
 
 from . import clock, repositories
 from .models import PullRequest, Repository
@@ -271,8 +272,15 @@ def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None
         except GitHubError:
             return _Read(page=page)
 
+    # The pool's threads count their calls and queries towards this request (osaid_review.timing)
+    stats = timing.current()
+
+    def fetch_counted(pk: int) -> _Read:
+        with timing.attached(stats):
+            return fetch(pk)
+
     with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(etags))) as pool:
-        results = list(zip(etags, pool.map(fetch, etags), strict=True))
+        results = list(zip(etags, pool.map(fetch_counted, etags), strict=True))
     for pk, result in results:
         # (an earlier answer may have shown this row to be another: then it is gone, and its
         # list was that one's, saved under it by `learn`, or goes unsaved until the next read)

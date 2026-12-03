@@ -22,6 +22,7 @@ Three things are particular to this module.
 
 import logging
 import re
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -30,7 +31,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
-from osaid_review import caching
+from osaid_review import caching, timing
 
 from .client import (
     CHUNK,
@@ -1035,6 +1036,7 @@ class PullReadsMixin(GitHubClient):
         session, cookie or credential. Only a host is logged: the rest of the address is signed."""
         for _ in range(MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname
+            started = time.perf_counter()
             try:
                 response = requests.request(
                     "GET",
@@ -1046,12 +1048,21 @@ class PullReadsMixin(GitHubClient):
                     stream=True,
                 )
             except requests.RequestException as exc:
-                logger.warning("github media GET [%s] failed: %s", host, type(exc).__name__)
+                took = time.perf_counter() - started
+                timing.record_github("GET", "[media]", None, took)
+                logger.warning(
+                    "github media GET [%s] failed: %s in %.0f ms",
+                    host,
+                    type(exc).__name__,
+                    took * 1000,
+                )
                 raise GitHubUnavailable(
                     f"the media host could not be reached ({type(exc).__name__})"
                 ) from None
+            took = time.perf_counter() - started
             status = response.status_code
-            logger.info("github media GET [%s] -> %s", host, status)
+            timing.record_github("GET", "[media]", status, took)
+            logger.info("github media GET [%s] -> %s in %.0f ms", host, status, took * 1000)
             if status in (301, 302, 303, 307, 308):
                 target = urljoin(url, response.headers.get("Location", ""))
                 response.close()

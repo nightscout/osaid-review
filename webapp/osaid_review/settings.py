@@ -48,6 +48,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # One log line per request: its time, database queries and GitHub calls
+    "osaid_review.timing.RequestTimingMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Static files from the image, with far-future caching of their hashed names
     "whitenoise.middleware.WhiteNoiseMiddleware",

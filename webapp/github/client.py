@@ -20,10 +20,13 @@ Hygiene:
 import logging
 import re
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
+
+from osaid_review import timing
 
 from .gateway import GitHubUnavailable, NotFound
 
@@ -31,6 +34,14 @@ logger = logging.getLogger(__name__)
 
 API_URL = "https://api.github.com"
 API_HOST = "api.github.com"
+
+
+def _download_label(parts) -> str:
+    """What a download's call is counted as: its API path, or "[download]" for the blob host
+    GitHub redirects to (whose path and query are a pre-signed credential)."""
+    return parts.path if parts.hostname == API_HOST else "[download]"
+
+
 TIMEOUT = (5, 15)
 MAX_REDIRECTS = 3
 PULLS_PER_PAGE = 100
@@ -154,6 +165,7 @@ class GitHubClient:
             all_headers["Authorization"] = f"Bearer {token}"
         for _ in range(MAX_REDIRECTS + 1):
             logged = urlsplit(url).path
+            started = time.perf_counter()
             try:
                 response = self._session().request(
                     method,
@@ -165,13 +177,23 @@ class GitHubClient:
                     allow_redirects=False,
                 )
             except requests.RequestException as exc:
-                logger.warning("github %s %s failed: %s", method, logged, type(exc).__name__)
+                took = time.perf_counter() - started
+                timing.record_github(method, logged, None, took)
+                logger.warning(
+                    "github %s %s failed: %s in %.0f ms",
+                    method,
+                    logged,
+                    type(exc).__name__,
+                    took * 1000,
+                )
                 raise GitHubUnavailable(
                     f"GitHub could not be reached ({type(exc).__name__})"
                 ) from None
+            took = time.perf_counter() - started
             status = response.status_code
+            timing.record_github(method, logged, status, took)
             (logger.debug if status < 400 else logger.info)(
-                "github %s %s -> %s", method, logged, status
+                "github %s %s -> %s in %.0f ms", method, logged, status, took * 1000
             )
             if status in (301, 302, 307, 308) and method == "GET":
                 target = urlsplit(response.headers.get("Location", ""))
@@ -242,6 +264,7 @@ class GitHubClient:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
+            started = time.perf_counter()
             try:
                 response = self._session().request(
                     "GET",
@@ -257,19 +280,29 @@ class GitHubClient:
                     stream=True,
                 )
             except requests.RequestException as exc:
-                logger.warning("github GET %s failed: %s", parts.path, type(exc).__name__)
+                took = time.perf_counter() - started
+                timing.record_github("GET", _download_label(parts), None, took)
+                logger.warning(
+                    "github GET %s failed: %s in %.0f ms",
+                    parts.path,
+                    type(exc).__name__,
+                    took * 1000,
+                )
                 raise GitHubUnavailable(
                     f"GitHub could not be reached ({type(exc).__name__})"
                 ) from None
+            took = time.perf_counter() - started
             keep_open = False
             try:
                 status = response.status_code
+                timing.record_github("GET", _download_label(parts), status, took)
                 # The path only for the API; for the blob host only the host: the path and
                 # query of a pre-signed address are not for logs.
                 logger.info(
-                    "github GET %s -> %s",
+                    "github GET %s -> %s in %.0f ms",
                     parts.path if parts.hostname == API_HOST else f"[{parts.hostname}]",
                     status,
+                    took * 1000,
                 )
                 if status in (301, 302, 303, 307, 308):
                     url = response.headers.get("Location", "")
