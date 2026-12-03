@@ -18,15 +18,18 @@ import responses
 from django.core.cache import cache
 from django.core.cache.backends.base import BaseCache
 from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
 
 from github import apps
 from github.live import LiveGateway
+from housekeeping import state
+from housekeeping.models import ALL, Installation
 from osaid_review import cacheconfig, caching
 from osaid_review.cacheconfig import LOCMEM, REDIS, caches_from_url
 from osaid_review.localmode import LIVE_READ
 from pulls.models import PullRequest, Repository
 from pulls.prdata import PullData
-from tests.apps_helpers import API, START, Clock, claims, configure, token_body
+from tests.apps_helpers import API, START, Clock, configure, token_body
 from tests.pulls_helpers import Spy, hand_gateway
 
 WEBAPP = Path(__file__).resolve().parent.parent
@@ -76,7 +79,7 @@ def mocked():
 
 
 @pytest.fixture
-def app_mode(monkeypatch, settings):
+def app_mode(db, monkeypatch, settings):
     """Reads through App A (connection "nightscout", id 1001, home installation 99)."""
     settings.LOCAL_MODE = None
     settings.GITHUB_READ_TOKEN = ""
@@ -92,12 +95,15 @@ def install_token(mocked, installation, token):
     )
 
 
-def lookup(mocked, repo, installation=None):
-    url = f"{API}/repos/{repo}/installation"
-    if installation is None:
-        mocked.get(url, status=404, json={"message": "Not Found"})
-    else:
-        mocked.get(url, json={"id": installation})
+def installed(account, installation):
+    """App A installed on all of an account's repositories, as housekeeping saved it."""
+    Installation.objects.create(
+        connection="nightscout",
+        installation_id=installation,
+        account=account,
+        selection=ALL,
+        seen_at=timezone.now(),
+    )
 
 
 def stored() -> dict[str, bytes]:
@@ -211,57 +217,29 @@ def test_settings_without_cache_url_use_memory():
     assert config["OPTIONS"]["MAX_ENTRIES"] == 5000
 
 
-# ---------------------------------------------------------------- the App's lookups are shared
+# ---------------------------------------------------------------- where the App is installed
 
 
-def test_installation_lookups_are_kept_in_djangos_cache_for_every_process(
-    app_mode, mocked, monkeypatch
+def test_where_the_app_is_installed_is_in_the_database_for_every_process_not_the_cache(
+    app_mode, mocked
 ):
-    lookup(mocked, REPO, 7)
-    lookup(mocked, "loopandlearn/LoopKit")
-    assert apps.default_app().installation_for_repo(REPO) == 7
-    assert apps.default_app().installation_for_repo("loopandlearn/LoopKit") is None
-    assert len(mocked.calls) == 2
-    name = caching.key("github-app-lookup", "1001", "repo:nightscout/trio")
-    assert cache.get(name) == (7, START + apps.LOOKUP_SECONDS)
-
-    apps.reset()  # another process: no client, no tokens, but the same cache
-    assert apps.default_app().installation_for_repo(REPO) == 7
-    assert apps.default_app().installation_for_repo("loopandlearn/LoopKit") is None
-    assert len(mocked.calls) == 2
-
-
-def test_the_public_answer_is_shared_but_each_process_gets_its_own_token(app_mode, mocked):
-    lookup(mocked, "loopandlearn/LoopKit")
+    installed("nightscout", 7)
+    state.save_home_reads_public("nightscout", True)
     install_token(mocked, 99, HOME_TOKEN)
-    mocked.get(f"{API}/repos/loopandlearn/LoopKit", json={"private": False})
-    gw = LiveGateway()
-    assert gw.token_for("loopandlearn/LoopKit") == HOME_TOKEN
-    asked = [c.request.url for c in mocked.calls]
-    assert len(asked) == 3  # the lookup, the home token, the probe
-
-    apps.reset()
+    assert apps.default_app().installation_for_repo(REPO) == 7
     assert LiveGateway().token_for("loopandlearn/LoopKit") == HOME_TOKEN
-    again = [c.request.url for c in mocked.calls][3:]
-    assert again == [f"{API}/app/installations/99/access_tokens"]  # only the token
-
-
-def test_another_app_does_not_take_this_apps_answers(app_mode, mocked, monkeypatch):
-    configure(monkeypatch, "trio-harness", app_id="2002", installation="55")
-    lookup(mocked, REPO, 7)
-    lookup(mocked, REPO, 8)
-    assert apps.app_for("nightscout").installation_for_repo(REPO) == 7
-    assert apps.app_for("trio-harness").installation_for_repo(REPO) == 8
-    issuers = [claims(c.request.headers["Authorization"])["iss"] for c in mocked.calls]
-    assert issuers == ["1001", "2002"]
+    apps.reset()  # another process: no client, no tokens, but the same database
+    assert apps.default_app().installation_for_repo(REPO) == 7
+    assert not [n for n in stored() if "github-app-lookup" in n]
+    assert not [c for c in mocked.calls if c.request.url.endswith("/installation")]
 
 
 # ---------------------------------------------------------------- never a token
 
 
 def test_no_token_or_jwt_is_ever_written_to_the_cache(app_mode, mocked, settings):
-    lookup(mocked, REPO, 7)
-    lookup(mocked, "loopandlearn/LoopKit")
+    installed("nightscout", 7)
+    state.save_home_reads_public("nightscout", True)
     install_token(mocked, 7, REPO_TOKEN)
     install_token(mocked, 99, HOME_TOKEN)
     mocked.get(f"{API}/repos/loopandlearn/LoopKit", json={"private": False, "permissions": {}})
@@ -280,12 +258,13 @@ def test_no_token_or_jwt_is_ever_written_to_the_cache(app_mode, mocked, settings
     jwts = [
         c.request.headers["Authorization"].removeprefix("Bearer ")
         for c in mocked.calls
-        if c.request.url.endswith("/installation")
+        if c.request.url.endswith("/access_tokens")
     ]
+    assert jwts  # the check below is not vacuous
     secrets = [HOME_TOKEN, REPO_TOKEN, PERSONAL_TOKEN, USER_TOKEN, *jwts]
     kept = stored()
     prefixes = {k.split(":")[2] for k in kept}  # KEY_PREFIX:VERSION:key
-    assert {"github-app-lookup", "github-etag"} <= prefixes  # the check below is not vacuous
+    assert "github-etag" in prefixes  # the check below is not vacuous
     for name, blob in kept.items():
         value = repr(pickle.loads(blob))  # noqa: S301 - what this test itself stored
         for secret in secrets:
@@ -313,7 +292,7 @@ def test_a_key_prefix_must_be_a_short_lower_case_word(prefix):
 
 def test_every_key_the_app_stores_is_bounded_and_safe(app_mode, mocked, settings, use_gateway):
     long_repo = "nightscout/" + "r" * 90
-    lookup(mocked, long_repo, 7)
+    installed("nightscout", 7)
     install_token(mocked, 7, REPO_TOKEN)
     path = f"/repos/{long_repo}/contents/" + "/".join(["deep"] * 60)
     mocked.get(f"{API}{path}", json={"ok": True}, headers={"ETag": 'W/"e"'})
@@ -329,7 +308,7 @@ def test_every_key_the_app_stores_is_bounded_and_safe(app_mode, mocked, settings
             spy,
         ).timeline()
     names = [c.args[0] for c in wrote.call_args_list]
-    assert {n.split(":")[0] for n in names} == {"github-app-lookup", "github-etag", "pulldata"}
+    assert {n.split(":")[0] for n in names} == {"github-etag", "pulldata"}
     assert all(SAFE_KEY.fullmatch(n) for n in names), names
     assert all(len(k) < 120 and not re.search(r"\s", k) for k in stored())
 
@@ -403,12 +382,7 @@ def test_after_the_server_fails_the_cache_is_left_alone_for_a_while(broken_cache
 
 
 def test_github_reads_work_with_a_broken_cache(broken_cache, app_mode, mocked):
-    lookup(mocked, REPO, 7)
-    lookup(mocked, REPO, 7)
-    assert apps.default_app().installation_for_repo(REPO) == 7
-    assert apps.default_app().installation_for_repo(REPO) == 7  # asked again: nothing was kept
-    assert len(mocked.calls) == 2
-
+    installed("nightscout", 7)
     install_token(mocked, 7, REPO_TOKEN)
     commits = f"/repos/{REPO}/pulls/{NUMBER}/commits"
     mocked.get(f"{API}{commits}", json=[{"sha": "a" * 40}], headers={"ETag": 'W/"c1"'})

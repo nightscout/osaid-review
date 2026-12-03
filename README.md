@@ -153,9 +153,11 @@ are kept in that bucket instead of under `data/`, with `S3_ACCESS_KEY_ID`, `S3_S
 ### Cache
 
 The app keeps what GitHub said in Django's cache: REST replies with their ETags (so reading one
-again is a free 304), a pull request's parsed reads (30 seconds to an hour), which installation
-of the App covers a repository or organisation and whether the home installation reads a public
-repository (10 minutes), and the short pause after a failed run check. `CACHE_URL` says where:
+again is a free 304), a pull request's parsed reads (30 seconds to an hour), and the short pause
+after a failed run check. Where the GitHub Apps are installed, whether App A's home installation
+reads public repositories, and each project's discovered repositories are not cached: `manage.py
+housekeeping` saves them in the database every 6 hours, and the app reads them there
+([docs/deployment.md](docs/deployment.md), "Housekeeping"). `CACHE_URL` says where the cache is:
 
 - Unset, as in local development and the tests: each process's own memory, up to 5000 entries,
   lost on restart. Nothing to set up.

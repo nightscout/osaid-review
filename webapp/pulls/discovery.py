@@ -1,17 +1,17 @@
 """Which repositories a project covers: its root, the repositories its root includes as
 submodules (with `discover = "gitmodules"`) and its extra repositories. Nothing is listed here
-by hand. What `.gitmodules` said is kept for an hour, as rows pointing at each repository's
-Repository row; a discovered repository is given by the name its row has now (which, after a
-rename GitHub has told of, is not the one `.gitmodules` still has)."""
+by hand. The root and the extra ones come from the config, always as it is now. What
+`.gitmodules` said is what manage.py housekeeping last read (`refresh`, every 6 hours), saved as
+rows pointing at each repository's Repository row; a page never reads `.gitmodules` itself. A
+discovered repository is given by the name its row has now (which, after a rename GitHub has told
+of, is not the one `.gitmodules` still has)."""
 
 import re
 from dataclasses import dataclass
-from datetime import timedelta
 
-from django.conf import settings
 from django.db import transaction
 
-from github import GitHubUnavailable, NotFound, get_gateway
+from github import NotFound, get_gateway
 from github.gateway import Gateway
 from registry import get_registry
 from registry.model import Project, Registry, same_repo
@@ -69,29 +69,10 @@ def _configured(project: Project) -> dict[str, str]:
     return names
 
 
-def _cached(project: Project) -> tuple[bool, list[str]]:
-    """(fresh, discovered repositories) from the saved rows. Fresh means: rows exist, none is
-    older than the cache lifetime and they were saved for the config as it is now."""
-    rows = list(
-        ProjectRepo.objects.filter(project=project.key).select_related("repository").order_by("id")
-    )
-    discovered = [r.repository.full_name for r in rows if r.source == "gitmodules"]
-    if not rows:
-        return False, discovered
-    oldest = min(r.discovered_at for r in rows)
-    fresh = clock.now() - oldest < timedelta(seconds=settings.PULLS_DISCOVERY_SECONDS)
-    return fresh and _same_config(project, rows), discovered
-
-
-def _same_config(project: Project, rows: list[ProjectRepo]) -> bool:
-    """Whether the saved rows were saved for the repositories the config names now. A repository
-    renamed since is still the one the config names by its old name."""
-    configured = _configured(project)
-    saved = {r.repository_id: r.repository.full_name.lower() for r in rows if r.source == "config"}
-    if set(saved.values()) == set(configured):
-        return True
-    found = repositories.named_many(configured.values())
-    return len(found) == len(configured) and {r.pk for r in found.values()} == set(saved)
+def _saved(project: Project) -> list[str]:
+    """The repositories the last refresh found in the root's `.gitmodules`, by their names now."""
+    rows = ProjectRepo.objects.filter(project=project.key, source="gitmodules")
+    return [r.repository.full_name for r in rows.select_related("repository").order_by("id")]
 
 
 def _save(project: Project, discovered: list[str]) -> list[str]:
@@ -122,20 +103,25 @@ def _save(project: Project, discovered: list[str]) -> list[str]:
 
 def discovered_repos(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
     """The repositories found in the root's `.gitmodules` at the project's base branch (not
-    including the root and the extra ones). Cached; if GitHub cannot be reached, the saved list
-    is used however old it is."""
+    including the root and the extra ones), as the last refresh saved them. Never asks GitHub:
+    before the first refresh there are none. (`gateway` is not used; it is accepted so callers
+    need not change.)"""
     if project.discover != "gitmodules":
         return ()
-    fresh, saved = _cached(project)
-    if fresh:
-        return tuple(saved)
+    return tuple(_saved(project))
+
+
+def refresh(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
+    """Read the root's `.gitmodules` now and save what it lists (housekeeping). Raises
+    GitHubUnavailable, leaving the saved list as it was. An unreadable root or no file lists
+    nothing."""
+    if project.discover != "gitmodules":
+        return tuple(_save(project, []))
     gateway = gateway or get_gateway()
     try:
         text = gateway.read_file(project.root, ".gitmodules", project.base_branch)
-    except GitHubUnavailable:
-        return tuple(saved)
     except NotFound:
-        text = None  # unreadable root: nothing to discover, and nothing to retry for an hour
+        text = None
     found = [r for r in parse_gitmodules(text or "") if not same_repo(r, project.root)]
     return tuple(_save(project, found))
 
@@ -145,7 +131,7 @@ def discovered_map(
 ) -> dict[str, tuple[str, ...]]:
     """Project key to the repositories discovered for it, for every project."""
     registry = registry or get_registry()
-    return {p.key: discovered_repos(p, gateway) for p in registry.projects}
+    return {p.key: discovered_repos(p) for p in registry.projects}
 
 
 def project_repos(project: Project, discovered: tuple[str, ...] | None = None) -> list[RepoEntry]:

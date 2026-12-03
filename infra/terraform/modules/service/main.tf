@@ -227,3 +227,22 @@ module "manage_job" {
   environment_variables = local.app_environment_variables
   secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.web_only_secrets, name) }
 }
+
+# manage.py housekeeping every 6 hours: where the GitHub Apps are installed, each project's
+# .gitmodules, whether App A's home installation reads public repositories, expired sessions
+# (webapp/housekeeping). Saved in the database, which the app reads as the truth. Each deploy
+# also runs it once, through the manage job, before the container switches.
+module "housekeeping_job" {
+  source        = "../job"
+  name          = "${var.name}-housekeeping"
+  description   = "Runs manage.py housekeeping every 6 hours (webapp/housekeeping)."
+  project_id    = var.project_id
+  region        = var.region
+  command       = ["/app/deploy/entrypoint.sh", "python", "manage.py", "housekeeping"]
+  cron_schedule = var.housekeeping_schedule
+  # The app's image as the deploy that added this job pushed it (it applies after that deploy),
+  # so the schedule never runs a placeholder; deploy.yml moves it to each new image after.
+  bootstrap_image       = "${module.container.registry_endpoint}/osaid-review:latest"
+  environment_variables = local.app_environment_variables
+  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.web_only_secrets, name) }
+}

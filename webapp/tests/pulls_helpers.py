@@ -221,3 +221,13 @@ def github_says(monkeypatch, repo: str, number: int, **changes) -> None:
         replace(p, **changes) if (p.repo, p.number) == (repo, number) else p for p in gateway.pulls
     ]
     monkeypatch.setattr(gateway, "pulls", pulls)
+
+
+def discover() -> None:
+    """What housekeeping's discovery step saves, read through the gateway in place now: in a
+    deployment it has run before any page is served (housekeeping.run)."""
+    from pulls import discovery
+    from registry import get_registry
+
+    for project in get_registry().projects:
+        discovery.refresh(project)

@@ -1,0 +1,75 @@
+"""What housekeeping (manage.py housekeeping, every 6 hours) learned from GitHub, which the app
+reads as the truth and never asks GitHub for itself: where each GitHub App is installed, and
+whether App A's home installation reads public repositories outside itself. And a row per run,
+saying what each step found or why it failed.
+
+A step that fails leaves what the previous run saved, so a GitHub outage costs freshness, never
+the state itself."""
+
+from django.db import models
+from django.db.models.functions import Lower
+
+ALL = "all"
+SELECTED = "selected"
+
+
+class Installation(models.Model):
+    """One installation of a connection's GitHub App: on an organisation or a user's account,
+    over all its repositories or the selected ones (`repositories`, lower-cased
+    "owner/name")."""
+
+    connection = models.CharField(max_length=64)
+    installation_id = models.BigIntegerField()
+    account = models.CharField(max_length=200)  # the login, in GitHub's case
+    account_type = models.CharField(max_length=16, blank=True, default="")  # Organization | User
+    selection = models.CharField(max_length=8)  # ALL | SELECTED
+    repositories = models.JSONField(default=list, blank=True)
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["connection", "installation_id"], name="installation_unique"
+            ),
+            models.UniqueConstraint(
+                "connection", Lower("account"), name="installation_account_unique"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.connection} on {self.account}"
+
+    def covers(self, full_name: str) -> bool:
+        owner, _, _ = full_name.partition("/")
+        if owner.lower() != self.account.lower():
+            return False
+        return self.selection == ALL or full_name.lower() in self.repositories
+
+
+class Fact(models.Model):
+    """A fact about GitHub that one run established, by name: for example
+    `home_reads_public:nightscout`, whether that connection's home installation reads a public
+    repository it is not installed on."""
+
+    name = models.CharField(max_length=200, unique=True)
+    value = models.JSONField()
+    checked_at = models.DateTimeField()
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class Run(models.Model):
+    """One run of manage.py housekeeping: when, and each step's outcome
+    ({"step": ..., "ok": bool, "detail": ..., "seconds": ...}), in order."""
+
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(default=False)
+    steps = models.JSONField(default=list)
+
+    class Meta:
+        ordering = ["-started_at"]
+
+    def __str__(self) -> str:
+        return f"housekeeping {self.started_at:%Y-%m-%d %H:%M}"

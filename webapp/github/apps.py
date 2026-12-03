@@ -8,9 +8,10 @@ come from the environment, named after it (`<NAME>` upper-cased, "-" written "_"
     CONN_<NAME>_INSTALLATION_ID  optional: the one installation the connection always uses
 
 The default connection (App A) also has GITHUB_APP_CLIENT_ID, GITHUB_APP_CLIENT_SECRET (the
-sign-in, see accounts/) and GITHUB_APP_SLUG. App A is installed in several places, so it finds
-the installation for a repository or organisation by asking GitHub, as the App. Its
-CONN_<NAME>_INSTALLATION_ID is its "home" installation.
+sign-in, see accounts/) and GITHUB_APP_SLUG. App A is installed in several places; which
+installation covers a repository or an organisation is what housekeeping last found
+(housekeeping.state), never asked of GitHub on a page view. Its CONN_<NAME>_INSTALLATION_ID is its
+"home" installation.
 
 Hygiene is the HTTP client's (github.live.GitHubClient): only api.github.com, timeouts of 5 s
 and 15 s, and logs of method, path and status only. This module adds that no token, key, JWT or
@@ -18,8 +19,10 @@ response body is ever logged or put in an exception message, that installation t
 in this process's memory, and that every cache is safe to use from the pull request thread pool.
 
 Which installation covers a repository or organisation, and whether the home installation reads
-a public repository, are facts about GitHub, the same for every process and every person: they
-are kept in Django's cache (osaid_review.caching), shared by every process when it is Redis.
+public repositories it is not installed on, are facts about GitHub, the same for every process
+and every person: manage.py housekeeping asks GitHub every 6 hours (`list_installations`,
+`probe_home_reads_public`) and saves the answers in the database, and everything else reads
+them there.
 """
 
 import logging
@@ -35,7 +38,6 @@ import jwt
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from django.core.exceptions import ImproperlyConfigured
 
-from osaid_review import caching
 from osaid_review.localmode import connection_env_prefix
 
 from .gateway import GitHubUnavailable
@@ -46,7 +48,8 @@ logger = logging.getLogger(__name__)
 JWT_BACKDATE = 60  # the JWT's iat, seconds in the past, against clock skew
 JWT_LIFETIME = 9 * 60  # GitHub allows ten minutes
 TOKEN_REFRESH_MARGIN = 5 * 60  # an installation token is renewed this long before it expires
-LOOKUP_SECONDS = 10 * 60  # how long "installed here" and "public" answers are kept, found or not
+PAGE_SIZE = 100  # the most GitHub gives per page
+MAX_PAGES = 50  # 5000 installations or repositories: more is a mistake, not a page
 RETIRED_TOKENS = 64  # how many replaced tokens are remembered, so a late 401 can still be renewed
 
 
@@ -197,43 +200,20 @@ class GitHubApp(GitHubClient):
                 return self._tokens[installation_id][0]
         return None
 
-    # ---- which installation is where
-
-    def _lookup(self, question: str, ask) -> Any:
-        """Answers kept for LOOKUP_SECONDS, found or not, in Django's cache under this App's id
-        (another App has other installations). An error is not kept. The answer is stored with
-        the moment it stops being valid, so `now()` decides, as it does for the tokens."""
-        name = caching.key("github-app-lookup", self.creds.app_id, question)
-        hit = caching.get(name)
-        if isinstance(hit, tuple) and len(hit) == 2 and hit[1] > now():
-            return hit[0]
-        answer = ask()
-        caching.set(name, (answer, now() + LOOKUP_SECONDS), LOOKUP_SECONDS)
-        return answer
-
-    def _installation_at(self, path: str) -> int | None:
-        response = self._as_app("GET", f"{path}/installation")
-        if response.status_code == 404:
-            return None
-        if response.status_code != 200:
-            raise GitHubUnavailable(f"GitHub answered {response.status_code}")
-        data = self._json(response)
-        found = data.get("id") if isinstance(data, dict) else None
-        if isinstance(found, bool) or not isinstance(found, int):
-            raise GitHubUnavailable("GitHub sent an installation in an unexpected shape")
-        return found
+    # ---- which installation is where: read from the database, which housekeeping keeps
 
     def installation_for_repo(self, full_name: str) -> int | None:
-        """The App's installation on the repository, or None. Raises NotFound for a name that
-        is not a repository name."""
+        """The App's installation on the repository, or None, as the last housekeeping run
+        found it (housekeeping.state). Raises NotFound for a name that is not a repository name."""
+        from housekeeping import state
+
         owner, repo = split_repo(full_name)
-        return self._lookup(
-            f"repo:{owner}/{repo}".lower(), lambda: self._installation_at(f"/repos/{owner}/{repo}")
-        )
+        return state.installation_for_repo(self.creds.name, f"{owner}/{repo}")
 
     def installation_for_org(self, org: str) -> int | None:
-        org = valid_name(org)
-        return self._lookup(f"org:{org}".lower(), lambda: self._installation_at(f"/orgs/{org}"))
+        from housekeeping import state
+
+        return state.installation_for_account(self.creds.name, valid_name(org))
 
     def token_for_repo(self, full_name: str) -> str | None:
         """A token of the installation on this repository, or None where there is none."""
@@ -249,24 +229,94 @@ class GitHubApp(GitHubClient):
         installation = self.creds.installation_id
         return self.installation_token(installation) if installation else None
 
-    def home_reads_public(self, full_name: str) -> bool:
-        """Whether the home installation's token can read this repository and it is public.
-        Asked of GitHub once per 10 minutes. False covers a private repository and a public
-        one the token is refused (plan 7.1, "Verify first")."""
-        owner, repo = split_repo(full_name)
+    def home_reads_public(self) -> bool:
+        """Whether the home installation's token reads public repositories it is not installed
+        on, as the last housekeeping run found (plan 7.1, "Verify first"). False until a run has
+        found it does."""
+        from housekeeping import state
 
-        def ask() -> bool:
-            token = self.home_token()
-            if not token:
-                return False
-            response = self._send("GET", f"/repos/{owner}/{repo}", token, raise_on_trouble=False)
-            self._raise_for_trouble(response)
+        return bool(self.creds.installation_id) and state.home_reads_public(self.creds.name)
+
+    # ---- what housekeeping asks GitHub (nothing else calls these)
+
+    def list_installations(self) -> list[dict[str, Any]]:
+        """Every installation of the App: {"id", "account", "account_type", "selection"}, and for
+        an installation on selected repositories, "repositories" (lower-cased "owner/name").
+        Raises GitHubUnavailable unless GitHub answered every page."""
+        found = []
+        for item in self._pages_as_app("/app/installations"):
+            account = item.get("account") if isinstance(item, dict) else None
+            installation_id = item.get("id") if isinstance(item, dict) else None
+            login = account.get("login") if isinstance(account, dict) else None
+            selection = item.get("repository_selection")
+            if (
+                isinstance(installation_id, bool)
+                or not isinstance(installation_id, int)
+                or not isinstance(login, str)
+                or selection not in ("all", "selected")
+            ):
+                raise GitHubUnavailable("GitHub sent an installation in an unexpected shape")
+            entry = {
+                "id": installation_id,
+                "account": login,
+                "account_type": account.get("type") or "",
+                "selection": selection,
+                "repositories": [],
+            }
+            if selection == "selected":
+                entry["repositories"] = self._installation_repositories(installation_id)
+            found.append(entry)
+        return found
+
+    def _pages_as_app(self, path: str) -> list[Any]:
+        items: list[Any] = []
+        for page in range(1, MAX_PAGES + 1):
+            response = self._as_app("GET", f"{path}?per_page={PAGE_SIZE}&page={page}")
             if response.status_code != 200:
-                return False
+                raise GitHubUnavailable(f"GitHub answered {response.status_code}")
             data = self._json(response)
-            return isinstance(data, dict) and data.get("private") is False
+            if not isinstance(data, list):
+                raise GitHubUnavailable("GitHub sent a list in an unexpected shape")
+            items.extend(data)
+            if len(data) < PAGE_SIZE:
+                return items
+        raise GitHubUnavailable("GitHub sent more pages than expected")
 
-        return self._lookup(f"public:{self.creds.installation_id}:{owner}/{repo}".lower(), ask)
+    def _installation_repositories(self, installation_id: int) -> list[str]:
+        token = self.installation_token(installation_id)
+        names: list[str] = []
+        for page in range(1, MAX_PAGES + 1):
+            response = self._send(
+                "GET", f"/installation/repositories?per_page={PAGE_SIZE}&page={page}", token
+            )
+            if response.status_code != 200:
+                raise GitHubUnavailable(f"GitHub answered {response.status_code}")
+            data = self._json(response)
+            repos = data.get("repositories") if isinstance(data, dict) else None
+            if not isinstance(repos, list):
+                raise GitHubUnavailable("GitHub sent repositories in an unexpected shape")
+            for repo in repos:
+                name = repo.get("full_name") if isinstance(repo, dict) else None
+                if isinstance(name, str):
+                    names.append(name.lower())
+            if len(repos) < PAGE_SIZE:
+                return sorted(set(names))
+        raise GitHubUnavailable("GitHub sent more pages than expected")
+
+    def probe_home_reads_public(self, full_name: str) -> bool:
+        """Whether the home installation's token reads `full_name`, a public repository the App
+        is not installed on: GitHub answers 200 and says it is public. Raises GitHubUnavailable
+        when GitHub could not be asked."""
+        owner, repo = split_repo(full_name)
+        token = self.home_token()
+        if not token:
+            return False
+        response = self._send("GET", f"/repos/{owner}/{repo}", token, raise_on_trouble=False)
+        self._raise_for_trouble(response)
+        if response.status_code != 200:
+            return False
+        data = self._json(response)
+        return isinstance(data, dict) and data.get("private") is False
 
 
 # ---------------------------------------------------------------- the clients, by connection

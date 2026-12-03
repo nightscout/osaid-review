@@ -18,6 +18,7 @@ from tests.pulls_helpers import (
     WITH_ALL_STRATEGIES,
     Spy,
     body,
+    discover,
     gateway_from,
     post,
     shipped_data,
@@ -36,8 +37,11 @@ def _loop_without_a_strategy(use_registry):
 
 
 @pytest.fixture
-def spy(use_gateway):
-    return use_gateway(Spy(gateway_from(shipped_data())))
+def spy(db, use_gateway):
+    spy = use_gateway(Spy(gateway_from(shipped_data())))
+    discover()  # housekeeping, as before any page in a deployment
+    spy.calls.clear()
+    return spy
 
 
 def page(client, path="/"):

@@ -1,5 +1,7 @@
 """Which token reads a repository, the two access rules read from real GitHub, and the token a
-strategy's connection uses: all through the App client, against canned HTTP."""
+strategy's connection uses: all through the App client, against canned HTTP. Where App A is
+installed, and whether its home installation reads public repositories, are what housekeeping
+saved (seeded here): never asked of GitHub on the way."""
 
 import logging
 from urllib.parse import urlsplit
@@ -7,11 +9,14 @@ from urllib.parse import urlsplit
 import pytest
 import responses
 from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
 
 from accounts import access
 from github import CannotCheck, GitHubUnavailable, NotFound, apps
 from github.connections import ConnectionUnavailable, connection_token
 from github.live import LiveGateway
+from housekeeping import state
+from housekeeping.models import ALL, SELECTED, Installation
 from osaid_review.localmode import LIVE_READ, OFFLINE, REAL_SIGN_IN
 from registry import get_registry
 from tests.apps_helpers import API, START, Clock, configure, token_body
@@ -22,7 +27,7 @@ HOME = f"{API}/app/installations/99/access_tokens"
 
 
 @pytest.fixture(autouse=True)
-def _app(monkeypatch, settings):
+def _app(db, monkeypatch, settings):
     settings.LOCAL_MODE = None
     settings.GITHUB_READ_TOKEN = ""
     settings.ACCESS_PERMISSION_VIA_USER_TOKEN = True
@@ -51,20 +56,22 @@ def install_token(mocked, installation, token):
     )
 
 
-def lookup(mocked, kind, name, installation=None):
-    url = f"{API}/{kind}/{name}/installation"
-    if installation is None:
-        mocked.get(url, status=404, json={"message": "Not Found"})
-    else:
-        mocked.get(url, json={"id": installation})
-
-
-def home_sees(mocked, repo, status=200, private=False):
-    mocked.get(
-        f"{API}/repos/{repo}",
-        status=status,
-        json={"private": private} if status == 200 else {"message": "Not Found"},
+def installed(account, installation, repos=None):
+    """App A installed on an account, as housekeeping saved it: on all its repositories, or on
+    `repos` only."""
+    Installation.objects.create(
+        connection="nightscout",
+        installation_id=installation,
+        account=account,
+        selection=SELECTED if repos is not None else ALL,
+        repositories=[r.lower() for r in repos or []],
+        seen_at=timezone.now(),
     )
+
+
+def home_reads_public(reads=True):
+    """What housekeeping's probe found about the home installation."""
+    state.save_home_reads_public("nightscout", reads)
 
 
 def authorizations(mocked, suffix):
@@ -79,85 +86,68 @@ def authorizations(mocked, suffix):
 
 
 def test_the_installation_on_the_repository_reads_it(gw, mocked):
-    lookup(mocked, "repos", "nightscout/Trio", 7)
+    installed("nightscout", 7)
     install_token(mocked, 7, "ghs_repo")
     assert gw.token_for("nightscout/Trio") == "ghs_repo"
-    assert len(mocked.calls) == 2  # the lookup, the token: the home installation is not asked
+    assert len(mocked.calls) == 1  # the token: where it is installed is saved, never asked
 
 
-def test_a_public_repository_with_no_installation_is_read_by_the_home_installation(gw, mocked):
-    lookup(mocked, "repos", "loopandlearn/LoopKit")
+def test_an_installation_on_selected_repositories_reads_only_those(gw, mocked):
+    installed("nightscout", 7, repos=["nightscout/Trio"])
+    install_token(mocked, 7, "ghs_repo")
+    assert gw.token_for("nightscout/trio") == "ghs_repo"  # case does not matter
+    assert gw.token_for("nightscout/nocturne") is None  # not selected, and no public read
+
+
+def test_a_repository_with_no_installation_is_read_by_the_home_installation(gw, mocked):
+    home_reads_public()
     install_token(mocked, 99, "ghs_home")
-    home_sees(mocked, "loopandlearn/LoopKit")
+    mocked.get(f"{API}/repos/loopandlearn/LoopKit/pulls", json=[])
     assert gw.token_for("loopandlearn/LoopKit") == "ghs_home"
-    assert authorizations(mocked, "/repos/loopandlearn/LoopKit") == ["Bearer ghs_home"]
+    assert gw.list_open_pulls("loopandlearn/LoopKit", None).pulls == []
+    assert authorizations(mocked, "/pulls") == ["Bearer ghs_home"]
+    assert not [c for c in mocked.calls if c.request.url.endswith("/installation")]
 
 
-def test_the_public_answer_is_cached_with_the_lookup(gw, mocked):
-    lookup(mocked, "repos", "loopandlearn/LoopKit")
+def test_a_private_repository_with_no_installation_is_unreadable_because_github_says_so(gw, mocked):
+    """The home installation's token reads a repository it is not installed on only if it is
+    public: for a private one GitHub answers 404, which is NotFound."""
+    home_reads_public()
     install_token(mocked, 99, "ghs_home")
-    home_sees(mocked, "loopandlearn/LoopKit")
-    gw.token_for("loopandlearn/LoopKit")
-    gw.token_for("loopandlearn/LoopKit")
-    assert len(mocked.calls) == 3  # lookup, token, probe: once
-
-
-def test_a_private_repository_with_no_installation_uses_the_read_token_or_is_unreadable(
-    gw, mocked, settings
-):
-    lookup(mocked, "repos", "someone/private")
-    install_token(mocked, 99, "ghs_home")
-    home_sees(mocked, "someone/private", status=404)  # private, or at least not for us
-    assert gw.token_for("someone/private") is None
-    with pytest.raises(NotFound):
-        gw.get_repo("someone/private")
+    mocked.get(f"{API}/repos/someone/private/pulls", status=404, json={"message": "Not Found"})
     with pytest.raises(NotFound):
         gw.list_open_pulls("someone/private", None)
-    with pytest.raises(NotFound):
-        gw.read_file("someone/private", "README.md", "main")
-    with pytest.raises(NotFound):
-        gw.get_pull("someone/private", 1)
-    assert not [c for c in mocked.calls if "pulls" in c.request.url or "contents" in c.request.url]
-    settings.GITHUB_READ_TOKEN = "github_pat_READONLY"
-    assert gw.token_for("someone/private") == "github_pat_READONLY"
 
 
-def test_a_public_repository_the_installation_token_is_refused_falls_back_to_the_read_token(
+def test_until_the_home_installation_is_known_to_read_public_ones_the_read_token_does(
     gw, mocked, settings
 ):
     """Verify first, outcome 2: installation tokens cannot read public repositories outside
-    their installation."""
+    their installation; or no housekeeping run has found out yet."""
+    assert gw.token_for("loopandlearn/LoopKit") is None
+    with pytest.raises(NotFound):
+        gw.list_open_pulls("loopandlearn/LoopKit", None)
+    home_reads_public(False)
+    assert gw.token_for("loopandlearn/LoopKit") is None
     settings.GITHUB_READ_TOKEN = "github_pat_READONLY"
-    lookup(mocked, "repos", "loopandlearn/LoopKit")
-    install_token(mocked, 99, "ghs_home")
-    home_sees(mocked, "loopandlearn/LoopKit", status=403)
     mocked.get(f"{API}/repos/loopandlearn/LoopKit/pulls", json=[])
     assert gw.list_open_pulls("loopandlearn/LoopKit", None).pulls == []
     assert authorizations(mocked, "/pulls") == ["Bearer github_pat_READONLY"]
 
 
-def test_a_private_repository_the_home_token_does_see_is_not_read_with_it(gw, mocked):
-    lookup(mocked, "repos", "someone/private")
-    install_token(mocked, 99, "ghs_home")
-    home_sees(mocked, "someone/private", private=True)  # cannot happen, but never trust it
-    assert gw.token_for("someone/private") is None
-
-
-def test_without_a_home_installation_there_is_no_probe(gw, mocked, monkeypatch, settings):
+def test_without_a_home_installation_the_probe_answer_is_not_used(gw, mocked, monkeypatch):
     configure(monkeypatch, "nightscout", app_id="1001", installation=None)
-    lookup(mocked, "repos", "loopandlearn/LoopKit")
+    home_reads_public()
     assert gw.token_for("loopandlearn/LoopKit") is None
-    settings.GITHUB_READ_TOKEN = "github_pat_READONLY"
-    assert gw.token_for("loopandlearn/LoopKit") == "github_pat_READONLY"
-    assert len(mocked.calls) == 1
+    assert len(mocked.calls) == 0
 
 
 def test_an_organisation_is_read_only_through_its_installation(gw, mocked, settings):
     settings.GITHUB_READ_TOKEN = "github_pat_READONLY"
-    lookup(mocked, "orgs", "nightscout", 99)
+    home_reads_public()
+    installed("nightscout", 99, repos=["nightscout/Trio"])
     install_token(mocked, 99, "ghs_home")
     assert gw.token_for("nightscout") == "ghs_home"
-    lookup(mocked, "orgs", "loopandlearn")
     assert gw.token_for("loopandlearn") is None  # the read token is for public repositories only
 
 
@@ -174,14 +164,15 @@ def test_the_personal_token_mode_still_uses_the_personal_token_for_everything(gw
     assert len(mocked.calls) == 0
 
 
-def test_github_down_during_a_lookup_is_unavailable_not_unreadable(gw, mocked):
-    mocked.get(f"{API}/repos/nightscout/Trio/installation", status=503, json={})
+def test_github_down_while_getting_the_token_is_unavailable_not_unreadable(gw, mocked):
+    installed("nightscout", 7)
+    mocked.post(f"{API}/app/installations/7/access_tokens", status=503, json={})
     with pytest.raises(GitHubUnavailable):
         gw.get_repo("nightscout/Trio")
 
 
 def test_reading_a_repository_goes_out_with_the_installation_token(gw, mocked):
-    lookup(mocked, "repos", "nightscout/Trio", 7)
+    installed("nightscout", 7)
     install_token(mocked, 7, "ghs_repo")
     mocked.get(
         f"{API}/repos/nightscout/Trio",
@@ -206,7 +197,7 @@ def membership(mocked, org="nightscout", team="trio-codeowners", login="example-
 
 
 def test_the_team_rule_reads_the_membership_through_the_installation_in_the_org(gw, mocked):
-    lookup(mocked, "orgs", "nightscout", 99)
+    installed("nightscout", 99, repos=["nightscout/Trio"])
     install_token(mocked, 99, "ghs_org")
     membership(mocked, json={"state": "active", "role": "member"})
     assert gw.team_membership("nightscout", "trio-codeowners", "example-dev") is True
@@ -218,21 +209,20 @@ def test_the_team_rule_reads_the_membership_through_the_installation_in_the_org(
     [(200, {"state": "pending"}), (404, {"message": "Not Found"})],
 )
 def test_a_pending_invitation_or_no_membership_is_not_a_member(gw, mocked, status, body):
-    lookup(mocked, "orgs", "nightscout", 99)
+    installed("nightscout", 99)
     install_token(mocked, 99, "ghs_org")
     membership(mocked, status=status, json=body)
     assert gw.team_membership("nightscout", "trio-codeowners", "example-dev") is False
 
 
 def test_the_team_rule_cannot_be_checked_where_the_app_is_not_installed(gw, mocked):
-    lookup(mocked, "orgs", "loopandlearn")
     with pytest.raises(CannotCheck):
         gw.team_membership("loopandlearn", "maintainers", "example-dev")
-    assert not [c for c in mocked.calls if "memberships" in c.request.url]
+    assert len(mocked.calls) == 0
 
 
 def test_a_team_check_the_app_may_not_make_cannot_be_checked(gw, mocked):
-    lookup(mocked, "orgs", "nightscout", 99)
+    installed("nightscout", 99)
     install_token(mocked, 99, "ghs_org")
     membership(mocked, status=403, json={"message": "Resource not accessible by integration"})
     with pytest.raises(CannotCheck):
@@ -240,7 +230,7 @@ def test_a_team_check_the_app_may_not_make_cannot_be_checked(gw, mocked):
 
 
 def test_github_down_during_the_team_check_is_unavailable(gw, mocked):
-    lookup(mocked, "orgs", "nightscout", 99)
+    installed("nightscout", 99)
     install_token(mocked, 99, "ghs_org")
     membership(mocked, status=502, json={})
     with pytest.raises(GitHubUnavailable):
@@ -249,7 +239,6 @@ def test_github_down_during_the_team_check_is_unavailable(gw, mocked):
 
 def test_the_rule_says_which_organisation_cannot_be_checked(mocked):
     """Through accounts.access, as the person sees it on /strategies/."""
-    lookup(mocked, "orgs", "nightscout")
     project = get_registry().projects[0]
     decision = access.decide(project, LiveGateway(), "example-dev", None)
     assert decision.allowed is False and decision.cannot_check is True
@@ -266,7 +255,7 @@ def collaborator(mocked, repo, login="example-dev", **kw):
 
 
 def test_way_one_asks_the_installation_about_the_person(gw, mocked):
-    lookup(mocked, "repos", "LoopKit/LoopWorkspace", 7)
+    installed("LoopKit", 7)
     install_token(mocked, 7, "ghs_repo")
     collaborator(
         mocked, "LoopKit/LoopWorkspace", json={"permission": "write", "role_name": "write"}
@@ -277,7 +266,6 @@ def test_way_one_asks_the_installation_about_the_person(gw, mocked):
 
 
 def test_way_two_asks_as_the_person_where_the_app_is_not_installed(gw, mocked):
-    lookup(mocked, "repos", "LoopKit/LoopWorkspace")
     mocked.get(
         f"{API}/repos/LoopKit/LoopWorkspace",
         json={"permissions": {"admin": False, "maintain": False, "push": True, "pull": True}},
@@ -287,15 +275,13 @@ def test_way_two_asks_as_the_person_where_the_app_is_not_installed(gw, mocked):
 
 
 def test_way_two_with_no_token_of_the_person_is_none(gw, mocked):
-    lookup(mocked, "repos", "LoopKit/LoopWorkspace")
     assert gw.repo_permission("LoopKit/LoopWorkspace", "example-dev", None) == "none"
-    assert len(mocked.calls) == 1
+    assert len(mocked.calls) == 0
 
 
 def test_way_two_can_be_switched_off_and_then_the_rule_refuses(gw, mocked, settings):
     """Verify first, outcome 2: a GitHub App's user token reports reduced permissions."""
     settings.ACCESS_PERMISSION_VIA_USER_TOKEN = False
-    lookup(mocked, "repos", "LoopKit/LoopWorkspace")
     mocked.get(f"{API}/repos/LoopKit/LoopWorkspace", json={"permissions": {"push": True}})
     assert gw.repo_permission("LoopKit/LoopWorkspace", "example-dev", USER) == "none"
     assert not [c for c in mocked.calls if c.request.url.endswith("/repos/LoopKit/LoopWorkspace")]
@@ -306,7 +292,7 @@ def test_way_two_can_be_switched_off_and_then_the_rule_refuses(gw, mocked, setti
 
 
 def test_way_one_that_the_app_may_not_ask_falls_back_to_way_two(gw, mocked):
-    lookup(mocked, "repos", "LoopKit/LoopWorkspace", 7)
+    installed("LoopKit", 7)
     install_token(mocked, 7, "ghs_repo")
     collaborator(mocked, "LoopKit/LoopWorkspace", status=403, json={"message": "no"})
     mocked.get(f"{API}/repos/LoopKit/LoopWorkspace", json={"permissions": {"admin": True}})

@@ -136,10 +136,13 @@ class LiveGateway(PullReadsMixin):
         Otherwise, through the default connection (App A), in this order and no other:
 
         - an organisation: App A's installation in it, else None;
-        - a repository: App A's installation on it, if there is one; else, for a public
-          repository, App A's home installation; else GITHUB_READ_TOKEN, if set (a token with
-          public read only, for the case where installation tokens cannot read public
-          repositories outside their installation); else None.
+        - a repository: App A's installation on it, if there is one; else App A's home
+          installation, if housekeeping found that it reads public repositories it is not
+          installed on (it then reads this one if it is public, and GitHub answers 404 if it is
+          not); else GITHUB_READ_TOKEN, if set (a token with public read only); else None.
+
+        Where App A is installed, and what its home installation reads, is what the last
+        housekeeping run saved (housekeeping.state): this never asks GitHub.
 
         Every other piece of code asks here, so this is the one function to change."""
         if not self._app_mode():
@@ -154,7 +157,7 @@ class LiveGateway(PullReadsMixin):
         installed = app.token_for_repo(name)
         if installed:
             return installed
-        if app.creds.installation_id and app.home_reads_public(name):
+        if app.home_reads_public():
             return app.home_token()
         return getattr(settings, "GITHUB_READ_TOKEN", "") or None
 

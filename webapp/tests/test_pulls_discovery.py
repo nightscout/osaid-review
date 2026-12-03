@@ -1,5 +1,7 @@
-"""Which repositories a project covers: .gitmodules, the config, the one-hour cache."""
+"""Which repositories a project covers: the config, and what housekeeping last read from
+.gitmodules (discovery.refresh), which is all a page ever reads."""
 
+from github import GitHubUnavailable
 from github.fixtures import simulate_outage
 from pulls import discovery
 from pulls.models import ProjectRepo
@@ -60,6 +62,8 @@ def test_a_repository_url_that_is_not_one():
 
 def test_the_shipped_projects_discover_their_submodules(db, gateway):
     registry = get_registry()
+    for project in registry.projects:
+        discovery.refresh(project)  # housekeeping
     trio = discovery.project_repos(registry.project("trio"))
     names = [e.repo for e in trio]
     assert names[0] == "nightscout/Trio"
@@ -88,18 +92,16 @@ def test_a_project_that_discovers_nothing_asks_nothing(db, use_gateway):
     assert spy.calls == []
 
 
-def test_discovery_is_kept_for_an_hour(db, use_gateway, clock):
+def test_a_page_reads_what_housekeeping_saved_and_never_gitmodules(db, use_gateway, clock):
     spy = use_gateway(Spy(shipped_gateway()))
     trio = get_registry().project("trio")
-    first = discovery.discovered_repos(trio)
-    assert spy.count("read_file") == 1
+    assert discovery.discovered_repos(trio) == ()  # before the first run: none, and not asked
+    assert spy.count("read_file") == 0
+    first = discovery.refresh(trio)
     assert spy.calls[0] == ("read_file", "nightscout/Trio", ".gitmodules", "dev")
-    clock.advance(3599)
+    clock.advance(30 * 24 * 3600)  # however old
     assert discovery.discovered_repos(trio) == first
     assert spy.count("read_file") == 1
-    clock.advance(2)
-    assert discovery.discovered_repos(trio) == first
-    assert spy.count("read_file") == 2
     # What is saved: the root and the extra repository from the config, the rest from the file
     rows = ProjectRepo.objects.filter(project="trio")
     assert {r.repository.full_name for r in rows if r.source == "config"} == {
@@ -111,9 +113,9 @@ def test_discovery_is_kept_for_an_hour(db, use_gateway, clock):
     assert rows.filter(source="gitmodules").count() == len(first) == 16
 
 
-def test_a_changed_config_is_noticed_before_the_hour_is_up(db, use_gateway, use_registry):
-    spy = use_gateway(Spy(shipped_gateway()))
-    discovery.discovered_repos(get_registry().project("trio"))
+def test_a_changed_config_is_used_at_once_for_what_it_names(db, use_gateway, use_registry):
+    use_gateway(shipped_gateway())
+    discovery.refresh(get_registry().project("trio"))
     use_registry(
         CONNECTIONS
         + """
@@ -126,16 +128,23 @@ discover = "gitmodules"
 extra_repos = ["jwoglom/TandemKit", "example-org/another"]
 """
     )
-    discovery.discovered_repos(get_registry().project("trio"))
-    assert spy.count("read_file") == 2
+    trio = get_registry().project("trio")
+    names = [e.repo for e in discovery.project_repos(trio)]
+    assert "example-org/another" in names  # the config, now
+    assert "loopandlearn/OmnipodKit" in names  # .gitmodules, as last saved
 
 
-def test_an_outage_keeps_the_saved_list(db, use_gateway, clock):
+def test_an_outage_keeps_the_saved_list(db, use_gateway):
     use_gateway(shipped_gateway())
     trio = get_registry().project("trio")
-    first = discovery.discovered_repos(trio)
-    clock.advance(10_000)
+    first = discovery.refresh(trio)
     simulate_outage(True)
+    try:
+        discovery.refresh(trio)
+    except GitHubUnavailable:
+        pass
+    else:
+        raise AssertionError("an outage is GitHubUnavailable")
     assert discovery.discovered_repos(trio) == first
     # with nothing saved there is nothing to show but the config
     ProjectRepo.objects.all().delete()
@@ -146,8 +155,8 @@ def test_an_outage_keeps_the_saved_list(db, use_gateway, clock):
     ]
 
 
-def test_an_unreadable_root_discovers_nothing_and_is_not_asked_again(db, use_gateway, use_registry):
-    spy = use_gateway(Spy(shipped_gateway()))
+def test_an_unreadable_root_discovers_nothing(db, use_gateway, use_registry):
+    use_gateway(Spy(shipped_gateway()))
     use_registry(
         CONNECTIONS
         + """
@@ -160,9 +169,8 @@ discover = "gitmodules"
 """
     )
     hidden = get_registry().project("hidden")
+    assert discovery.refresh(hidden) == ()
     assert discovery.discovered_repos(hidden) == ()
-    assert discovery.discovered_repos(hidden) == ()
-    assert spy.count("read_file") == 1
 
 
 def test_the_root_and_a_repeat_are_listed_once(db, use_gateway, use_registry):

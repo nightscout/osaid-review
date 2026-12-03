@@ -50,6 +50,11 @@ output "manage_job_definition_id" {
   value       = module.service.manage_job_definition_id
 }
 
+output "housekeeping_job_definition_id" {
+  description = "The job that runs manage.py housekeeping every 6 hours (region/uuid). -> GitHub env VAR: SCW_HOUSEKEEPING_JOB_DEFINITION_ID"
+  value       = module.service.housekeeping_job_definition_id
+}
+
 output "public_url" {
   description = "Where people open the app; App A's callback URL is <public_url>/accounts/github/login/callback/."
   value       = module.service.public_url

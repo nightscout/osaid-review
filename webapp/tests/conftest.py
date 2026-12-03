@@ -54,6 +54,13 @@ def local_mode(settings, db, monkeypatch):
         _reload_urls()
 
     set_mode()
+    # The local scripts run housekeeping (seed_demo) before serving, as a deployment does: the
+    # projects' discovered repositories are saved before the first page.
+    from pulls import discovery
+    from registry import get_registry
+
+    for project in get_registry().projects:
+        discovery.refresh(project)
     yield set_mode
     settings.LOCAL_MODE = None
     _reload_urls()
