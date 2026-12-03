@@ -732,7 +732,20 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .app-search-key { position: absolute; right: 8px; padding: 0 5px; border: 1px solid rgb(163 176 191 / 0.4); border-radius: 3px;
   color: var(--night-muted); font: 500 11px/1.5 var(--mono); pointer-events: none; }
 .app-search input:focus + .app-search-key, .app-search input:not(:placeholder-shown) + .app-search-key { display: none; }
-@media (max-width: 760px) { .app-search { order: 5; width: 100%; margin: 0 0 10px; } .app-search input { width: 100%; } }
+/* Phones: the name and the sign-out on one line, the sections on the next (scrolling sideways if
+   they must), then the search. */
+@media (max-width: 760px) {
+  .app-head { gap: 0 16px; }
+  .app-name { order: 1; padding: 14px 0 10px; }
+  .app-head .app-user { order: 2; margin-left: auto; min-width: 0; gap: 12px; }
+  .app-user > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+  .app-nav { order: 3; width: 100%; flex-wrap: nowrap; gap: 0 20px; overflow-x: auto; scrollbar-width: none; }
+  .app-nav::-webkit-scrollbar { display: none; }
+  .app-nav a { padding: 6px 0 7px; white-space: nowrap; font-size: 15px; }
+  .app-search { order: 4; width: 100%; margin: 6px 0 12px; }
+  .app-search input { width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
+  .app-search-key { display: none; }
+}
 
 /* Home: a worklist of pull requests, one row each */
 .worklist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }

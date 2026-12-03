@@ -224,7 +224,7 @@ def test_the_reviews_column_names_who_reviewed_or_commented_and_where_they_stand
     assert second.count('<li class="who-commented">') == 5 and "+2 more</li>" in second
     assert "person-4<" in second and "person-5<" not in second
     checks = second.split('class="prrow-checks">')[1].split("</div>")[0]
-    assert '<span class="muted">None</span>' in checks  # read, and there are no checks
+    assert '<span class="muted">No checks</span>' in checks  # read, and there are no checks
 
 
 def test_pull_requests_with_no_facts_read_yet_show_none(local_client, spy):
@@ -234,7 +234,7 @@ def test_pull_requests_with_no_facts_read_yet_show_none(local_client, spy):
     assert "Checks" not in first and "+10" not in first
     assert "No review" not in first and "Approved" not in first and 'class="who"' not in first
     assert 'class="prrow-reviews">' in first and 'class="prrow-checks">' in first
-    assert ">None<" not in first  # not known, which is not the same as no checks
+    assert ">No checks<" not in first  # not known, which is not the same as no checks
 
 
 def test_titles_authors_and_labels_from_outside_are_escaped(local_client, use_gateway):

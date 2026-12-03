@@ -22,7 +22,7 @@
       <div class="prrow-checks">
 {% if pr.facts_current %}
 {% if row.checks_text %}        <a href="{{ row.pr.path }}checks/" class="ci ci-{{ row.checks_class }}">{{ row.checks_text }}</a>
-{% else %}        <span class="muted">None</span>
+{% else %}        <span class="muted">No checks</span>
 {% endif %}{% endif %}
       </div>
       <div class="prrow-agentic">
