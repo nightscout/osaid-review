@@ -261,8 +261,6 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
     return HttpResponseRedirect(pr.path)
 
 
-
-
 # ---------------------------------------------------------------- search
 
 MAX_RESULTS = 100
