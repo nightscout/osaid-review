@@ -381,10 +381,11 @@ def test_a_result_in_two_projects_shows_each_name_and_result_on_one_line(
     kit = row(results(local_client, "Settings screen"), 9004)
     for name in ("Trio", "Loop"):
         line = (
-            f'<span class="muted cell-project">{name}:</span> <span class="muted">Not tested</span>'
+            f'<span class="cell-project">{name}</span>'
+            '<span class="pr-line"><span class="muted">Not tested</span>'
         )
         assert line in kit
-    assert 'class="muted cell-project"' not in row(results(local_client, "override"), 9001)
+    assert 'class="cell-project"' not in row(results(local_client, "override"), 9001)
 
 
 def test_at_most_a_hundred_results_are_shown(local_client, spy):

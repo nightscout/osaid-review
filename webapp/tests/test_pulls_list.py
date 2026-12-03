@@ -118,14 +118,14 @@ def test_a_repository_in_two_projects_gives_one_row_with_a_cell_for_each(
     kit = row(html, 9004)
     assert html.count("Settings screen: show time of last pump contact") == 1
     assert (
-        'class="muted cell-project">Trio:</span> <span class="muted">Not tested</span></span>'
-        in kit
+        'class="cell-project">Trio</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in kit
     )
     assert (
-        'class="muted cell-project">Loop:</span> <span class="muted">Not tested</span></span>'
-        in kit
+        'class="cell-project">Loop</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in kit
     )
-    assert 'class="muted cell-project"' not in row(html, 9001)  # one project: no need to say
+    assert 'class="cell-project"' not in row(html, 9001)  # one project: no need to say
 
 
 def test_a_project_page_lists_only_that_projects_repositories_and_unknown_ones_are_404(

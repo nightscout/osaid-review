@@ -108,12 +108,12 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     lists = page(local_client, "/")
     row = lists.split("#9005")[1].split('<div class="prrow">')[0]
     assert (
-        'class="muted cell-project">Trio:</span> <span class="muted">Not tested</span></span>'
-        in row
+        'class="cell-project">Trio</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in row
     )
     assert (
-        'class="muted cell-project">Loop:</span> <span class="muted">Not tested</span></span>'
-        in row
+        'class="cell-project">Loop</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in row
     )
     assert "Test</a>" not in row and "View only" not in row
 
