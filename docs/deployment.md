@@ -17,9 +17,11 @@ one environment: prod, deployed from `main`.
 | Every secret the container gets, also read by the job | Secret Manager, `/osaid-review-prod/` | `modules/secrets` |
 | Identities | IAM applications `osaid-review-prod-runtime` (bucket objects, database), `osaid-review-prod-ci` (registry, container, job) and `osaid-review-terraform` | `modules/iam_app`, `bootstrap/` |
 | Terraform state | Bucket `osaid-review-tfstate`, versioned | `bootstrap/` |
+| The domain `osaidprojects.org`, and `review.osaidprojects.org` pointing at the container | Domains and DNS: the registration, its DNS zone and a CNAME | `environments/prod/domain.tf` |
 
 The app serves on the container's own address, `https://<…>.functions.fnc.fr-par.scw.cloud` (the
-`public_url` output). A custom domain is two pull requests later: see [A custom domain](#a-custom-domain).
+`container_url` output), and, once [the domain](#the-domain) is bought and bound, on
+`https://review.osaidprojects.org` as well.
 
 The image (`deploy/Dockerfile`) holds the app, its collected static files (served by whitenoise)
 and a pinned release of the `claude` command, checked against the SHA-256 Anthropic publishes. Its
@@ -62,6 +64,8 @@ environment):
 | `TF_CONN_TRIO_HARNESS_INSTALLATION_ID` | variable | App B's installation on the harness repository. |
 | `TF_CLAUDE_CODE_OAUTH_TOKEN` | secret | Optional: from `claude setup-token`. Without it there is no Autofill button. |
 | `TF_GITHUB_READ_TOKEN` | secret | Optional: `GITHUB_READ_TOKEN`, public read only (README, "To verify once the GitHub Apps exist"). |
+| `TF_DOMAIN_OWNER_CONTACT` | secret | Optional: the registrant of `osaidprojects.org`, as JSON. Setting it buys the domain at the next apply. See [The domain](#the-domain). |
+| `TF_BIND_CUSTOM_DOMAIN` | variable | Optional: `true` serves the app on `review.osaidprojects.org`, once its name resolves. |
 | `TF_BUCKET_ADMIN_PRINCIPALS` | variable | Optional, HCL list: turns on the reports bucket's policy. Must include `application_id:<the Terraform application>`. |
 
 Environment `prod`, read by `deploy.yml`, all set by `sync_github_secrets.sh` from Terraform's
@@ -140,7 +144,7 @@ pull request pages show. It only reads.
 |---|---|
 | GitHub App name | `osaid-review`. The name becomes the slug in `github.com/apps/osaid-review`, which the app links to for installing it. If GitHub makes a different slug, set the repository variable `TF_GITHUB_APP_SLUG` to it. |
 | Homepage URL | The address. |
-| Callback URL | The address followed by `/accounts/github/login/callback/`, trailing slash included. Only this one. |
+| Callback URL | The address followed by `/accounts/github/login/callback/`, trailing slash included. Then Add Callback URL, and the same for the domain: `https://review.osaidprojects.org/accounts/github/login/callback/`. People can sign in at either address; GitHub refuses any other. |
 | Expire user authorization tokens | On. The app keeps only the access token, encrypted in the session, and the session ends when the token does (8 hours). |
 | Request user authorization (OAuth) during installation | Off. |
 | Enable Device Flow | Off. |
@@ -307,10 +311,67 @@ settings.
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
 and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
 
-## A custom domain
+## The domain
 
-1. In `infra/terraform/environments/prod/main.tf`, set `domain`. Merge: it goes into
-   `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.
-2. Point the name's CNAME at the `container_domain_name` output. Once it resolves, set
-   `bind_custom_domain = true` and merge; Scaleway issues the certificate during that apply.
-3. Change App A's callback URL to the new address.
+`osaidprojects.org` is bought through Scaleway, which then hosts its DNS, all in
+`infra/terraform/environments/prod/domain.tf`. The app gets `review.osaidprojects.org`: a
+Serverless Container's own domain needs a CNAME, and the bare `osaidprojects.org` cannot have one,
+so it stays free for something else. The `*.functions.fnc` address keeps working too.
+
+Nothing is bought until the registrant is given. The registrant is personal data, so it is never
+in the repository: it is the repository secret `TF_DOMAIN_OWNER_CONTACT`, and once applied it is
+also in the Terraform state, which is private.
+
+1. **Permission**: the Terraform identity needs `DomainsDNSFullAccess` in the project
+   (`bootstrap/main.tf`). An organisation admin applies that once, with their own key:
+
+   ```sh
+   export SCW_ACCESS_KEY=… SCW_SECRET_KEY=… TF_VAR_project_id=92a8ba00-9e4d-4262-9e69-425548f23cda
+   infra/scripts/bootstrap_state.sh apply
+   ```
+
+2. **The registrant**, as JSON in a file outside the repository. These are the fields, with
+   invented values:
+
+   ```json
+   {
+     "legal_form": "association",
+     "company_name": "Example Foundation",
+     "firstname": "Alex",
+     "lastname": "Example",
+     "email": "domains@example.org",
+     "phone_number": "+1.5555550100",
+     "address_line_1": "1 Example Street",
+     "city": "Exampleville",
+     "state": "CA",
+     "zip": "90000",
+     "country": "US"
+   }
+   ```
+
+   `legal_form` is `individual`, `corporate`, `association` or `other`. `company_name`,
+   `address_line_2` and `state` are optional. `lang` defaults to `en_US`. `whois_opt_in`
+   defaults to `false`, which keeps the contact out of public WHOIS. Then:
+
+   ```sh
+   gh secret set TF_DOMAIN_OWNER_CONTACT < registrant.json && rm registrant.json
+   ```
+
+3. **Buy it**: run `terraform` by hand on `main`. This apply buys the domain, for a year at a time
+   with auto-renew, and charges the organisation's Scaleway account. Scaleway checked the price at
+   €8.61 for the first year. It then creates the zone and the `review` CNAME. The run's outputs say
+   `domain_registered=true`.
+
+4. **Bind it**: once `dig +short review.osaidprojects.org` answers with the container's address
+   (a new domain can take from minutes to a few hours), set
+   `gh variable set TF_BIND_CUSTOM_DOMAIN --body true` and run `terraform` by hand again. Scaleway
+   issues the certificate during that apply. If it fails because the name does not resolve yet,
+   rerun it later.
+
+5. **Sign-in**: App A must list the domain's callback URL (see [App A](#app-a-osaid-review)).
+
+The registration can't be undone from Terraform: `prevent_destroy` stops any plan that would
+delete it, and removing the secret afterwards makes the plan fail rather than drop the domain. The
+contact is changed in the Scaleway console (Domains and DNS), not here, because Terraform ignores
+changes to it after the purchase. Renewal is automatic. To stop it, turn auto-renew off in the
+console.

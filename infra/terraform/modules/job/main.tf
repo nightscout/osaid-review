@@ -14,6 +14,11 @@ resource "scaleway_job_definition" "this" {
   startup_command        = var.command
   env                    = var.environment_variables
 
+  # What Scaleway reports when none is given; said here so plans do not show it as a change.
+  retry_policy {
+    max_retries = 0
+  }
+
   dynamic "secret_reference" {
     for_each = var.secret_ids
     content {

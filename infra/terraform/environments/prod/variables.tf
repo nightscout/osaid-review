@@ -94,3 +94,16 @@ variable "claude_code_oauth_token" {
   sensitive   = true
   default     = ""
 }
+
+variable "domain_owner_contact" {
+  description = "Registrant of osaidprojects.org, as JSON (docs/deployment.md, \"The domain\"). Empty: nothing is bought."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "bind_custom_domain" {
+  description = "Serve the app on review.osaidprojects.org. Turn on once its CNAME resolves."
+  type        = bool
+  default     = false
+}

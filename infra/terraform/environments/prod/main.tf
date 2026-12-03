@@ -5,11 +5,11 @@ module "service" {
   region     = var.region
   project_id = var.project_id
 
-  # No custom domain yet: the app serves on the container's *.functions.fnc address
-  # (container_url output). To add one: set domain, merge, point its CNAME at the
-  # container_domain_name output, then set bind_custom_domain = true in a second PR.
-  domain             = ""
-  bind_custom_domain = false
+  # review.osaidprojects.org (domain.tf). It is in ALLOWED_HOSTS from the start; the
+  # container answers on it once bind_custom_domain is on (TF_BIND_CUSTOM_DOMAIN), after its
+  # CNAME resolves. The *.functions.fnc address keeps working either way.
+  domain             = local.app_host
+  bind_custom_domain = var.bind_custom_domain
 
   reports_bucket_name     = "osaid-review-reports-prod"
   bucket_admin_principals = var.bucket_admin_principals

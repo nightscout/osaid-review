@@ -73,3 +73,13 @@ output "runtime_application_id" {
   description = "IAM application the app and the manage job run as (also the database user)."
   value       = module.service.runtime_application_id
 }
+
+output "custom_domain_url" {
+  description = "The app's own name, once bind_custom_domain is on. App A lists its callback too."
+  value       = "https://${local.app_host}"
+}
+
+output "domain_registered" {
+  description = "Whether osaidprojects.org is bought (TF_DOMAIN_OWNER_CONTACT is set)."
+  value       = local.register_domain
+}
