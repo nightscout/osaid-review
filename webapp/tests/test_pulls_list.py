@@ -44,7 +44,7 @@ def spy(db, use_gateway):
     return spy
 
 
-def page(client, path="/"):
+def page(client, path="/all/"):
     response = client.get(path)
     assert response.status_code == 200, path
     html = body(response)
@@ -260,7 +260,7 @@ def test_rows_have_no_test_button_or_view_only_whoever_looks(local_client, use_r
     use_registry(WITH_ALL_STRATEGIES)
     for login in ("example-dev", "another-example", "sample-contributor"):
         switch(local_client, login)
-        for path in ("/", "/p/trio/", "/p/loop/"):
+        for path in ("/all/", "/p/trio/", "/p/loop/"):
             html = page(local_client, path)
             assert "Test</a>" not in html and "View only" not in html, (login, path)
             assert "/testing/" not in html.split('<div class="prlist')[1], (login, path)
@@ -293,7 +293,7 @@ def test_trio_includes_a_repository_with_a_pull_request_found_by_discovery(local
 
 def needing(client):
     """The rows the "Needs a test" chip keeps."""
-    return numbers(page(client, "/?needs=1"))
+    return numbers(page(client, "/all/?needs=1"))
 
 
 def test_a_pull_request_needs_a_test_until_one_was_started_at_its_head(local_client, spy):
@@ -325,32 +325,32 @@ def test_one_query_decides_which_rows_need_a_test(local_client, spy):
 def test_the_needs_chip_and_the_sort_put_what_needs_a_test_first(local_client, spy):
     page(local_client)
     run_at(9001, state="completed", conclusion="success")
-    only = page(local_client, "/?needs=1")
+    only = page(local_client, "/all/?needs=1")
     assert numbers(only) == [9004, 9002, 9005]
     assert 'name="needs" value="1" checked' in only
-    assert numbers(page(local_client, "/?sort=needs")) == [9004, 9002, 9005, 9001, 9003]
-    assert numbers(page(local_client, "/?sort=updated")) == [9004, 9001, 9002, 9003, 9005]
-    assert numbers(page(local_client, "/?sort=oldest")) == [9005, 9003, 9002, 9001, 9004]
+    assert numbers(page(local_client, "/all/?sort=needs")) == [9004, 9002, 9005, 9001, 9003]
+    assert numbers(page(local_client, "/all/?sort=updated")) == [9004, 9001, 9002, 9003, 9005]
+    assert numbers(page(local_client, "/all/?sort=oldest")) == [9005, 9003, 9002, 9001, 9004]
 
 
 # ---------------------------------------------------------------- filters and sort
 
 
 def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
-    by_repo = page(local_client, "/?repo=jwoglom/TandemKit")
+    by_repo = page(local_client, "/all/?repo=jwoglom/TandemKit")
     assert numbers(by_repo) == [9004]
     assert (
         '<option value="jwoglom/TandemKit" title="jwoglom/TandemKit" selected>TandemKit</option>'
         in by_repo
     )
 
-    mine = page(local_client, "/?mine=1")
+    mine = page(local_client, "/all/?mine=1")
     assert numbers(mine) == [9004, 9001, 9005]  # example-dev's
     assert 'name="mine" value="1" checked' in mine
     switch(local_client, "sample-contributor")
-    assert numbers(page(local_client, "/?mine=1")) == [9002]
+    assert numbers(page(local_client, "/all/?mine=1")) == [9002]
 
-    no_drafts = page(local_client, "/?hide_drafts=1")
+    no_drafts = page(local_client, "/all/?hide_drafts=1")
     assert 9003 not in numbers(no_drafts) and 9001 in numbers(no_drafts)
     assert 'name="hide_drafts" value="1" checked' in no_drafts
     switch(local_client, "example-dev")
@@ -367,7 +367,7 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
 
 
 def test_the_sort_menu_has_the_three_orders_and_keeps_the_one_chosen(local_client, spy):
-    html = page(local_client, "/?sort=oldest")
+    html = page(local_client, "/all/?sort=oldest")
     menu = html.split('name="sort"')[1].split("</select>")[0]
     assert re.findall(r'value="(\w+)"[^>]*>([^<]*)<', menu) == [
         ("updated", "Recently updated"),
@@ -377,7 +377,7 @@ def test_the_sort_menu_has_the_three_orders_and_keeps_the_one_chosen(local_clien
     assert '<option value="oldest" selected>' in menu
     assert '<option value="updated" selected>' in page(local_client).split('name="sort"')[1]
     # an order that does not exist is the default
-    assert numbers(page(local_client, "/?sort=nonsense")) == numbers(page(local_client))
+    assert numbers(page(local_client, "/all/?sort=nonsense")) == numbers(page(local_client))
 
 
 def test_nothing_matching_the_filters_says_so_and_offers_to_clear_them(local_client, spy):
@@ -386,7 +386,7 @@ def test_nothing_matching_the_filters_says_so_and_offers_to_clear_them(local_cli
     assert '<a href="/p/nocturne/">Clear filters</a>' in html
     assert "prrow" not in html.replace('class="prrow-', "")
     assert "No open pull requests match." not in page(local_client, "/p/nocturne/")
-    ignored = page(local_client, "/?repo=nobody/nothing")
+    ignored = page(local_client, "/all/?repo=nobody/nothing")
     assert "No open pull requests match." in ignored
 
 
@@ -399,7 +399,7 @@ def test_a_list_with_nothing_open_and_no_filter_just_says_so(local_client, use_g
 
 
 def test_no_mock_up_is_left_on_the_lists(local_client, spy):
-    html = page(local_client, "/?v=2")
+    html = page(local_client, "/all/?v=2")
     assert "Mock-up" not in html and 'name="v"' not in html
     assert not re.search(r'(href|action)="[^"]*v=2', html)
     assert 'action="/search/"' in html
@@ -417,15 +417,15 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
     page(local_client, "/p/nocturne/")
     assert read("list_open_pulls") == read("row_facts") == ["nightscout/nocturne"]
     spy.reset()
-    page(local_client, "/?repo=nightscout/Trio")
+    page(local_client, "/all/?repo=nightscout/Trio")
     assert read("list_open_pulls") == read("row_facts") == ["nightscout/Trio"]
     spy.reset()
 
     clock.advance(179)
-    page(local_client, "/?repo=nightscout/Trio")
+    page(local_client, "/all/?repo=nightscout/Trio")
     assert spy.count("list_open_pulls") == 0 and spy.count("row_facts") == 0
     clock.advance(2)
-    page(local_client, "/?repo=nightscout/Trio")
+    page(local_client, "/all/?repo=nightscout/Trio")
     # the list is read again; nothing in it changed, and its facts are younger than ten minutes
     assert spy.count("list_open_pulls") == 1 and spy.count("row_facts") == 0
     # a whole-list view reads every repository once, in parallel, and the facts of those that
@@ -440,7 +440,7 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
     # once the facts are older than ten minutes, a list view reads them again
     spy.reset()
     clock.advance(600)
-    page(local_client, "/?repo=nightscout/Trio")
+    page(local_client, "/all/?repo=nightscout/Trio")
     assert read("row_facts") == [TRIO]
 
 
@@ -470,8 +470,8 @@ def test_refresh_reads_again_now_and_returns_to_the_same_view(local_client, spy)
 
 
 def test_refresh_needs_the_csrf_token(local_client, spy):
-    local_client.get("/")
-    assert local_client.post("/").status_code == 403
+    local_client.get("/all/")
+    assert local_client.post("/all/").status_code == 403
 
 
 # ---------------------------------------------------------------- Refresh's cooldown
@@ -535,7 +535,7 @@ def test_the_cooldown_is_per_repository(local_client, spy, clock):
     post(local_client, "/p/nocturne/")
     spy.reset()
     clock.advance(10)
-    post(local_client, "/")  # every repository but Nocturne's, which was refreshed just now
+    post(local_client, "/all/")  # every repository but Nocturne's, which was refreshed just now
     listed = [c[1] for c in spy.calls if c[0] == "list_open_pulls"]
     read = Repository.objects.filter(fetched_at__isnull=False)
     assert len(listed) == read.count() - 1 and NOCTURNE not in listed
@@ -546,7 +546,7 @@ def test_the_cooldown_is_per_repository(local_client, spy, clock):
     post(local_client, "/p/trio/")  # all of Trio's were refreshed by the press on /
     assert reads(spy) == []
     clock.advance(41)  # Nocturne's press is a minute old, the others' not yet
-    post(local_client, "/")
+    post(local_client, "/all/")
     assert [c[1] for c in reads(spy)] == [NOCTURNE, NOCTURNE]
 
 

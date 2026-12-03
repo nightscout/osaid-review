@@ -109,7 +109,7 @@ def test_a_sentence_about_where_a_strategy_applies_keeps_the_full_names_for_the_
 
 
 def test_lists_name_repositories_without_their_owner(local_client):
-    html = body(local_client.get("/"))
+    html = body(local_client.get("/all/"))
     row = html[html.index('class="prrow"') :]
     assert '<span class="mono"><span title="nightscout/Trio">Trio</span></span>' in row
     # the owner is on hover (titles) and in the links, not in the words
@@ -159,18 +159,11 @@ def test_a_fork_is_shown_with_whose_it_is(local_client, use_registry):
     assert "example-dev/nocturne<" not in head
 
 
-def test_a_list_row_in_a_fork_says_whose_fork(local_client, use_registry):
-    use_registry(WITH_ALL_STRATEGIES)
-    html = body(local_client.get("/mine/"))
-    row = html[html.index('class="prrow"') :].split('class="prrow-reviews"')[0]
-    assert re.search(
-        r'<span class="tag"><span title="example-dev/\w+">example-dev&#x27;s fork', row
-    )
-
-
 def test_a_search_result_in_a_fork_says_whose_fork(local_client, use_registry):
     use_registry(WITH_ALL_STRATEGIES)
-    local_client.get("/mine/")  # reads the forks' pull requests, which search then finds
+    # opened by its link, which saves it, and then found by its words
+    opened = local_client.get("/search/", {"q": "https://github.com/example-dev/Trio/pull/12"})
+    assert opened["Location"] == "/pr/example-dev/Trio/12/"
     html = body(local_client.get("/search/?q=bolus+sheet"))
     assert "example-dev&#x27;s fork</span>" in html
 
@@ -288,10 +281,10 @@ def test_the_runs_list_names_repositories_and_tells_same_named_ones_apart(
 
 
 def test_urls_forms_and_searches_are_untouched(local_client):
-    home = body(local_client.get("/"))
+    home = body(local_client.get("/all/"))
     assert 'href="/pr/nightscout/Trio/9001/?project=trio"' in home
     assert '<option value="jwoglom/TandemKit"' in home  # the filter still sends the full name
-    assert local_client.get("/?repo=jwoglom/TandemKit").status_code == 200
+    assert local_client.get("/all/?repo=jwoglom/TandemKit").status_code == 200
 
     page = body(local_client.get("/pr/jwoglom/TandemKit/9004/?project=trio"))
     assert 'href="/pr/jwoglom/TandemKit/9004/testing/?project=trio"' in page

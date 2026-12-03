@@ -80,7 +80,7 @@ def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(
     use_registry(DEMO_CONFIG)
     call_command("sync_prs")
     # an own fork of Trio can be tested; an own fork of Nocturne is view only, and says why
-    html = body(local_client.get("/mine/"))
+    html = body(local_client.get("/pr/example-dev/Trio/12/testing/?project=trio"))
     assert "Try a compact layout for the bolus sheet" in html
     page = body(local_client.get("/pr/example-dev/nocturne/3/testing/?project=nocturne"))
     assert "Owning this fork does not count." in page

@@ -102,18 +102,18 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] "Could not verify your access with GitHub": press "Simulate GitHub outage" in the footer. Your next page shows it. "End simulated GitHub outage" undoes it.
 - [ ] The sign-in page itself: not reachable here. Both offline modes sign you in on every address, `/accounts/login/` included. It shows in real sign-in mode.
 
-**Pull requests** (`/`, `/p/trio/`)
-- [ ] One row per pull request, newest update first, with a First-time contributor tag (Trio #9002; pull requests from forks, the usual kind, carry no tag), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/`.
+**Pull requests** (`/all/`, `/p/trio/`)
+- [ ] One row per pull request, newest update first, with a First-time contributor tag (Trio #9002; pull requests from forks, the usual kind, carry no tag), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/all/`.
 - [ ] Reviews (the review decision, then everyone other than the author who reviewed or commented: ✓ approved, ✕ asked for changes, a speech bubble for the rest; five named, the others counted), CI checks ("None" when the head commit has none), sizes and comment counts: invented offline, real in live read. They are read with the list when it changed (a pull request new, updated or at another head commit), and otherwise once they are ten minutes old (`PULLS_FACTS_SECONDS`), since a check finishing changes nothing in the list; Refresh reads them at once. A repository with nothing open is not asked. Facts about an older head commit are not shown.
 - [ ] "Needs a test": the chip, and "Needs a test first" in Sort (the rows carry no label). In the demo the chip keeps only Trio #9002 (its one started test is of an older commit, and the other was never started). Start a test on it and it drops out. Drafts never need one.
 - [ ] "Mine" (the signed-in person's pull requests) and "Hide drafts"; the Repository menu. All of it is in the address (`/?mine=1&needs=1&sort=needs`).
 - [ ] "Loop, Nocturne: no test set up yet (2 open)" folded at the bottom of `/`, and "No test set up" on `/p/loop/` and `/p/nocturne/`.
 - [ ] No Test button or "View only" on the rows: a test is started from the pull request's Agentic testing tab.
 - [ ] "No open pull requests match": `/?repo=nobody/nothing`.
-- [ ] Refresh twice within a minute: the second press reads nothing from GitHub, and the line says "Refreshed 20 seconds ago · Refresh" instead of "Updated …". The minute (`PULLS_REFRESH_COOLDOWN_SECONDS`) is per repository and shared by everyone: Refresh on `/p/nocturne/`, then on `/`, and `/` reads every repository but Nocturne's.
+- [ ] Refresh twice within a minute: the second press reads nothing from GitHub, and the line says "Refreshed 20 seconds ago · Refresh" instead of "Updated …". The minute (`PULLS_REFRESH_COOLDOWN_SECONDS`) is per repository and shared by everyone: Refresh on `/p/nocturne/`, then on `/all/`, and `/all/` reads every repository but Nocturne's.
 - [ ] "Showing the list as of 14:02. GitHub could not be reached": needs two browser sessions, because turning the outage on makes your own next page ask GitHub about you. In window 1 (a private window, as anyone) open `/`. In window 2 press "Simulate GitHub outage". In window 1 press Refresh, within ten minutes.
 
-**Search** (the box in the top bar; press `/` to reach it). It looks at saved pull requests, so open `/` first.
+**Search** (the box in the top bar; press `/` to reach it). It looks at saved pull requests, so open `/all/` first.
 - [ ] Words: `override` finds a title, `sample-contributor` an author, in any case. Open ones come first; closed ones are tagged.
 - [ ] `#9001` or `9001`: one saved pull request opens it; a number in two repositories lists both.
 - [ ] `Trio#9001`: that number in repositories called Trio (a fork's too); one opens at once. `nightscout/Trio#9001` is opened as its link would be.
@@ -123,8 +123,9 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
   - `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
-**Your repositories** (`/mine/`, as `example-dev`)
-- [ ] Your forks as chips, and their pull requests as rows. Shipped configuration: the Nocturne fork, "No test set up". Demo configuration: a hint under the list says starting Nocturne tests needs write access, and "Owning this fork does not count".
+**Your projects** (`/`, the home page; `/mine/` goes there)
+- [ ] The pull requests of every repository of the projects you may start tests in, and no others: as `example-dev`, Trio's; switch to `another-example` for Loop's. The filters, the sort and the pages work as on `/all/`.
+- [ ] Pages: with `PULLS_PAGE_SIZE=3` in `.env`, `/` shows three rows, "Page 1 of …" and Next; Next keeps the filters and the sort in its address.
 
 **One pull request** (`/pr/<owner>/<repo>/<number>/`) is a page of tabs under a pinned heading: Overview, Commits, Checks, Files changed, and Agentic testing (where a test is started). The heading's tab counts, the checks glyph and the diffstat come from GitHub; every tab keeps `?project=` from where it was opened.
 - [ ] Overview, the whole conversation: `example-dev`, `/pr/jwoglom/TandemKit/9004/?project=trio`. The description as GitHub renders it, two pushes with their checks (the earlier one as "Failed" linking to the Checks tab, the head one tagged "head" with an expandable list), a review that requested changes with "2 comments on the code", a comment with a checklist, a video and a screenshot, a folded bot comment, an approval. The Oldest first / Newest first switch is remembered in the browser.

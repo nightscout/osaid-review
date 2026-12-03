@@ -777,6 +777,10 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .who-approved::before { content: "\2713"; font: 700 12px/1 var(--glyph); color: var(--ok); }
 .who-changes::before { content: "\2715"; font: 400 12px/1 var(--glyph); color: var(--bad); }
 .who li.who-more { color: var(--muted); padding-left: calc(1.1em + 4px); }
+/* A list's pages: Previous, where you are, Next */
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; font-size: 13.5px; }
+.pager a { font-weight: 600; text-decoration: none; }
+.pager a:hover, .pager a:focus-visible { text-decoration: underline; }
 .prrow-agentic { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; font-size: 13px; }
 .label { display: inline-block; padding: 0 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 600 12px/1.6 var(--sans); }
 .rv { font: 600 13px/1.4 var(--sans); white-space: nowrap; }

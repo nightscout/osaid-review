@@ -285,9 +285,8 @@ PULLS_BACKGROUND_SYNC = env.bool("PULLS_BACKGROUND_SYNC", default=True)
 PULLS_SYNC_SECONDS = env.int("PULLS_SYNC_SECONDS", default=300)
 PULLS_KNOWN_REPO_SECONDS = env.int("PULLS_KNOWN_REPO_SECONDS", default=86400)  # fork resolution
 PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", default=60)
-PULLS_FORKS_SESSION_SECONDS = env.int(
-    "PULLS_FORKS_SESSION_SECONDS", default=600
-)  # "Your repositories"
+# Rows per page of a pull request list (`?page=`)
+PULLS_PAGE_SIZE = env.int("PULLS_PAGE_SIZE", default=50)
 
 # Starting runs. The stand-in driver of offline local mode moves a run on one step this often, and
 # takes its step names (and each strategy's own) from this file.

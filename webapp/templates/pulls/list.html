@@ -51,11 +51,18 @@
 {% include "pulls/_prrow.html" %}
 {% endfor %}
   </div>
+{% if page.has_other_pages %}
+  <nav class="pager" aria-label="Pages">
+{% if page.has_previous %}    <a href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.previous_page_number }}" rel="prev">&larr; Previous</a>
+{% else %}    <span></span>
+{% endif %}    <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.start_index }}–{{ page.end_index }} of {{ page.paginator.count }} pull requests</span>
+{% if page.has_next %}    <a href="?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}" rel="next">Next &rarr;</a>
+{% else %}    <span></span>
+{% endif %}  </nav>
+{% endif %}
 {% elif filters.active %}
   <p class="banner">No open pull requests match. <a href="{{ clear_url }}">Clear filters</a>.</p>
-{% elif project_bar_current == "all" %}
-  <p class="banner">No open pull requests in the projects with a test set up.</p>
-{% else %}
-  <p class="banner">No open pull requests.</p>
+{% elif empty %}
+  <p class="banner">{{ empty }}</p>
 {% endif %}
 {% endblock %}

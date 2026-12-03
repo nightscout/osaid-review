@@ -1,21 +1,22 @@
 import contextlib
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from django.conf import settings
+from django.core.paginator import Paginator
 from django.db.models import Case, Q, When
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_safe
 
-from accounts.access import project_decisions, user_token
-from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
+from accounts.access import project_decisions
+from github import GitHubUnavailable, NotFound, get_gateway
 from registry import describe, get_registry, repo_names
 
-from . import background, clock, listing, repositories, sync, text
+from . import background, listing, repositories, sync, text
 from .listing import Filters, make_row
-from .membership import Listings, Resolution, could_belong, resolve
+from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 
 # The one pattern a pasted link is matched against, whole. ASCII only: GitHub names are, and
@@ -25,7 +26,6 @@ PULL_LINK = re.compile(
     re.ASCII,
 )
 MAX_LINK_LENGTH = 300
-FORKS_KEY = "mine_forks"
 REFRESHED_KEY = "list_refreshed"  # a Refresh press within the cooldown, for the next page
 UNREACHABLE = "GitHub could not be reached just now."
 
@@ -77,10 +77,11 @@ def _refreshed_note(request: HttpRequest) -> str:
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
-    """The open pull requests of every project with a test set up (`/`), or of one project
+    """The open pull requests of every project with a test set up (`/all/`), or of one project
     (`/p/<key>/`): one row per pull request, however many projects list its repository. A
-    project with no test adds nothing to a worklist, so `/` leaves its rows out (its own page
-    lists them). `/` still reads its repositories, so that search finds their pull requests."""
+    project with no test adds nothing to a worklist, so `/all/` leaves its rows out (its own
+    page lists them). `/all/` still reads its repositories, so that search finds their pull
+    requests."""
     registry = get_registry()
     if key is None:
         projects = list(registry.projects)
@@ -89,7 +90,83 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
             projects = [registry.project(key)]
         except KeyError:
             raise Http404("No such project.") from None
+    return _list_page(
+        request,
+        projects,
+        tested=projects if key else [p for p in projects if p.strategies],
+        current=key or "all",
+        only_tested=key is None,
+        empty=(
+            "No open pull requests in the projects with a test set up."
+            if key is None
+            else "No open pull requests."
+        ),
+    )
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def mine(request: HttpRequest) -> HttpResponse:
+    """Your projects, the home page (`/`): the open pull requests of every repository of each
+    project you may start tests in (its access rule, as decided at sign-in and kept in the
+    session), and of nothing else."""
+    registry = get_registry()
+    try:
+        decisions = project_decisions(request)
+    except GitHubUnavailable:
+        return render(
+            request,
+            "pulls/list.html",
+            {
+                **_list_context(request, "mine"),
+                "notice": f"{UNREACHABLE} Your projects are not listed.",
+            },
+        )
+    yours = [
+        p
+        for p in registry.projects
+        if p.strategies and decisions.get(p.key) is not None and decisions[p.key].allowed
+    ]
+    return _list_page(
+        request,
+        yours,
+        tested=yours,
+        current="mine",
+        only_tested=True,
+        empty=(
+            "No open pull requests in the projects you may start tests in."
+            if yours
+            else "You may not start tests in any project."
+        ),
+    )
+
+
+def _list_context(request: HttpRequest, current: str) -> dict:
+    return {
+        "title": "Pull requests",
+        "project_bar_current": current,
+        "rows": [],
+        "page": None,
+        "filters": Filters.from_query(request.GET),
+        "sorts": listing.SORTS,
+        "repo_options": [],
+        "clear_url": request.path,
+    }
+
+
+def _list_page(
+    request: HttpRequest,
+    projects: list,
+    *,
+    tested: list,
+    current: str,
+    only_tested: bool,
+    empty: str,
+) -> HttpResponse:
+    """A list of open pull requests over `projects`, filtered, sorted and cut into pages of
+    PULLS_PAGE_SIZE rows (`?page=`, kept with the filters in the page links). Where the
+    background sync runs, it reads only the database."""
     gateway = get_gateway()
+    registry = get_registry()
     listings = Listings.load(registry, gateway)
     filters = Filters.from_query(request.GET)
     repos = listing.shown_repos(projects, listings, filters)
@@ -99,7 +176,6 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     if not background.running():  # where a thread keeps them fresh, the page only reads
         sync.refresh(repos, gateway=gateway)
 
-    tested = projects if key else [p for p in projects if p.strategies]
     everything = listing.shown_repos(tested, listings, Filters())
     rows = listing.build_rows(
         projects,
@@ -109,27 +185,29 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
         _login(request),
         listing.open_pulls(repos),
     )
-    if key is None:
+    if only_tested:
         rows = [row for row in rows if row.has_strategy]
+    page = Paginator(rows, settings.PULLS_PAGE_SIZE).get_page(request.GET.get("page"))
+    rest = request.GET.copy()
+    rest.pop("page", None)
     return render(
         request,
         "pulls/list.html",
         {
-            "title": "Pull requests",
-            "project_bar_current": key or "all",
-            "rows": rows,
-            "filters": filters,
-            "sorts": listing.SORTS,
+            **_list_context(request, current),
+            "rows": page.object_list,
+            "page": page,
+            "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
             "repo_clash": listing.repo_clash(rows, everything),
             "notice": _notice(repos),
             "updated": _refreshed_note(request) or _updated(repos),
-            "clear_url": request.path,
+            "empty": empty,
         },
     )
 
 
-# ---------------------------------------------------------------- your repositories
+# ---------------------------------------------------------------- opening a pull request by link
 
 
 @dataclass
@@ -183,107 +261,6 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
     return HttpResponseRedirect(pr.path)
 
 
-@dataclass(frozen=True)
-class Fork:
-    """One of the person's forks that belongs to a project, as a chip above the list."""
-
-    repo: str
-    parent: str
-    readable: bool  # False: private, and osaid-review is not installed on it
-
-
-def _cached_forks(request: HttpRequest, force: bool) -> list[RepoInfo] | None:
-    session = request.session
-    stored = session.get(FORKS_KEY)
-    if force or not isinstance(stored, dict) or stored.get("login") != _login(request):
-        return None
-    if (
-        not 0
-        <= clock.now().timestamp() - float(stored.get("at", 0))
-        < (settings.PULLS_FORKS_SESSION_SECONDS)
-    ):
-        return None
-    try:
-        forks = [RepoInfo(**row) for row in stored["forks"]]
-    except (KeyError, TypeError):
-        return None
-    # the session keeps JSON, so the parents come back as a list
-    return [f if f.parents is None else replace(f, parents=tuple(f.parents)) for f in forks]
-
-
-def _own_forks(request: HttpRequest, gateway, force: bool) -> list[RepoInfo]:
-    """The person's own forks, from GitHub or from the session (kept for ten minutes). Raises
-    GitHubUnavailable."""
-    cached = _cached_forks(request, force)
-    if cached is not None:
-        return cached
-    forks = gateway.user_forks(_login(request), user_token(request))
-    request.session[FORKS_KEY] = {
-        "login": _login(request),
-        "at": clock.now().timestamp(),
-        "forks": [asdict(f) for f in forks],
-    }
-    return forks
-
-
-def _forks(request: HttpRequest, gateway, force: bool) -> dict:
-    """The person's forks that belong to a project, and their open pull requests as one list."""
-    registry = get_registry()
-    decisions = project_decisions(request)
-    login = _login(request)
-    listings = Listings.load(registry, gateway)
-    infos = sorted(_own_forks(request, gateway, force), key=lambda f: f.full_name.lower())
-    # Only the forks that can belong are looked up: GitHub named each one's parents with it, so
-    # the others (all of them, when no project takes forks) cost nothing
-    resolved = [
-        resolve(info.full_name, known=info, listings=listings, gateway=gateway)
-        for info in infos
-        if could_belong(info, listings)
-    ]
-    inside = [res for res in resolved if res.members]
-    readable = [res.repo for res in inside if res.readable]
-    held = None
-    if force:  # the Refresh button
-        held = sync.press_refresh(readable, gateway=gateway)
-    else:
-        sync.refresh(readable, gateway=gateway)
-    pulls = listing.open_pulls(readable)
-    rows = []
-    for res in inside:
-        if res.readable:
-            members = list(res.members)
-            rows += [
-                make_row(pr, members, registry, decisions, login)
-                for pr in pulls.get(res.repo.lower(), [])
-            ]
-    rows = listing.ordered(listing.with_needs(rows), listing.DEFAULT_SORT)
-    reasons = dict.fromkeys(
-        cell.action.reason for row in rows for cell in row.cells if cell.action.kind == "view_only"
-    )
-    return {
-        "forks": [Fork(res.repo, res.parent, res.readable) for res in inside],
-        "parent_clash": repo_names.clashing(res.parent for res in inside),
-        "rows": rows,
-        "repo_clash": listing.repo_clash(rows),
-        "reasons": list(reasons),
-        "notice": _notice(readable),
-        "refreshed": _refreshed(held) if held is not None else "",
-    }
-
-
-@require_http_methods(["GET", "HEAD", "POST"])
-def mine(request: HttpRequest) -> HttpResponse:
-    """The pull requests in the person's own forks that belong to a project."""
-    context = {
-        "title": "Your repositories",
-        "project_bar_current": "mine",
-        "install_url": describe.install_url(),
-    }
-    try:
-        context.update(_forks(request, get_gateway(), request.method == "POST"))
-    except GitHubUnavailable:
-        context["forks_unavailable"] = f"{UNREACHABLE} Your repositories are not listed."
-    return render(request, "pulls/mine.html", context)
 
 
 # ---------------------------------------------------------------- search

@@ -376,7 +376,7 @@ base_ref = "main"
 labels = ["reports"]
 updated_hours_ago = 8
 
-# In forks: reached through "Your repositories"
+# In forks: reached by their link (the search box), which saves them
 [[pulls]]
 repo = "example-dev/Trio"
 number = 12
