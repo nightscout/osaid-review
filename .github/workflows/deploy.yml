@@ -1,5 +1,6 @@
-# A push to main deploys prod: test, build and push the image, migrate with the manage job,
-# switch the container to the new image, smoke-test /healthz, and roll back on failure. Changes
+# A push to main deploys prod: test, build and push the image, migrate with the manage job, run
+# housekeeping with it, switch the container to the new image, smoke-test /healthz, and roll back
+# on failure. Once the new image serves, the scheduled housekeeping job moves to it too. Changes
 # reach main only by pull request with passing checks, which is the prod gate.
 # Secrets and variables live in the GitHub environment "prod"; infra/scripts/sync_github_secrets.sh
 # fills them from Terraform's outputs (docs/deployment.md).
@@ -47,6 +48,9 @@ jobs:
       SCW_CONTAINER_URL: ${{ vars.SCW_CONTAINER_URL }}
       SCW_REGISTRY_ENDPOINT: ${{ vars.SCW_REGISTRY_ENDPOINT }}
       SCW_JOB_DEFINITION_ID: ${{ vars.SCW_JOB_DEFINITION_ID }}
+      # Optional: the scheduled housekeeping job, once Terraform has made it and
+      # sync_github_secrets.sh has set it
+      SCW_HOUSEKEEPING_JOB_DEFINITION_ID: ${{ vars.SCW_HOUSEKEEPING_JOB_DEFINITION_ID }}
     steps:
       # The environment's branch policy enforces this too; this is a second guard.
       - name: deploy only from main
@@ -102,6 +106,7 @@ jobs:
         run: |
           echo "container=${SCW_CONTAINER_ID##*/}" >> "$GITHUB_OUTPUT"
           echo "job=${SCW_JOB_DEFINITION_ID##*/}" >> "$GITHUB_OUTPUT"
+          echo "housekeeping=${SCW_HOUSEKEEPING_JOB_DEFINITION_ID##*/}" >> "$GITHUB_OUTPUT"
 
       # A previous failed deploy can leave the container in a transient state for a minute or
       # two; `update` rejects requests then. Poll up to 5 minutes.
@@ -214,6 +219,36 @@ jobs:
           echo "timed out waiting for migrations" >&2
           exit 1
 
+      # manage.py housekeeping, with the new code and schema, before the container switches: the
+      # app reads where the GitHub Apps are installed and each project's discovered repositories
+      # from what it saves (webapp/housekeeping). Through the manage job, so it works before the
+      # scheduled job exists. A GitHub outage is recorded and does not fail it; a bug does.
+      - name: run housekeeping
+        run: |
+          RUN_ID=$(scw jobs definition start ${{ steps.ids.outputs.job }} \
+            startup-command.0=/app/deploy/entrypoint.sh startup-command.1=python \
+            startup-command.2=manage.py startup-command.3=housekeeping \
+            region=${SCW_DEFAULT_REGION} -o json | jq -r '.job_runs[0].id')
+          echo "housekeeping run: $RUN_ID"
+          for i in $(seq 1 100); do
+            JSON=$(scw jobs run get "$RUN_ID" region=${SCW_DEFAULT_REGION} -o json)
+            STATE=$(echo "$JSON" | jq -r '.state')
+            echo "state=$STATE (attempt $i)"
+            case "$STATE" in
+              succeeded)
+                exit 0
+                ;;
+              failed|canceled|internal_error|interrupted)
+                echo "$JSON" | jq '{state, reason, exit_code, error_message}' >&2
+                echo "housekeeping failed; see the run's logs in Cockpit (docs/deployment.md)" >&2
+                exit 1
+                ;;
+            esac
+            sleep 10
+          done
+          echo "timed out waiting for housekeeping" >&2
+          exit 1
+
       - name: update container image
         id: update
         run: |
@@ -262,6 +297,15 @@ jobs:
             sleep 10
           done
           exit 1
+
+      # Only now that the new image serves: the scheduled job runs what the container runs, and a
+      # failed deploy leaves it where it was.
+      - name: point housekeeping job at new image
+        if: steps.ids.outputs.housekeeping != ''
+        run: |
+          scw jobs definition update ${{ steps.ids.outputs.housekeeping }} \
+            image-uri="${{ steps.sha.outputs.image }}" \
+            region=${SCW_DEFAULT_REGION}
 
       # The image was switched and then the deploy or the smoke test failed: restore the previous
       # image so prod keeps serving. The job still fails, for visibility.

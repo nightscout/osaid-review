@@ -13,7 +13,8 @@ one environment: prod, deployed from `main`.
 | Its images | Container Registry namespace `osaid-review-prod` | `modules/container` |
 | The database, and the cache of GitHub's replies (table `osaid_review_cache`) | Serverless SQL Database (PostgreSQL), scales to zero | `modules/sql_database` |
 | Run reports, `reports/<run id>/report.html` | Private bucket `osaid-review-reports-prod`, served only through the app's gated view | `modules/bucket` |
-| Migrations before each deploy, and management commands by hand | Serverless Job `osaid-review-prod-manage`, no schedule | `modules/job` |
+| Migrations and housekeeping before each deploy, and management commands by hand | Serverless Job `osaid-review-prod-manage`, no schedule | `modules/job` |
+| `manage.py housekeeping` every 6 hours (where the Apps are installed, each project's `.gitmodules`) | Serverless Job `osaid-review-prod-housekeeping`, at 00:17, 06:17, 12:17 and 18:17 UTC | `modules/job` |
 | Every secret the container gets, also read by the job | Secret Manager, `/osaid-review-prod/` | `modules/secrets` |
 | The app's Prometheus metrics, pushed by each gunicorn worker | Cockpit data source `osaid-review-prod-app`, 31 days, and a push-only token | `modules/service` |
 | Identities | IAM applications `osaid-review-prod-runtime` (bucket objects, database), `osaid-review-prod-ci` (registry, container, job) and `osaid-review-terraform` | `modules/iam_app`, `bootstrap/` |
@@ -39,9 +40,11 @@ URL in its query string.
   succeeded, so code goes out before the settings that configure it. It can be run by hand on
   `main` (with `replace` to rotate a key).
 - `deploy.yml`: a push to `main` outside `docs/`, `infra/`, Markdown and the kit runs the tests,
-  builds and pushes the image, points the manage job at it and runs it (migrations), switches the
-  container, waits for it, and checks `/healthz`. If the switch or the check fails, the container
-  and the job go back to the previous image. It can be run by hand, for any commit on `main`.
+  builds and pushes the image, points the manage job at it and runs it (migrations), runs
+  housekeeping with it, switches the container, waits for it, and checks `/healthz`. If the switch
+  or the check fails, the container and the job go back to the previous image. Once the new image
+  serves, the scheduled housekeeping job moves to it too. It can be run by hand, for any commit
+  on `main`.
 
 Both deploying workflows use the GitHub environment `prod`, which accepts only `main`.
 
@@ -71,8 +74,8 @@ environment):
 
 Environment `prod`, read by `deploy.yml`, all set by `sync_github_secrets.sh` from Terraform's
 outputs: the secrets `SCW_ACCESS_KEY` and `SCW_SECRET_KEY` (the deploy identity), and the
-variables `SCW_DEFAULT_REGION`, `SCW_CONTAINER_ID`, `SCW_CONTAINER_URL`, `SCW_REGISTRY_ENDPOINT`
-and `SCW_JOB_DEFINITION_ID`.
+variables `SCW_DEFAULT_REGION`, `SCW_CONTAINER_ID`, `SCW_CONTAINER_URL`, `SCW_REGISTRY_ENDPOINT`,
+`SCW_JOB_DEFINITION_ID` and `SCW_HOUSEKEEPING_JOB_DEFINITION_ID`.
 
 Terraform generates the rest: Django's `SECRET_KEY`, the Fernet `SESSION_TOKEN_KEY` (replacing it
 signs everyone out), the database's credentials and the bucket's keys. They are in the state,
@@ -321,6 +324,46 @@ settings.
 **Cost**: the container is up around the clock (`min_scale = 1`), so it is most of the bill. A
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
 and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
+
+## Housekeeping
+
+`manage.py housekeeping` (`webapp/housekeeping/`) asks GitHub what changes rarely and saves it in
+the database, which the app then reads as the truth. No page asks GitHub for any of it. The
+steps run in order, each on its own:
+
+| Step | What it saves | Read by |
+|---|---|---|
+| `installations` | Every installation of each connection's GitHub App: one listing per App (`GET /app/installations`), and the repository list of an installation on selected repositories | The token that reads a repository or organisation, and how an access rule is checked (`github.live.token_for`) |
+| `discovery` | Each project's discovered repositories, from its root's `.gitmodules` on its base branch | Every list of a project's repositories (`pulls.discovery`) |
+| `home_reads_public` | Whether App A's home installation reads a public repository it is not installed on, probed on up to three of the projects' own repositories | `token_for`: if it does, the home installation reads every repository App A is not installed on, and GitHub answers 404 for a private one; if not, `GITHUB_READ_TOKEN` does |
+| `sessions` | Expired sessions deleted (`clearsessions`) | |
+
+A step that GitHub fails (an outage, a refusal) keeps what the previous run saved and does not stop
+the others, and the run still succeeds, so an outage never blocks a deploy. A step that fails for
+any other reason is a bug: the other steps still run, then the run fails, and so does the deploy.
+Each run is a row in `housekeeping_run`, with every step's outcome, and a line per step in the
+job's log.
+
+It runs:
+
+- **every 6 hours**, as the Serverless Job `osaid-review-prod-housekeeping` (`housekeeping_schedule`
+  of `modules/service`);
+- **in each deploy**, through the manage job, after the migrations and before the container
+  switches, so new code never serves before the state it reads exists;
+- **by hand**, when something changed that should not wait for the next run, for example App A
+  newly installed somewhere, or a new submodule:
+
+  ```sh
+  scw jobs definition start <housekeeping job uuid> region=fr-par
+  ```
+
+  The job's UUID is the part of `SCW_HOUSEKEEPING_JOB_DEFINITION_ID` after the `/`. One step on
+  its own: add `startup-command.0=/app/deploy/entrypoint.sh startup-command.1=python
+  startup-command.2=manage.py startup-command.3=housekeeping startup-command.4=installations`.
+
+A project or an extra repository added to `webapp/config/projects.toml` is listed at once: only
+what `.gitmodules` names waits for a run. Locally, `seed_demo` (both `run_local_*.sh` scripts) runs
+housekeeping first.
 
 ## Metrics
 

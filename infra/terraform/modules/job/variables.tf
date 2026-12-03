@@ -66,3 +66,15 @@ variable "timeout" {
   type        = string
   default     = "15m"
 }
+
+variable "cron_schedule" {
+  description = "Run on this schedule (crontab, in cron_timezone). Empty: only when started."
+  type        = string
+  default     = ""
+}
+
+variable "cron_timezone" {
+  description = "The time zone of cron_schedule."
+  type        = string
+  default     = "Etc/UTC"
+}

@@ -45,6 +45,8 @@ INSTALLED_APPS = [
     "pulls",
     "runs",
     "autofill",
+    # What manage.py housekeeping learns from GitHub every 6 hours, which the app reads as the truth
+    "housekeeping",
 ]
 
 MIDDLEWARE = [

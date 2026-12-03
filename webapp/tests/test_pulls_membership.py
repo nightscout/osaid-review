@@ -14,6 +14,7 @@ from tests.pulls_helpers import (
     NO_LOOP_TEST,
     PRIVATE_FORKS_ON,
     Spy,
+    discover,
     gateway_from,
     shipped_data,
     with_private_kit,
@@ -41,7 +42,10 @@ def spy(db, use_gateway):
         # A fork whose parent is private
         {"full_name": "example-dev/fork-of-hidden", "parent": "example-dev/private-kit"},
     ]
-    return use_gateway(Spy(gateway_from(data)))
+    spy = use_gateway(Spy(gateway_from(data)))
+    discover()  # housekeeping, as before any page in a deployment
+    spy.calls.clear()
+    return spy
 
 
 def members(resolution):

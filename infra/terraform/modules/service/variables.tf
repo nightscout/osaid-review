@@ -221,3 +221,9 @@ variable "metrics_push_seconds" {
   type        = number
   default     = 60
 }
+
+variable "housekeeping_schedule" {
+  description = "When manage.py housekeeping runs (crontab, UTC). Off the hour, so it does not meet other jobs."
+  type        = string
+  default     = "17 */6 * * *"
+}

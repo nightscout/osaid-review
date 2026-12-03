@@ -1,7 +1,6 @@
-# A Serverless Job definition that runs the app image with the container's environment. It has
-# no schedule: deploy.yml starts it once per deploy to migrate (deploy/entrypoint.sh migrate),
-# and an operator can start it for any management command (docs/deployment.md). deploy.yml
-# points image_uri at each new image, so Terraform ignores it after creation.
+# A Serverless Job definition that runs the app image with the container's environment: on a
+# schedule (cron_schedule), or only when started (deploy.yml, or an operator: docs/deployment.md).
+# deploy.yml points image_uri at each new image, so Terraform ignores it after creation.
 
 resource "scaleway_job_definition" "this" {
   name                   = var.name
@@ -17,6 +16,14 @@ resource "scaleway_job_definition" "this" {
   # What Scaleway reports when none is given; said here so plans do not show it as a change.
   retry_policy {
     max_retries = 0
+  }
+
+  dynamic "cron" {
+    for_each = var.cron_schedule != "" ? [var.cron_schedule] : []
+    content {
+      schedule = cron.value
+      timezone = var.cron_timezone
+    }
   }
 
   dynamic "secret_reference" {

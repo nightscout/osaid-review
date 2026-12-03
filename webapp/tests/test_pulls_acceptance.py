@@ -9,6 +9,7 @@ from tests.pulls_helpers import (
     WITH_SECOND_STRATEGY,
     Spy,
     body,
+    discover,
     gateway_from,
     listed_tests,
     shipped_data,
@@ -25,7 +26,7 @@ def _loop_without_a_strategy(use_registry):
 
 
 @pytest.fixture
-def spy(use_gateway):
+def spy(db, use_gateway):
     data = shipped_data()
     data["repos"] += [
         # a fork of Trio's copy of a library that Loop's copy was forked from
@@ -39,7 +40,10 @@ def spy(use_gateway):
             "author": "example-dev",
         }
     ]
-    return use_gateway(Spy(gateway_from(data)))
+    spy = use_gateway(Spy(gateway_from(data)))
+    discover()  # housekeeping, as before any page in a deployment
+    spy.calls.clear()
+    return spy
 
 
 def page(client, path):

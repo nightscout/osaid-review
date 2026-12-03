@@ -247,6 +247,6 @@ jobs:
       # If any of these changed, rerun infra/scripts/sync_github_secrets.sh.
       - name: print non-sensitive outputs
         run: |
-          for o in project_id container_id container_url registry_endpoint manage_job_definition_id public_url custom_domain_url domain_registered reports_bucket_name; do
+          for o in project_id container_id container_url registry_endpoint manage_job_definition_id housekeeping_job_definition_id public_url custom_domain_url domain_registered reports_bucket_name; do
             echo "$o=$(terraform output -raw "$o")"
           done

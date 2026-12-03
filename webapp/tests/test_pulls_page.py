@@ -11,6 +11,7 @@ from tests.pulls_helpers import (
     WITH_SECOND_STRATEGY,
     Spy,
     body,
+    discover,
     form_card,
     gateway_from,
     listed_tests,
@@ -28,7 +29,7 @@ def _loop_without_a_strategy(use_registry):
 
 
 @pytest.fixture
-def spy(use_gateway):
+def spy(db, use_gateway):
     data = shipped_data()
     data["pulls"] += [
         {
@@ -43,7 +44,10 @@ def spy(use_gateway):
         },
         {"repo": "nightscout/nocturne", "number": 9102, "title": "No description", "author": "x"},
     ]
-    return use_gateway(Spy(gateway_from(data)))
+    spy = use_gateway(Spy(gateway_from(data)))
+    discover()  # housekeeping, as before any page in a deployment
+    spy.calls.clear()
+    return spy
 
 
 def page(client, path, status=200):

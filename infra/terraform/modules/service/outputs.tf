@@ -52,6 +52,10 @@ output "manage_job_definition_id" {
   value = module.manage_job.job_definition_id
 }
 
+output "housekeeping_job_definition_id" {
+  value = module.housekeeping_job.job_definition_id
+}
+
 output "reports_bucket_name" {
   value = module.reports_bucket.name
 }

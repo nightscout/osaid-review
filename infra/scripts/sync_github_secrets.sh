@@ -65,5 +65,6 @@ set_var SCW_CONTAINER_ID      "$(val container_id)"
 set_var SCW_CONTAINER_URL     "$(val container_url)"
 set_var SCW_REGISTRY_ENDPOINT "$(val registry_endpoint)"
 set_var SCW_JOB_DEFINITION_ID "$(val manage_job_definition_id)"
+set_var SCW_HOUSEKEEPING_JOB_DEFINITION_ID "$(val housekeeping_job_definition_id)"
 
 echo "done. The app: $(val public_url)"
