@@ -289,6 +289,11 @@ path but never the query string:
 request GET /pulls/<project>/ 200 in 21534 ms; db 312 queries 4012 ms, 8 new connections 412 ms; github 121 calls 15230 ms
 ```
 
+With the database pool, "new connections" counts the connections taken from the pool, and its
+time says whether one had to be opened (most of a second on Serverless SQL) or was there already
+(a health check). The background sync logs a line of the same shape per run (`pull request sync
+synced: 31 repositories in …`).
+
 GitHub calls are logged at INFO when they fail or answer 400 or more, with their duration
 (`github GET /repos/<owner>/<repo>/installation -> 404 in 412 ms`); the others are at DEBUG
 (`LOG_LEVEL=DEBUG`). Pool threads count towards the request they work for, so the GitHub time can
@@ -324,6 +329,30 @@ settings.
 **Cost**: the container is up around the clock (`min_scale = 1`), so it is most of the bill. A
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
 and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
+
+## Keeping the lists fresh
+
+Pages read the projects' pull requests from the database; they do not wait for GitHub.
+
+- **The background sync** (`webapp/pulls/background.py`): a thread in each gunicorn worker syncs
+  every repository of every project when the worker starts, every 5 minutes
+  (`PULLS_SYNC_SECONDS`), and as soon as someone signs in. Each list is read with its ETag, so
+  an unchanged one is a free 304; a pull request's facts (checks, reviews, sizes) are read again
+  when the list changed or they are 10 minutes old. Every worker of every instance has a thread,
+  and one sync at a time is enough: a run takes a lease (`housekeeping_fact`,
+  `pulls_sync:running_until`, at most 6 minutes) and the others skip; a scheduled run is skipped
+  too when another one finished less than an interval ago. The Refresh button still reads the
+  repositories shown, at once. `PULLS_BACKGROUND_SYNC=false` turns the thread off, and pages
+  then read what is stale themselves, as `runserver` and the tests do.
+- **GitHub sees at most 5 requests in flight** from a worker, from every thread together
+  (`github.client.MAX_IN_FLIGHT`); the repositories are read by one pool of 5 threads per
+  worker, kept for its life.
+- **A pool of database connections** per worker (Django's, on psycopg_pool): `DB_POOL_MIN_SIZE`
+  (1), `DB_POOL_MAX_SIZE` (12), `DB_POOL_TIMEOUT` (10 s to wait for a free one) and
+  `DB_POOL_MAX_IDLE` (an idle one is closed after 300 s). `DB_POOL=false` goes back to a
+  connection kept a minute per thread. Each connection is checked before use, since Serverless
+  SQL may drop an idle one. The sync runs every 5 minutes, so the database seldom scales to zero
+  while a container is up.
 
 ## Housekeeping
 
@@ -384,7 +413,8 @@ so sum over `instance`:
 | `osaid_http_request_duration_seconds{method,route}` | Histogram of the time to answer, middleware included. |
 | `osaid_http_request_db_queries_total{route}`, `osaid_http_request_db_seconds_total{route}` | Database queries made for requests, and their time. |
 | `osaid_http_request_github_calls_total{route}`, `osaid_http_request_github_seconds_total{route}` | Calls to GitHub made for requests, and their time. |
-| `osaid_db_connections_opened_total`, `osaid_db_connect_seconds` | New database connections, and a histogram of the time to open one. |
+| `osaid_db_connections_opened_total`, `osaid_db_connect_seconds` | Database connections taken (from the pool, or opened), and a histogram of the time to get one. |
+| `osaid_background_sync_seconds{outcome}` | Histogram of one background sync's time, `synced` or `failed`. |
 | `osaid_github_requests_total{method,endpoint,status}` | Every call to GitHub. `endpoint` is the API path with names and numbers replaced (`/repos/:owner/:repo/installation`); `[download]` and `[media]` are the hosts downloads and images come from; `status="none"` is no answer. |
 | `osaid_github_request_duration_seconds{method,endpoint}` | Histogram of one call's time. |
 | `process_*`, `python_*` | prometheus_client's own: memory, CPU, open files, garbage collection. |

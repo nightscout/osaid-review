@@ -45,10 +45,10 @@ class Decision:
 
 
 def user_token(request: HttpRequest) -> str | None:
-    """The person's GitHub token, for the permission rule and "Your repositories" and for
-    nothing else. Real sign-in keeps it encrypted in the session (accounts.session_token).
-    Signed in as the GitHub CLI's account (personal.signs_in_as_gh), it is the CLI's token. The
-    invented people of local mode have none. Never log it, show it, or hand it to a driver."""
+    """The person's GitHub token, for the permission rule and for nothing else. Real sign-in
+    keeps it encrypted in the session (accounts.session_token). Signed in as the GitHub CLI's
+    account (personal.signs_in_as_gh), it is the CLI's token. The invented people of local mode
+    have none. Never log it, show it, or hand it to a driver."""
     if personal.signs_in_as_gh():
         try:
             return personal.personal_token() or None

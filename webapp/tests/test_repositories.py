@@ -42,7 +42,7 @@ def spy(db, use_gateway, clock):
     return use_gateway(Spy(gateway_from(shipped_data())))
 
 
-def page(client, path="/"):
+def page(client, path="/all/"):
     response = client.get(path)
     assert response.status_code == 200, path
     html = body(response)
@@ -116,19 +116,6 @@ def test_a_repository_read_teaches_its_id(spy):
     assert resolution.members and spy.count("get_repo") == 1
     row = Repository.objects.get(full_name=NOCTURNE)
     assert row.github_id == NOCTURNE_ID and row.resolved_at is not None
-
-
-def test_the_forks_query_teaches_the_ids_of_the_forks(local_client, spy):
-    page(local_client, "/mine/")
-    forks = dict(
-        Repository.objects.filter(full_name__startswith="example-dev/").values_list(
-            "full_name", "github_id"
-        )
-    )
-    gateway = spy.inner
-    assert forks == {name: gateway.get_repo(name).github_id for name in forks}
-    assert forks and None not in forks.values()
-    assert spy.count("get_repo") == 0  # the forks query said it all
 
 
 # ---------------------------------------------------------------- one name, one row
@@ -205,7 +192,7 @@ def test_a_renamed_repository_keeps_its_row_and_its_old_addresses_redirect(
     local_client, use_gateway, clock
 ):
     use_gateway(gateway_from(shipped_data()))
-    page(local_client, "/")
+    page(local_client, "/all/")
     before = Repository.objects.get(full_name=OMNIPOD)
     pull = PullRequest.objects.get(repository=before, number=9005)
     assert before.github_id == OMNIPOD_ID
@@ -214,7 +201,7 @@ def test_a_renamed_repository_keeps_its_row_and_its_old_addresses_redirect(
 
     spy = use_gateway(Spy(gateway_from(renamed_data())))
     clock.advance(181)  # the lists are read again: GitHub answers under the new name
-    html = page(local_client, "/")
+    html = page(local_client, "/all/")
     row = Repository.objects.get(github_id=OMNIPOD_ID)
     assert (row.pk, row.full_name) == (before.pk, RENAMED)
     assert list(row.names.values_list("name", flat=True)) == [OMNIPOD]
@@ -224,7 +211,7 @@ def test_a_renamed_repository_keeps_its_row_and_its_old_addresses_redirect(
     assert f"/pr/{OMNIPOD}/" not in html
     assert TestRun.objects.get(pk=run.pk).repo == OMNIPOD  # a run keeps what it tested
     # the filter names it as it is called now (from the page after the one that learned it)
-    options = re.findall(r"<option\b[^>]*>", page(local_client, "/"))
+    options = re.findall(r"<option\b[^>]*>", page(local_client, "/all/"))
     assert any(f'value="{RENAMED}"' in tag for tag in options)
     assert not any(f'value="{OMNIPOD}"' in tag for tag in options)
 
@@ -239,13 +226,13 @@ def test_a_renamed_repository_keeps_its_row_and_its_old_addresses_redirect(
     assert RENAMED in overview and "Pod status wording" in overview
     assert page(local_client, f"/pr/{RENAMED}/9005/testing/?project=trio")
     for name in (OMNIPOD, RENAMED):  # the list narrowed to it, by either name
-        narrowed = page(local_client, f"/?repo={name}")
+        narrowed = page(local_client, f"/all/?repo={name}")
         assert f"/pr/{RENAMED}/9005/" in narrowed and f"/pr/{TRIO}/" not in narrowed
 
     # read under its name now from here on: GitHub has nothing to redirect
     spy.reset()
     clock.advance(181)
-    page(local_client, "/")
+    page(local_client, "/all/")
     listed = [c[1] for c in spy.calls if c[0] == "list_open_pulls"]
     assert RENAMED in listed and OMNIPOD not in listed
 
@@ -292,8 +279,8 @@ def test_no_page_puts_a_repositorys_id_in_a_link_or_a_form(local_client, use_gat
     from tests.follow_helpers import make_run as run_of
 
     use_gateway(gateway_from(shipped_data()))
+    page(local_client, "/all/")
     page(local_client, "/")
-    page(local_client, "/mine/")
     known = {
         str(i)
         for i in Repository.objects.exclude(github_id=None).values_list("github_id", flat=True)
@@ -302,10 +289,10 @@ def test_no_page_puts_a_repositorys_id_in_a_link_or_a_form(local_client, use_gat
     user = get_user_model().objects.get(username="example-dev")
     run = run_of(user, PullRequest.objects.get(number=9005), state="completed")
     paths = [
-        "/",
+        "/all/",
         "/p/trio/",
-        f"/?repo={OMNIPOD}",
-        "/mine/",
+        f"/all/?repo={OMNIPOD}",
+        "/",
         "/search/?q=pod",
         f"/pr/{OMNIPOD}/9005/",
         f"/pr/{OMNIPOD}/9005/commits/",

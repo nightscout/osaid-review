@@ -213,13 +213,13 @@ def test_the_project_bar_lists_every_project_and_marks_the_current_one():
     request = RequestFactory().get("/")
     html = render_to_string("partials/project_bar.html", {"project_bar_current": "loop"}, request)
     assert re.findall(r"<a [^>]*>([^<]*)</a>", html) == [
+        "Your projects",
         "All projects",
         "Trio",
         "Loop",
         "Nocturne",
-        "Your repositories",
     ]
     assert 'href="/p/loop/" class="here" aria-current="page"' in html
     assert html.count('class="here"') == 1
-    assert 'href="/"' in html
-    assert 'href="/mine/"' in html
+    assert 'href="/">Your projects' in html
+    assert 'href="/all/">All projects' in html

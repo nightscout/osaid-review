@@ -36,6 +36,13 @@ API_URL = "https://api.github.com"
 API_HOST = "api.github.com"
 
 
+# At most this many requests to GitHub's API in flight at once in this process, from every
+# thread together (the request threads, the pull request pool, the background sync). A call
+# waits for a slot; its timing starts once it has one.
+MAX_IN_FLIGHT = 5
+_in_flight = threading.BoundedSemaphore(MAX_IN_FLIGHT)
+
+
 def _download_label(parts) -> str:
     """What a download's call is counted as: its API path, or "[download]" for the blob host
     GitHub redirects to (whose path and query are a pre-signed credential)."""
@@ -165,17 +172,18 @@ class GitHubClient:
             all_headers["Authorization"] = f"Bearer {token}"
         for _ in range(MAX_REDIRECTS + 1):
             logged = urlsplit(url).path
-            started = time.perf_counter()
             try:
-                response = self._session().request(
-                    method,
-                    url,
-                    params=params,
-                    headers=all_headers,
-                    json=json,
-                    timeout=TIMEOUT,
-                    allow_redirects=False,
-                )
+                with _in_flight:
+                    started = time.perf_counter()
+                    response = self._session().request(
+                        method,
+                        url,
+                        params=params,
+                        headers=all_headers,
+                        json=json,
+                        timeout=TIMEOUT,
+                        allow_redirects=False,
+                    )
             except requests.RequestException as exc:
                 took = time.perf_counter() - started
                 timing.record_github(method, logged, None, took)
@@ -264,21 +272,23 @@ class GitHubClient:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         for _ in range(MAX_REDIRECTS + 1):
             parts = urlsplit(url)
-            started = time.perf_counter()
             try:
-                response = self._session().request(
-                    "GET",
-                    url,
-                    headers={
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                        "User-Agent": "osaid-review",
-                        **headers,
-                    },
-                    timeout=TIMEOUT,
-                    allow_redirects=False,
-                    stream=True,
-                )
+                # The slot is held until the headers arrive; the body streams after
+                with _in_flight:
+                    started = time.perf_counter()
+                    response = self._session().request(
+                        "GET",
+                        url,
+                        headers={
+                            "Accept": "application/vnd.github+json",
+                            "X-GitHub-Api-Version": "2022-11-28",
+                            "User-Agent": "osaid-review",
+                            **headers,
+                        },
+                        timeout=TIMEOUT,
+                        allow_redirects=False,
+                        stream=True,
+                    )
             except requests.RequestException as exc:
                 took = time.perf_counter() - started
                 timing.record_github("GET", _download_label(parts), None, took)

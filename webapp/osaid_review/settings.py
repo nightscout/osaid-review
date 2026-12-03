@@ -97,11 +97,26 @@ STORAGE_ROOT = Path(env.str("STORAGE_ROOT", default=str(DATA_DIR)))
 DATABASES = {
     "default": env.db_url("DATABASE_URL", default=f"sqlite:///{DATA_DIR / 'local.sqlite3'}")
 }
-# Keep a connection for a minute rather than opening one per request: a deployment's database
-# is across the network, behind TLS. Checked before reuse, since a serverless database that
-# scaled to zero drops it.
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
-DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+# PostgreSQL: a pool of open connections per process (psycopg_pool, through Django), shared by
+# the request threads, the pull request pool's threads and the background sync. Opening one costs
+# the deployment's Serverless SQL most of a second; borrowing one from the pool costs nothing but
+# the health check. The pool opens on the first query, never in gunicorn's master
+# (deploy/gunicorn.conf.py), and a thread gives its connection back when it closes it. Elsewhere
+# (SQLite, or DB_POOL=false) a connection is kept for a minute instead of one per request.
+_db = DATABASES["default"]
+if _db["ENGINE"] == "django.db.backends.postgresql" and env.bool("DB_POOL", default=True):
+    _db["CONN_MAX_AGE"] = 0  # the pool keeps them; Django refuses both
+    _db.setdefault("OPTIONS", {})["pool"] = {
+        "min_size": env.int("DB_POOL_MIN_SIZE", default=1),
+        # gunicorn's threads, the pull request pool's 5, the background sync, and room
+        "max_size": env.int("DB_POOL_MAX_SIZE", default=12),
+        "timeout": env.float("DB_POOL_TIMEOUT", default=10.0),  # waiting for a free one
+        "max_idle": env.float("DB_POOL_MAX_IDLE", default=300.0),  # an idle one is closed after
+    }
+else:
+    _db["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
+# A connection is checked before use: Serverless SQL may have dropped an idle one
+_db["CONN_HEALTH_CHECKS"] = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # The cache: each process's memory unless CACHE_URL names a shared server, such as
@@ -264,14 +279,14 @@ PULLS_FACTS_SECONDS = env.int("PULLS_FACTS_SECONDS", default=600)
 # presses it: a press within it reads nothing for that repository, and the page says when it was
 # refreshed. Kept per repository in the database, so every worker and every person shares it.
 PULLS_REFRESH_COOLDOWN_SECONDS = env.int("PULLS_REFRESH_COOLDOWN_SECONDS", default=60)
-PULLS_DISCOVERY_SECONDS = env.int(
-    "PULLS_DISCOVERY_SECONDS", default=3600
-)  # a project's repository list
+# A thread in each web worker syncs every project's pull requests this often, at start and after
+# a sign-in (pulls.background); pages then read only the database. Off: pages read what is stale.
+PULLS_BACKGROUND_SYNC = env.bool("PULLS_BACKGROUND_SYNC", default=True)
+PULLS_SYNC_SECONDS = env.int("PULLS_SYNC_SECONDS", default=300)
 PULLS_KNOWN_REPO_SECONDS = env.int("PULLS_KNOWN_REPO_SECONDS", default=86400)  # fork resolution
 PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", default=60)
-PULLS_FORKS_SESSION_SECONDS = env.int(
-    "PULLS_FORKS_SESSION_SECONDS", default=600
-)  # "Your repositories"
+# Rows per page of a pull request list (`?page=`)
+PULLS_PAGE_SIZE = env.int("PULLS_PAGE_SIZE", default=50)
 
 # Starting runs. The stand-in driver of offline local mode moves a run on one step this often, and
 # takes its step names (and each strategy's own) from this file.

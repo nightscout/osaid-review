@@ -49,7 +49,7 @@ def row(html, number):
 
 def saved(client):
     """Let the lists save the open pull requests of every project."""
-    assert client.get("/").status_code == 200
+    assert client.get("/all/").status_code == 200
 
 
 # ---------------------------------------------------------------- the box itself
@@ -63,7 +63,7 @@ def test_an_empty_search_goes_to_the_home_page(local_client, spy):
 
 
 def test_the_nav_band_form_submits_to_search_and_keeps_the_query(local_client, spy):
-    html = body(local_client.get("/"))
+    html = body(local_client.get("/all/"))
     assert '<form class="app-search" method="get" action="/search/" role="search">' in html
     assert 'name="v"' not in html
     saved(local_client)
@@ -277,7 +277,7 @@ def test_owner_repo_and_number_is_opened_as_its_link_would_be(local_client, spy)
 
 
 def test_the_search_box_says_what_it_takes(local_client, spy):
-    html = local_client.get("/").content.decode()
+    html = local_client.get("/all/").content.decode()
     assert 'placeholder="Search: repo#PR or GitHub link"' in html
 
 
@@ -381,10 +381,11 @@ def test_a_result_in_two_projects_shows_each_name_and_result_on_one_line(
     kit = row(results(local_client, "Settings screen"), 9004)
     for name in ("Trio", "Loop"):
         line = (
-            f'<span class="muted cell-project">{name}:</span> <span class="muted">Not tested</span>'
+            f'<span class="cell-project">{name}</span>'
+            '<span class="pr-line"><span class="muted">Not tested</span>'
         )
         assert line in kit
-    assert 'class="muted cell-project"' not in row(results(local_client, "override"), 9001)
+    assert 'class="cell-project"' not in row(results(local_client, "override"), 9001)
 
 
 def test_at_most_a_hundred_results_are_shown(local_client, spy):

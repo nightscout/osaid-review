@@ -2,9 +2,9 @@
 reads or writes it.
 
 D12: at most 8 hours (the token's own life, if shorter), never refreshed, gone at sign-out. It
-is used for exactly two things, the permission rule and "Your repositories", and both ask
-through `accounts.access.user_token`. It is never logged, never put in a run's inputs or
-driver_state, and never passed to a driver or an adapter.
+is used for one thing, the permission rule, which asks through `accounts.access.user_token`. It
+is never logged, never put in a run's inputs or driver_state, and never passed to a driver or
+an adapter.
 
 The session holds the Fernet ciphertext (SESSION_TOKEN_KEY) and when the token expires; the
 raw token is never in session data, so a leaked session row or backup does not leak it.

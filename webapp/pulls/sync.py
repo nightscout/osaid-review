@@ -28,13 +28,15 @@ the row has now (so a renamed repository is not redirected every time), and what
 `repositories.learn`.
 """
 
+import os
+import threading
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.conf import settings
-from django.db import transaction
+from django.db import connections, transaction
 
 from github import GitHubError, PullInfo, PullPage, get_gateway
 from github.gateway import Gateway, RowFactsPage
@@ -43,7 +45,23 @@ from osaid_review import timing
 from . import clock, repositories
 from .models import PullRequest, Repository
 
-MAX_WORKERS = 8
+# The repositories' reads, a few at a time, by one pool of threads per process kept for its life:
+# the threads (and the database connections they borrow) are reused, not made per request.
+# GitHub sees at most github.client.MAX_IN_FLIGHT requests at once from the process anyway.
+MAX_WORKERS = 5
+_pool: ThreadPoolExecutor | None = None
+_pool_pid: int | None = None
+_pool_lock = threading.Lock()
+
+
+def _executor() -> ThreadPoolExecutor:
+    """This process's pool (made again after a fork: threads do not survive one)."""
+    global _pool, _pool_pid
+    with _pool_lock:
+        if _pool is None or _pool_pid != os.getpid():
+            _pool = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="github-read")
+            _pool_pid = os.getpid()
+        return _pool
 
 
 @dataclass(frozen=True)
@@ -276,11 +294,13 @@ def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None
     stats = timing.current()
 
     def fetch_counted(pk: int) -> _Read:
-        with timing.attached(stats):
-            return fetch(pk)
+        try:
+            with timing.attached(stats):
+                return fetch(pk)
+        finally:
+            connections.close_all()  # this thread's connection back to the pool
 
-    with ThreadPoolExecutor(max_workers=min(MAX_WORKERS, len(etags))) as pool:
-        results = list(zip(etags, pool.map(fetch_counted, etags), strict=True))
+    results = list(zip(etags, _executor().map(fetch_counted, etags), strict=True))
     for pk, result in results:
         # (an earlier answer may have shown this row to be another: then it is gone, and its
         # list was that one's, saved under it by `learn`, or goes unsaved until the next read)

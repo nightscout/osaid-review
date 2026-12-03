@@ -59,7 +59,7 @@ def go(client, link):
 
 def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_client, spy):
     # the home page leaves them out
-    home = page(local_client, "/")
+    home = page(local_client, "/all/")
     assert "Tidy the carb entry sheet layout" not in home
     assert "Reports page: keep the date range when switching tabs" not in home
     assert "no test set up yet" not in home and "<details" not in home
@@ -105,15 +105,15 @@ def test_5_a_shared_repository_offers_each_projects_strategies_and_access_separa
     assert "You can start this: you have write access to LoopKit/LoopWorkspace" in html
     assert "View only. Starting Trio tests needs membership of the team" in html
     # and the list has one row for it, with each project's latest test named
-    lists = page(local_client, "/")
+    lists = page(local_client, "/all/")
     row = lists.split("#9005")[1].split('<div class="prrow">')[0]
     assert (
-        'class="muted cell-project">Trio:</span> <span class="muted">Not tested</span></span>'
-        in row
+        'class="cell-project">Trio</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in row
     )
     assert (
-        'class="muted cell-project">Loop:</span> <span class="muted">Not tested</span></span>'
-        in row
+        'class="cell-project">Loop</span>'
+        '<span class="pr-line"><span class="muted">Not tested</span></span>' in row
     )
     assert "Test</a>" not in row and "View only" not in row
 
@@ -151,7 +151,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
     gateway = spy.inner
     # not installed: a pasted link is unreadable, and the list does not name it
     assert "osaid-review cannot read this repository." in body(go(local_client, link))
-    assert "example-dev/private-kit" not in page(local_client, "/mine/")
+    assert "example-dev/private-kit" not in page(local_client, "/")
     # installed (the fixture's way of saying so), and the person asks again
     gateway._repos["example-dev/private-kit"].installed = True
     gateway.pulls.append(
@@ -164,7 +164,7 @@ def test_13_a_private_repository_needs_an_installation_and_a_strategy_that_can_r
         )
     )
     clock.advance(61)  # an unreadable answer is checked again soon
-    html = page(local_client, "/mine/")  # the forks, refreshed
+    html = page(local_client, "/")
     assert "osaid-review cannot read this repository." not in html
     opened = go(local_client, link)
     assert opened.status_code == 302 and opened["Location"] == "/pr/example-dev/private-kit/1/"
