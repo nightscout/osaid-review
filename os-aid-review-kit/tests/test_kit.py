@@ -786,6 +786,8 @@ def guard(tool, **tool_input):
     "echo update | xargs python3 kit/global.py", "find ~/.review-kit -name DEPLOYED -delete",
     "sed --in-place s/a/b/ .review/records/x.md", "python3 -m global off", "tar -xCf ~/.review-kit x.tar",
     "trash ~/.review-kit", "rmdir ~/.review-kit",
+    "printf '114\\n' | python3 tools/signoff_all.py --by Tim",
+    "python3 ~/os-aid-review-kit/tools/signoff_all.py --by T",
 ])
 def test_guard_refuses_ways_round_the_gate(command):
     assert guard("Bash", command=command) == 2
@@ -794,6 +796,7 @@ def test_guard_refuses_ways_round_the_gate(command):
 @pytest.mark.parametrize("command", [
     'git commit -am "fix n"', "git commit -m ok", "git status && git commit -m ok",
     "git config --global --get core.hooksPath", "python3 .review/bin/review.py status", "git push origin main",
+    "python3 tools/signoff_all.py --by Tim --dry-run",
     'git commit -m "Refuse --no-verify in the guard"', "wget --no-verbose https://example.org/x",
     "cat .git/hooks/pre-commit", "ls .git/hooks", 'git add kit/review.py && git commit -m "fix signoff"',
     "git add .review/records/a.md", "cp ~/.codex/hooks.json /tmp/backup.json",
@@ -1648,3 +1651,156 @@ def test_a_hand_set_remote_tracking_ref_exempts_nothing(plain, tmp_path):
     sh(plain, "git", "update-ref", "refs/remotes/origin/fake", tip)  # origin has no such branch
     p = ambient(plain, "check-push", stdin=f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n")
     assert p.returncode == 1 and "unreviewed: notes.md" in p.stdout, p.stdout
+
+
+SQL_FINDING = "FINDING  sql-string-interpolation-kotlin-swift"
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_reports_upstreams_lines_and_fails_only_on_the_forks(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL("DROP TABLE $t")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's line", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    with open(plain / "Db.kt", "a") as f:
+        f.write('fun b(t: String) = db.execSQL("DELETE FROM $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's line", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:2" in p.stdout, p.stdout + p.stderr
+    assert "Db.kt:1" not in p.stdout.split("semgrep:")[0]
+    report = p.stdout.rsplit("reported in ", 1)[1].strip()
+    text = open(report, encoding="utf-8").read()
+    assert "`Db.kt:1`" in text and "upstream's line" in text and "Db.kt:2" not in text
+    assert 'execSQL("DROP TABLE $t")' in text
+    assert str(tmp_path / "ledger") in report and not (plain / ".review").exists()
+    sh(plain, "git", "reset", "-q", "--hard", "HEAD~1")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 0 and "1 also in upstream's copy" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_edit_inside_an_upstream_finding(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE fixed")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's line", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # the fork interpolates into the call's second line; the finding starts on line 1, which blames to upstream
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's edit", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_line_its_own_when_it_reached_an_upstream_branch(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    (plain / "Db.kt").write_text('fun b(t: String) = db.execSQL("DELETE FROM $t")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "the fork's line", "--no-verify")
+    # the same line cherry-picked onto the branch named as upstream: same content, a different commit
+    sh(plain, "git", "checkout", "-qb", "released", "HEAD~1")
+    sh(plain, "git", "cherry-pick", "-x", "main")
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "released:main")
+    sh(plain, "git", "checkout", "-q", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_copy_of_an_upstream_finding_its_own(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE fixed")\n'
+        '}\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # the second call copies the first one's pattern: identical text, so only one of the two is upstream's
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "commit", "-qam", "the fork's copy", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:4" in p.stdout, p.stdout + p.stderr
+    assert "Db.kt:2" not in p.stdout.split("semgrep:")[0] and "1 also in upstream's copy" in p.stdout
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_counts_upstreams_findings_so_a_deletion_cannot_borrow_one(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    )\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # deleting line 5 joins two of upstream's lines into a second finding with the first one's text
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "commit", "-qam", "the fork's deletion", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "1 finding(s) of this change, 1 also in upstream's copy" in p.stdout, p.stdout
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_blames_every_line_of_a_finding(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE fixed")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    # the fork writes the second line, then the same change is cherry-picked onto the branch named as upstream
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's line", "--no-verify")
+    sh(plain, "git", "checkout", "-qb", "released", "HEAD~1")
+    sh(plain, "git", "cherry-pick", "-x", "main")
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "released:main")
+    sh(plain, "git", "checkout", "-q", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr
