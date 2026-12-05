@@ -271,10 +271,13 @@ def audit(
     detail: str = "",
     repo: str = "",
     number: int | None = None,
+    via_token=None,
 ) -> AuditEvent:
     """Record it, linked to the saved pull request `pr` when there is one. `repo` and `number`
-    name the pull request when there is no saved one."""
+    name the pull request when there is no saved one; `via_token` is the API token it came
+    with, if any."""
     return AuditEvent.objects.create(
+        via_token=via_token,
         action=action,
         login=login,
         project_key=project_key,
@@ -294,13 +297,14 @@ def _fail(run: TestRun, reason: str) -> None:
     run.save()
 
 
-def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
+def start_run(user: Any, prepared: Prepared, outcome: str = "", via_token=None) -> TestRun:
     """Create the run, record who asked, and hand it to the driver that executes it.
 
     The row exists before the driver is called (its inputs may name the run's id). A driver that
     refuses, or raises, leaves the run as "could not start" with the reason: nothing is retried.
     `outcome` is how a stand-in run should end; it is kept only when a stand-in executes it
-    (offline), and ignored wherever the runner's own driver does."""
+    (offline), and ignored wherever the runner's own driver does. `via_token` is the API token
+    the request came with, kept on the run and its audit entry."""
     strategy, runner, pr = prepared.strategy, prepared.runner, prepared.pr
     login = user.get_username()
     executor = executor_key(runner.driver)
@@ -331,6 +335,7 @@ def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
             local_mode=local_mode(),
             driver_used=executor,
             driver_state=state,
+            via_token=via_token,
         )
         try:
             run.inputs = build_inputs(
@@ -349,6 +354,7 @@ def start_run(user: Any, prepared: Prepared, outcome: str = "") -> TestRun:
             pr=pr,
             run=run,
             inputs=run.inputs,
+            via_token=via_token,
         )
     if run.state == START_FAILED:
         return run

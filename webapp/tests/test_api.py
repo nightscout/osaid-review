@@ -50,8 +50,9 @@ def pulls_of(data) -> list[str]:
 
 def test_nobody_signed_in_gets_json_not_a_redirect(client):
     response = client.get(API + "pulls/")
-    assert response.status_code == 403
+    assert response.status_code == 401
     assert response.json()["code"] == "not_authenticated"
+    assert response["WWW-Authenticate"] == 'Bearer realm="osaid-review"'
     assert response["Cache-Control"] == "private, no-store"
     # the pages still redirect
     assert client.get("/runs/").status_code == 302

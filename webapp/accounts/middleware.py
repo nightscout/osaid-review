@@ -8,19 +8,26 @@ from django.shortcuts import render
 
 from github import GitHubUnavailable
 from osaid_review.localmode import AUTO_SIGN_IN_MODES
+from tokens import auth as token_auth
+from tokens import issue as token_issue
 
 from .access import project_decisions
 from .paths import API_PREFIX, SIGN_IN_PREFIX, is_always_open
 
 # What the gate says under /api/, in the shape the API's own errors have
-API_SIGN_IN = "Sign in to osaid-review with GitHub first; the API uses that session."
+API_SIGN_IN = (
+    "Sign in to osaid-review with GitHub first, or send an API token "
+    "(Authorization: Bearer osr_...)."
+)
 API_DENIED = "Access denied. osaid-review is limited to developers of its projects."
 API_UNAVAILABLE = "Could not verify your access with GitHub. Try again later."
 
 
-def _api_refusal(detail: str, code: str, status: int) -> JsonResponse:
+def _api_refusal(detail: str, code: str, status: int, challenge: str = "") -> JsonResponse:
     response = JsonResponse({"detail": detail, "code": code}, status=status)
     response["Cache-Control"] = "private, no-store"
+    if challenge:
+        response["WWW-Authenticate"] = challenge
     return response
 
 
@@ -32,9 +39,11 @@ class GateMiddleware:
     project's rule is signed out and refused. If GitHub cannot be reached nobody is let in on a
     first check and nobody is removed: the person sees an error and keeps what they had.
 
-    Under /api/ the same answers are JSON: 403 with the code "not_authenticated" for nobody signed
-    in (rather than a redirect to the sign-in page), "access_denied" for a refusal, and 503 with
-    "github_unavailable" for an outage.
+    Under /api/ a request may instead carry an API token (tokens.auth), which makes it its owner's
+    for every check here and after, and the answers are JSON: 401 with the code
+    "not_authenticated" for nobody signed in (rather than a redirect to the sign-in page) and
+    "invalid_token" for a token that is unknown, revoked or expired; 403 "access_denied" for a
+    refusal; and 503 "github_unavailable" for an outage.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
@@ -44,9 +53,16 @@ class GateMiddleware:
         if is_always_open(request.path) or request.path.startswith(SIGN_IN_PREFIX):
             return self.get_response(request)
         api = request.path.startswith(API_PREFIX)
+        token = None
+        if api:
+            try:
+                token = token_auth.resolve(request)
+            except token_issue.Refused as refused:
+                challenge = f'{token_auth.REALM}, error="invalid_token"'
+                return _api_refusal(refused.message, "invalid_token", 401, challenge)
         if not request.user.is_authenticated:
             if api:
-                return _api_refusal(API_SIGN_IN, "not_authenticated", 403)
+                return _api_refusal(API_SIGN_IN, "not_authenticated", 401, token_auth.REALM)
             query = urlencode({"next": request.get_full_path()})
             return HttpResponseRedirect(f"{settings.LOGIN_URL}?{query}")
         try:
@@ -56,10 +72,11 @@ class GateMiddleware:
                 return _api_refusal(API_UNAVAILABLE, "github_unavailable", 503)
             return render(request, "accounts/unavailable.html", {"title": "Sign-in"}, status=503)
         if not any(d.allowed for d in decisions.values()):
-            if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES:
+            if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES and token is None:
                 logout(request)
             # With automatic sign-in the selected person stays signed in, so the refusal
-            # persists and the footer can switch to someone else
+            # persists and the footer can switch to someone else. A token stays as it is: it
+            # is let in again once its owner passes a rule.
             if api:
                 return _api_refusal(API_DENIED, "access_denied", 403)
             return render(request, "accounts/denied.html", {"title": "Access denied"}, status=403)

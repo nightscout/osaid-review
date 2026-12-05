@@ -48,13 +48,66 @@ def user_token(request: HttpRequest) -> str | None:
     """The person's GitHub token, for the permission rule and for nothing else. Real sign-in
     keeps it encrypted in the session (accounts.session_token). Signed in as the GitHub CLI's
     account (personal.signs_in_as_gh), it is the CLI's token. The invented people of local mode
-    have none. Never log it, show it, or hand it to a driver."""
+    have none. Never log it, show it, or hand it to a driver.
+
+    A request with an API token has none either: the person's GitHub token lives only in a
+    browser's session, for 8 hours at most, and is never kept for a token. Their access is then
+    read with the GitHub App's installation alone (github.live: team membership always is; a
+    repository permission is where the App is installed on the repository), and a rule that
+    could only be answered with their own token is a no (APP_ONLY_NOTE)."""
     if personal.signs_in_as_gh():
         try:
             return personal.personal_token() or None
         except GitHubUnavailable:
             return None  # the reads that need the CLI say so themselves
+    if _api_token(request) is not None:
+        return None
     return session_token.load(getattr(request, "session", None))
+
+
+APP_ONLY_NOTE = (
+    "An API token is checked through the osaid-review GitHub App, without your GitHub sign-in: "
+    "where the App is not installed on {repo}, only a browser session can confirm your access."
+)
+
+
+def _api_token(request: HttpRequest):
+    return getattr(request, "api_token", None)
+
+
+class _TokenStore:
+    """Where a token request keeps its access decisions: on the token's row, in the shape the
+    session keeps them (`remember`), so the same code reads and writes both."""
+
+    def __init__(self, token) -> None:
+        self.token = token
+
+    def get(self, key, default=None):
+        return self.token.access or default
+
+    def __setitem__(self, key, value) -> None:
+        self.token.access = value
+        type(self.token).objects.filter(pk=self.token.pk).update(access=value)
+
+
+def _store(request: HttpRequest):
+    """The session, or for a request with an API token, the token."""
+    token = _api_token(request)
+    if token is not None:
+        return _TokenStore(token)
+    return getattr(request, "session", None)
+
+
+def _noted(request: HttpRequest, project: Project, decision: Decision) -> Decision:
+    """A refusal for a token request whose project has a repository-permission rule says why it
+    may differ from the browser's answer."""
+    if decision.allowed or _api_token(request) is None:
+        return decision
+    repos = [rule.repo or project.root for rule in project.access if not rule.team]
+    if not repos:
+        return decision
+    note = APP_ONLY_NOTE.format(repo=" or ".join(repos))
+    return Decision(False, f"{decision.reason} {note}", decision.cannot_check)
 
 
 def decide(project: Project, gateway: Gateway, login: str, token: str | None) -> Decision:
@@ -90,7 +143,7 @@ def decide(project: Project, gateway: Gateway, login: str, token: str | None) ->
 
 def _stored(request: HttpRequest) -> tuple[dict[str, Decision], float] | None:
     """What the session remembers, if it is about this person and these projects."""
-    session = getattr(request, "session", None)
+    session = _store(request)
     data = session.get(SESSION_KEY) if session is not None else None
     if not isinstance(data, dict) or data.get("login") != request.user.get_username():
         return None
@@ -136,8 +189,12 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     gateway = get_gateway()
     login = request.user.get_username()
     token = user_token(request)
-    decisions = decide_all(gateway, login, token)
-    session = getattr(request, "session", None)
+    registry = get_registry()
+    decisions = {
+        key: _noted(request, registry.project(key), decision)
+        for key, decision in decide_all(gateway, login, token).items()
+    }
+    session = _store(request)
     if session is not None:
         remember(session, login, decisions, now())
     return decisions
@@ -159,12 +216,12 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
     except KeyError:
         return None
     login = request.user.get_username()
-    decision = decide(project, get_gateway(), login, user_token(request))
+    decision = _noted(request, project, decide(project, get_gateway(), login, user_token(request)))
     stored = _stored(request)
     if stored is not None:
         decisions, checked = stored
         decisions[project.key] = decision
-        remember(request.session, login, decisions, checked)
+        remember(_store(request), login, decisions, checked)
     return decision
 
 
@@ -177,6 +234,6 @@ def start_projects(request: HttpRequest) -> frozenset[str]:
 def expire(request: HttpRequest) -> None:
     """Make the next request ask GitHub again, keeping what is known until it answers."""
     stored = _stored(request)
-    session = getattr(request, "session", None)
+    session = _store(request)
     if stored is not None and session is not None:
         remember(session, request.user.get_username(), stored[0], 0.0)

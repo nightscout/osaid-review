@@ -71,7 +71,7 @@ off, with no Autofill button. `AUTOFILL_MODEL` defaults to `claude-opus-5-5`.
 Pull requests, runs, your autofills, the projects and your access, as JSON under `/api/v1/`, and
 the pages' buttons: autofill, the confirm step and the start of a test, stopping one, and a list's
 Refresh ([docs/api.md](docs/api.md)). It goes through the same code and checks as the pages, with
-the same GitHub sign-in and gate.
+the same gate, from a browser session or with a personal API token (`/tokens/`).
 
 ## Status
 

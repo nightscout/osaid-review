@@ -114,7 +114,13 @@ def audit_refusal(
         detail=detail,
         repo=repo,
         number=number,
+        via_token=via_token(request),
     )
+
+
+def via_token(request: HttpRequest):
+    """The API token the request came with (tokens.auth), None for a browser session."""
+    return getattr(request, "api_token", None)
 
 
 def confirm(request: HttpRequest, owner: str, repo: str, number: int, post) -> Outcome:
@@ -167,7 +173,7 @@ def start(request: HttpRequest, owner: str, repo: str, number: int, post) -> Out
     except Refused as refused:
         audit_refusal(request, pr, post, refused.message)
         return Outcome(REFUSED, pr, resolution, prepared=prepared, refused=refused)
-    run = start_run(request.user, prepared, post.get("outcome", ""))
+    run = start_run(request.user, prepared, post.get("outcome", ""), via_token(request))
     return Outcome(STARTED, pr, resolution, prepared=prepared, run=run)
 
 
@@ -185,10 +191,10 @@ class Cancelled:
     ended: bool = False
 
 
-def _audit_cancel_refusal(run: TestRun, login: str, detail: str) -> None:
-    AuditEvent.objects.create(
-        action=AuditEvent.CANCEL_REFUSED,
-        login=login,
+def _audit_cancel(request: HttpRequest, run: TestRun, action: str, detail: str) -> AuditEvent:
+    return AuditEvent.objects.create(
+        action=action,
+        login=request.user.get_username(),
         project_key=run.project_key,
         strategy_key=run.strategy_key,
         run=run,
@@ -197,6 +203,7 @@ def _audit_cancel_refusal(run: TestRun, login: str, detail: str) -> None:
         number=run.number,
         inputs=run.inputs,
         detail=detail,
+        via_token=via_token(request),
     )
 
 
@@ -207,28 +214,17 @@ def cancel(request: HttpRequest, run: TestRun) -> Cancelled:
     try:
         decision = decide_now(request, run.project_key)
     except GitHubUnavailable:
-        _audit_cancel_refusal(run, login, CANCEL_UNCONFIRMED)
+        _audit_cancel(request, run, AuditEvent.CANCEL_REFUSED, CANCEL_UNCONFIRMED)
         return Cancelled(False, CANCEL_UNCONFIRMED, 403)
     if decision is None or not decision.allowed:
-        _audit_cancel_refusal(run, login, CANCEL_NO_ACCESS)
+        _audit_cancel(request, run, AuditEvent.CANCEL_REFUSED, CANCEL_NO_ACCESS)
         return Cancelled(False, CANCEL_NO_ACCESS, 403)
     if "cancel" not in run.capabilities:
         return Cancelled(False, CANCEL_CANNOT, 409)
     sync.follow(run)  # it may have ended since the page was drawn
     if run.state not in sync.FOLLOWED:
         return Cancelled(False, ended=True)
-    event = AuditEvent.objects.create(
-        action=AuditEvent.CANCEL,
-        login=login,
-        project_key=run.project_key,
-        strategy_key=run.strategy_key,
-        run=run,
-        pull_id=run.pull_id,
-        repo=run.repo,
-        number=run.number,
-        inputs=run.inputs,
-        detail="Asked to stop the run.",
-    )
+    event = _audit_cancel(request, run, AuditEvent.CANCEL, "Asked to stop the run.")
     try:
         execution.driver_for(run).cancel(run)
     except Exception:

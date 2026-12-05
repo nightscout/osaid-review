@@ -47,16 +47,25 @@ INSTALLED_APPS = [
     "autofill",
     # What manage.py housekeeping learns from GitHub every 6 hours, which the app reads as the truth
     "housekeeping",
-    # The JSON API under /api/v1/: read only, behind the same sign-in and gate as the pages
+    # The JSON API under /api/v1/, behind the same sign-in and gate as the pages, and the
+    # personal tokens a script uses it with
     "rest_framework",
     "api",
+    "tokens",
 ]
 
 REST_FRAMEWORK = {
-    # The session GitHub sign-in sets, and nothing else: no tokens of the app's own to issue,
-    # keep or revoke. The gate (accounts.middleware) stands in front of every path under /api/.
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
-    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    # A personal API token (tokens.auth: no CSRF, a script holds no cookie), else the session
+    # GitHub sign-in sets (CSRF on writes, as the pages). The gate (accounts.middleware) stands
+    # in front of every path under /api/ and has already read the token.
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "tokens.auth.BearerAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+        "tokens.auth.TokenScope",
+    ],
     # JSON only: no browsable HTML pages, which would bring their own scripts and styles
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],

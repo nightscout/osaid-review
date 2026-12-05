@@ -7,17 +7,59 @@ person do.
 
 ## Signing in
 
-The API uses the session that signing in with GitHub sets, and passes the same gate as every page:
-someone who passes no project's access rule is refused. From a browser that is signed in, the
-endpoints just work.
+Two ways, which pass the same gate as every page: someone who passes no project's access rule is
+refused.
+
+- **A browser session.** Signed in with GitHub, the endpoints just work, with CSRF on writes.
+- **A personal API token,** for scripts: `Authorization: Bearer osr_...`. Make one on the
+  **API tokens** page (the header's link, `/tokens/`). A token is its owner: it can do exactly what
+  they can do on the pages, through the same checks and limits, and nothing more.
+
+```sh
+curl -H "Authorization: Bearer $OSR_TOKEN" https://review.example.org/api/v1/me/
+```
 
 The gate answers in JSON under `/api/`:
 
 | Status | `code` | When |
 | --- | --- | --- |
-| 403 | `not_authenticated` | Nobody is signed in (the pages redirect to the sign-in page instead) |
-| 403 | `access_denied` | The person passes no project's rule (and is signed out, as on the pages) |
+| 401 | `not_authenticated` | No session and no token (the pages redirect to the sign-in page instead) |
+| 401 | `invalid_token` | A token that is unknown, revoked or expired. Never treated as no token |
+| 403 | `access_denied` | The person passes no project's rule (a session is signed out, as on the pages) |
+| 403 | `read_only_token` | A write with a read-only token |
 | 503 | `github_unavailable` | GitHub could not be asked about the person's access |
+
+### API tokens
+
+- **Format.** `osr_` and 43 characters from 32 random bytes. It is shown once, on the page that
+  makes it; osaid-review keeps only its SHA-256 and its first 10 characters (to tell tokens apart).
+- **Life.** 30, 90 (the default) or 365 days. No token lasts for ever.
+- **Read and write, or read only.** A read-only token's writes are refused (403).
+- **Revoking.** On the page, at once. Only from a browser: a token cannot make or revoke tokens.
+- **Last used.** Recorded, at most once a minute.
+- **On record.** Every token made or revoked is in the audit log, and so is every start,
+  cancel, refusal and autofill a token asked for, with the token (never its secret). A run
+  started with a token keeps which one.
+
+### Your GitHub access, for a token
+
+A browser session checks your access to each project with GitHub when you sign in and every
+`ACCESS_RECHECK_SECONDS` (10 minutes) after, and again at the moment of each start and cancel. A
+token is checked exactly as often, and its answers are kept on the token instead of in a session.
+
+What a token does not have is your own GitHub token. That stays in the browser's session,
+encrypted, for 8 hours at most, and is never kept for an API token. So a token request's access is
+read through the osaid-review GitHub App alone:
+
+- **A team rule** ("members of the team org/team") is always read with the App's installation in
+  that organisation, for a session too. It works the same.
+- **A repository permission rule** ("write access to owner/repo") is read with the App's
+  installation where the App is installed on that repository, for a session too. Where it is not,
+  a session asks GitHub with your own token; a token request cannot, and the rule is a no, with
+  a sentence saying that only a browser session can confirm it there.
+
+A token never gets more than a session would, and someone who loses access on GitHub loses it for
+their tokens within the same 10 minutes, or at once for a start or a cancel.
 
 ### CSRF
 
@@ -30,6 +72,9 @@ curl -c jar -b jar https://review.example.org/api/v1/me/
 curl -c jar -b jar -H "X-CSRFToken: $(awk '/csrftoken/ {print $7}' jar)" \
   -H "Content-Type: application/json" -d '{...}' https://review.example.org/api/v1/runs/preview/
 ```
+
+A request with a token needs no CSRF token: a script holds no cookie that another site could make
+a browser send.
 
 ## Errors
 

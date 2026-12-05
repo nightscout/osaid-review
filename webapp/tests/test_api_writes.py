@@ -98,7 +98,7 @@ def only_run() -> TestRun:
 
 def test_a_write_with_nobody_signed_in_is_refused_in_json(client):
     response = client.post(API + "runs/", {}, content_type="application/json")
-    assert response.status_code == 403 and response.json()["code"] == "not_authenticated"
+    assert response.status_code == 401 and response.json()["code"] == "not_authenticated"
 
 
 def test_a_session_write_needs_the_csrf_token(api, dispatched):
