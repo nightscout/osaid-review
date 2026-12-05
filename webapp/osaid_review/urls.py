@@ -11,4 +11,7 @@ urlpatterns = [
     path("", include("runs.urls")),
     path("", include("autofill.urls")),
     path("", include("pulls.urls")),
+    # GitHub's addresses on this server (github.com/owner/repo/pull/1 → /owner/repo/pull/1).
+    # Last, so that every route above wins; they never take a first segment the app uses.
+    path("", include("pulls.github_urls")),
 ]
