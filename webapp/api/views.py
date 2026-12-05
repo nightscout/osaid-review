@@ -1,11 +1,14 @@
-"""The API's endpoints. Every one is read only, reads the database (and the registry), and leaves
-GitHub alone: the gate in front of it has already checked the person's access, as it does for
-every page."""
+"""The API's endpoints. The reads read the database (and the registry) and leave GitHub alone:
+the gate in front of them has already checked the person's access, as it does for every page.
+The writes are the pages' buttons, through the same code as the pages (api.writes)."""
 
 from django.db.models import Q
 from django.db.models.functions import Lower
 from django.http import Http404
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -15,12 +18,13 @@ from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
 from github import GitHubUnavailable
 from pulls import discovery
+from pulls import listing as pull_listing
 from pulls.models import PullRequest
 from registry import get_registry
 from runs import listing
 from runs.models import TestRun
 
-from . import serializers
+from . import serializers, writes
 
 TRUE = ("1", "true", "yes")
 FALSE = ("0", "false", "no")
@@ -68,10 +72,16 @@ class ReadOnly(viewsets.GenericViewSet):
     http_method_names = ["get", "head", "options"]
 
 
+class Actions(viewsets.GenericViewSet):
+    """Reads, and the POSTs of the pages' buttons: never PUT, PATCH or DELETE."""
+
+    http_method_names = ["get", "head", "options", "post"]
+
+
 # ---------------------------------------------------------------- pull requests
 
 
-class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
+class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     """Pull requests as saved: those of every repository a project lists, and those opened by
     link in a fork of one. Newest update first.
 
@@ -110,12 +120,7 @@ class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
             pulls = pulls.filter(repo_lower__in=_project_repos([project]))
         scope = params.get("scope", "all")
         if scope == "yours":
-            decisions = _decisions(self.request)
-            yours = [
-                p
-                for p in registry.projects
-                if p.strategies and decisions.get(p.key) and decisions[p.key].allowed
-            ]
+            yours = pull_listing.your_projects(registry, _decisions(self.request))
             pulls = pulls.filter(repo_lower__in=_project_repos(yours))
         elif scope != "all":
             raise ValidationError({"scope": "all or yours."})
@@ -136,18 +141,37 @@ class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
             pulls = pulls.filter(draft=draft)
         return pulls.order_by("-updated_at", "-id")
 
+    @action(detail=False, methods=["post"])
+    def refresh(self, request: Request) -> Response:
+        """A list's Refresh button (api.writes.refresh)."""
+        return writes.refresh(request, _decisions(request))
+
 
 # ---------------------------------------------------------------- runs
 
 
-class RunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
+class RunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     """Every run, newest first, as the runs page lists them: anyone signed in sees them all.
 
     Filters, as on the runs page: `who=mine`, `project` (a key, or key/strategy), `state` (any,
     active, finished, failed, cancelled); and `pull` (an id from /pulls/), `repo`, `number`.
 
     A run's state is what was saved when it was last checked (`checked_at`); its page, and the
-    page's runs/<id>/status.json, ask the driver for news."""
+    page's runs/<id>/status.json, ask the driver for news.
+
+    POST /runs/preview/ is the confirm step, POST /runs/ the confirm page's Start button, and
+    POST /runs/<id>/cancel/ the run page's Stop (api.writes)."""
+
+    def create(self, request: Request) -> Response:
+        return writes.start(request)
+
+    @action(detail=False, methods=["post"])
+    def preview(self, request: Request) -> Response:
+        return writes.preview(request)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request: Request, pk=None) -> Response:
+        return writes.cancel(request, self.get_object())
 
     def get_serializer_class(self):
         return (
@@ -179,11 +203,16 @@ class RunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
 # ---------------------------------------------------------------- autofills
 
 
-class AutofillViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, ReadOnly):
+class AutofillViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     """Your own autofills, newest first (nobody else's: as on their pages, another person's is not
-    found). Filters: `pull` (an id), `status` (queued, running, succeeded, failed)."""
+    found). Filters: `pull` (an id), `status` (queued, running, succeeded, failed).
+
+    POST /autofills/ is the Autofill button (api.writes.autofill)."""
 
     serializer_class = serializers.AutofillSerializer
+
+    def create(self, request: Request) -> Response:
+        return writes.autofill(request)
 
     def get_queryset(self):
         mine = Autofill.objects.select_related("pull__repository").filter(
@@ -239,10 +268,12 @@ class ProjectViewSet(ReadOnly):
 
 
 class MeViewSet(ReadOnly):
-    """Who you are signed in as, and the projects whose tests you may start."""
+    """Who you are signed in as, and the projects whose tests you may start. It also sets the
+    csrftoken cookie, which a session's writes send back as X-CSRFToken."""
 
     pagination_class = None
 
+    @method_decorator(ensure_csrf_cookie)
     def list(self, request: Request) -> Response:
         decisions = _decisions(request)
         return Response(

@@ -82,17 +82,33 @@ def test_the_root_names_every_endpoint(api):
     assert set(get(api, "")) == {"pulls", "runs", "autofills", "projects", "me"}
 
 
-def test_nothing_can_be_written(api):
+def test_only_the_pages_buttons_can_be_written(api):
+    """POST where a page has a button (tests/test_api_writes.py); nothing is ever edited or
+    deleted, and the objects themselves take no POST."""
     api.get("/strategies/")  # the CSRF cookie
     token = api.cookies["csrftoken"].value
     run = make_run(person("example-dev"))
-    for path in ("pulls/", "runs/", f"runs/{run.pk}/", "autofills/", "projects/trio/", "me/"):
-        for method in (api.post, api.put, api.patch, api.delete):
+    autofill = make_autofill(login="example-dev")
+    everything = (
+        "pulls/",
+        "runs/",
+        f"runs/{run.pk}/",
+        "autofills/",
+        f"autofills/{autofill.pk}/",
+        "projects/",
+        "projects/trio/",
+        "me/",
+    )
+    for path in everything:
+        for method in (api.put, api.patch, api.delete):
             response = method(
                 API + path, {}, content_type="application/json", HTTP_X_CSRFTOKEN=token
             )
             assert response.status_code == 405, (method, path)
-    # and without the token a session's write is refused before that
+    for path in (f"runs/{run.pk}/", f"autofills/{autofill.pk}/", "projects/", "me/"):
+        response = api.post(API + path, {}, content_type="application/json", HTTP_X_CSRFTOKEN=token)
+        assert response.status_code == 405, path
+    # and without the token a session's write is refused before anything else
     assert api.post(API + "runs/", {}, content_type="application/json").status_code == 403
 
 
