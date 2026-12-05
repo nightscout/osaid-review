@@ -73,6 +73,13 @@ the pages' buttons: autofill, the confirm step and the start of a test, stopping
 Refresh ([docs/api.md](docs/api.md)). It goes through the same code and checks as the pages, with
 the same gate, from a browser session or with a personal API token (`/tokens/`).
 
+## MCP
+
+The same as Model Context Protocol tools at `/mcp`, for an MCP client a person connects by
+signing in with GitHub ([docs/mcp.md](docs/mcp.md)). osaid-review is its own OAuth authorization
+server for it, and issues its own short-lived tokens bound to `/mcp`; starting a test there keeps
+the confirm step.
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and

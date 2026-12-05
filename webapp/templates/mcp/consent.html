@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Connect {{ client.name }}?</h1>
+  <p><strong>{{ client.name }}</strong> wants to use osaid-review as you, {{ user.get_username }}, through its MCP server. It can do only what you can do here, with your access as GitHub says it is.</p>
+  <dl class="kv">
+    <dt>The app says it is</dt><dd>{{ client.name }} <span class="muted">(its own name for itself: osaid-review cannot check it)</span></dd>
+    <dt>Its client ID</dt><dd class="mono cell-wrap">{{ client.client_id }}</dd>
+    <dt>It will send you back to</dt><dd class="mono">{{ redirect_host }}</dd>
+  </dl>
+{% if local_redirect %}
+  <p class="banner warn" role="note">It sends you back to this computer ({{ redirect_host }}). Connect it only if you started this from an app on this computer just now.</p>
+{% endif %}
+  <form method="post" class="stack-s">
+    {% csrf_token %}
+{% for name, value in carried.items %}
+    <input type="hidden" name="{{ name }}" value="{{ value }}">
+{% endfor %}
+    <p>It will be able to read pull requests, test runs, your autofills, the projects and your access.</p>
+{% if write %}
+    <label class="check consent-write"><input type="checkbox" name="write" value="1" checked> Also let it start agentic tests (after showing you what would run), start autofills, stop your tests and refresh the lists</label>
+{% endif %}
+    <p class="muted">You can disconnect it at any time on the API tokens page. Its access lasts an hour at a time and renews for up to 30 days of use.</p>
+    <div class="row">
+      <button type="submit" class="btn" name="decision" value="allow">Connect</button>
+      <button type="submit" class="btn quiet" name="decision" value="deny">Cancel</button>
+    </div>
+  </form>
+{% endblock %}

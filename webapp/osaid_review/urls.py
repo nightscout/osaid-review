@@ -10,6 +10,7 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("api/v1/", include("api.urls")),
     path("tokens/", include("tokens.urls")),
+    path("", include("mcp.urls")),
     path("", include("runs.urls")),
     path("", include("autofill.urls")),
     path("", include("pulls.urls")),

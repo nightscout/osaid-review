@@ -45,6 +45,21 @@ def resolve(request: HttpRequest) -> ApiToken | None:
     return token
 
 
+def resolve_mcp(request: HttpRequest, resource: str) -> ApiToken | None:
+    """The request's MCP access token, issued for `resource`, made the request's user. None for a
+    request without a bearer token; Refused for any other token, a personal one included."""
+    from . import oauth
+
+    secret = secret_from(request)
+    if secret is None:
+        return None
+    token = oauth.find_access(secret, resource)
+    issue.touch(token)
+    request.user = token.user
+    request.api_token = token
+    return token
+
+
 def token_of(request) -> ApiToken | None:
     """The token a request came with (a Django or a DRF request), None for a session's."""
     inner = getattr(request, "_request", request)

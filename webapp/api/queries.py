@@ -1,0 +1,211 @@
+"""What the reads read: one function for each list and each object, with its filters. The API's
+viewsets and the MCP server's tools (mcp.tools) both ask here, so they list and refuse alike.
+
+`params` is any mapping of filter names to strings (a query string, or a tool's arguments made
+strings). A filter with a value it does not know raises DRF's ValidationError naming it.
+GitHubUnavailable passes through from the access check (`decisions`), the only read of GitHub.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from django.db.models import Q, QuerySet
+from django.db.models.functions import Lower
+from django.http import Http404, HttpRequest
+from rest_framework.exceptions import ValidationError
+
+from accounts.access import project_decisions
+from autofill import runner as autofill_runner
+from autofill.models import STATUSES, Autofill
+from pulls import discovery
+from pulls import listing as pull_listing
+from pulls.models import PullRequest
+from registry import get_registry
+from runs import listing
+from runs.models import TestRun
+
+from . import serializers
+
+TRUE = ("1", "true", "yes")
+FALSE = ("0", "false", "no")
+
+
+def decisions(request: HttpRequest) -> dict:
+    """The person's access decision for every project (accounts.access)."""
+    return project_decisions(request)
+
+
+def flag(params: Mapping[str, Any], name: str) -> bool | None:
+    value = str(params.get(name, "") or "").lower()
+    if value in TRUE:
+        return True
+    if value in FALSE:
+        return False
+    if value:
+        raise ValidationError({name: "Use true or false."})
+    return None
+
+
+def number(params: Mapping[str, Any], name: str) -> int | None:
+    value = str(params.get(name, "") or "")
+    if not value:
+        return None
+    if not value.isdigit():
+        raise ValidationError({name: "A whole number."})
+    return int(value)
+
+
+def project_repos(projects) -> set[str]:
+    """The lower-case names of every repository the projects list, as discovery saved them."""
+    return {entry.repo.lower() for p in projects for entry in discovery.project_repos(p)}
+
+
+# ---------------------------------------------------------------- pull requests
+
+
+def visible_pulls() -> QuerySet[PullRequest]:
+    """Pull requests as saved: those of every readable repository a project lists, and those
+    opened by link in a fork of one."""
+    listed = project_repos(get_registry().projects)
+    return (
+        PullRequest.objects.select_related("repository")
+        .annotate(repo_lower=Lower("repository__full_name"))
+        .filter(repository__readable=True)
+        .filter(Q(repo_lower__in=listed) | ~Q(repository__memberships=[]))
+    )
+
+
+def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullRequest]:
+    """Filters: `project`, `scope` (all or yours), `repo`, `number`, `state` (open, the
+    default; closed; all), `author`, `draft`. Newest update first."""
+    found = visible_pulls()
+    registry = get_registry()
+    key = params.get("project", "")
+    if key:
+        try:
+            project = registry.project(key)
+        except KeyError:
+            raise ValidationError({"project": "No such project."}) from None
+        found = found.filter(repo_lower__in=project_repos([project]))
+    scope = params.get("scope", "all") or "all"
+    if scope == "yours":
+        yours = pull_listing.your_projects(registry, decisions(request))
+        found = found.filter(repo_lower__in=project_repos(yours))
+    elif scope != "all":
+        raise ValidationError({"scope": "all or yours."})
+    if params.get("repo"):
+        found = found.filter(repo_lower=str(params["repo"]).lower())
+    wanted = number(params, "number")
+    if wanted is not None:
+        found = found.filter(number=wanted)
+    state = params.get("state", "open") or "open"
+    if state in ("open", "closed"):
+        found = found.filter(state=state)
+    elif state != "all":
+        raise ValidationError({"state": "open, closed or all."})
+    if params.get("author"):
+        found = found.filter(author_login__iexact=params["author"])
+    draft = flag(params, "draft")
+    if draft is not None:
+        found = found.filter(draft=draft)
+    return found.order_by("-updated_at", "-id")
+
+
+def pull(pk: int) -> PullRequest:
+    found = visible_pulls().filter(pk=pk).first()
+    if found is None:
+        raise Http404("No such pull request.")
+    return found
+
+
+# ---------------------------------------------------------------- runs
+
+
+def all_runs() -> QuerySet[TestRun]:
+    return TestRun.objects.select_related("pull__repository")
+
+
+def runs(params: Mapping[str, Any], user) -> QuerySet[TestRun]:
+    """Every run, as the Runs page lists them. Filters: `who=mine`, `project` (a key, or
+    key/strategy), `state`, `pull`, `repo`, `number`."""
+    state = params.get("state", "any") or "any"
+    if state not in dict(listing.STATE_CHOICES):
+        raise ValidationError({"state": "any, active, finished, failed or cancelled."})
+    query = {key: str(params.get(key) or "") for key in ("who", "project")} | {"state": state}
+    found = listing.apply(all_runs(), listing.Filters.from_query(query), user)
+    wanted = number(params, "pull")
+    if wanted is not None:
+        found = found.filter(pull_id=wanted)
+    if params.get("repo"):
+        found = found.filter(repo__iexact=params["repo"])
+    wanted = number(params, "number")
+    if wanted is not None:
+        found = found.filter(number=wanted)
+    return found
+
+
+def run(pk: int) -> TestRun:
+    found = all_runs().filter(pk=pk).first()
+    if found is None:
+        raise Http404("No such run.")
+    return found
+
+
+# ---------------------------------------------------------------- autofills
+
+
+def own_autofills(user) -> QuerySet[Autofill]:
+    """The person's own: nobody else's is ever found, as on their pages."""
+    return Autofill.objects.select_related("pull__repository").filter(requested_by_id=user.pk)
+
+
+def autofills(params: Mapping[str, Any], user) -> QuerySet[Autofill]:
+    """Filters: `pull`, `status`. Newest first."""
+    found = own_autofills(user)
+    wanted = number(params, "pull")
+    if wanted is not None:
+        found = found.filter(pull_id=wanted)
+    status = params.get("status", "") or ""
+    if status:
+        if status not in STATUSES:
+            raise ValidationError({"status": ", ".join(STATUSES)})
+        found = found.filter(status=status)
+    return found
+
+
+def autofill(pk: int, user) -> Autofill:
+    found = own_autofills(user).filter(pk=pk).first()
+    if found is None:
+        raise Http404("No such autofill.")
+    autofill_runner.expire_if_stale(found)  # as its page does: one whose process died
+    return found
+
+
+# ---------------------------------------------------------------- projects and you
+
+
+def projects(request: HttpRequest) -> list[dict]:
+    found = decisions(request)
+    return [
+        serializers.project_data(p, discovery.project_repos(p), found.get(p.key))
+        for p in get_registry().projects
+    ]
+
+
+def project(key: str, request: HttpRequest) -> dict:
+    try:
+        chosen = get_registry().project(key)
+    except KeyError:
+        raise Http404("No such project.") from None
+    return serializers.project_data(
+        chosen, discovery.project_repos(chosen), decisions(request).get(chosen.key)
+    )
+
+
+def me(request: HttpRequest) -> dict:
+    return {
+        "login": request.user.get_username(),
+        "projects": {
+            key: serializers.decision_data(decision) for key, decision in decisions(request).items()
+        },
+    }

@@ -7,12 +7,16 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonRes
 from django.shortcuts import render
 
 from github import GitHubUnavailable
+from mcp.where import MCP_PATH, resource, resource_metadata
 from osaid_review.localmode import AUTO_SIGN_IN_MODES
 from tokens import auth as token_auth
 from tokens import issue as token_issue
+from tokens.oauth import SCOPES_SUPPORTED
 
 from .access import project_decisions
 from .paths import API_PREFIX, SIGN_IN_PREFIX, is_always_open
+
+MCP_SIGN_IN = "Connect this MCP client to osaid-review: sign in with GitHub when it asks."
 
 # What the gate says under /api/, in the shape the API's own errors have
 API_SIGN_IN = (
@@ -44,6 +48,11 @@ class GateMiddleware:
     "not_authenticated" for nobody signed in (rather than a redirect to the sign-in page) and
     "invalid_token" for a token that is unknown, revoked or expired; 403 "access_denied" for a
     refusal; and 503 "github_unavailable" for an outage.
+
+    /mcp takes an MCP access token (tokens.oauth), issued for that endpoint, and nothing else:
+    not a personal API token, and not the browser's session, whose cookie a page elsewhere could
+    make a browser send. Without one it is a 401 whose challenge names the resource metadata, so
+    an MCP client can find where to sign in (RFC 9728).
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
@@ -52,9 +61,23 @@ class GateMiddleware:
     def __call__(self, request: HttpRequest) -> HttpResponse:
         if is_always_open(request.path) or request.path.startswith(SIGN_IN_PREFIX):
             return self.get_response(request)
-        api = request.path.startswith(API_PREFIX)
+        mcp = request.path == MCP_PATH
+        api = request.path.startswith(API_PREFIX) or mcp
         token = None
-        if api:
+        if mcp:
+            # an MCP access token and nothing else: never the browser's session
+            challenge = (
+                f'Bearer resource_metadata="{resource_metadata(request)}", '
+                f'scope="{" ".join(SCOPES_SUPPORTED)}"'
+            )
+            try:
+                token = token_auth.resolve_mcp(request, resource(request))
+            except token_issue.Refused as refused:
+                bad = f'{challenge}, error="invalid_token"'
+                return _api_refusal(refused.message, "invalid_token", 401, bad)
+            if token is None:
+                return _api_refusal(MCP_SIGN_IN, "not_authenticated", 401, challenge)
+        elif api:
             try:
                 token = token_auth.resolve(request)
             except token_issue.Refused as refused:

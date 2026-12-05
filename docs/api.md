@@ -37,6 +37,8 @@ The gate answers in JSON under `/api/`:
 - **Read and write, or read only.** A read-only token's writes are refused (403).
 - **Revoking.** On the page, at once. Only from a browser: a token cannot make or revoke tokens.
 - **Last used.** Recorded, at most once a minute.
+- **Not for MCP.** MCP clients connect with OAuth and tokens of their own ([mcp.md](mcp.md)),
+  which the API does not take; a personal token is not taken at `/mcp`.
 - **On record.** Every token made or revoked is in the audit log, and so is every start,
   cancel, refusal and autofill a token asked for, with the token (never its secret). A run
   started with a token keeps which one.

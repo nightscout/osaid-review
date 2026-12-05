@@ -11,8 +11,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 from registry.describe import docs_url
 from runs.models import AuditEvent
 
-from . import issue
-from .models import PERSONAL, SCOPES, WRITE, ApiToken
+from . import issue, oauth
+from .models import MCP_REFRESH, PERSONAL, SCOPES, WRITE, ApiToken
 
 
 def _page(request: HttpRequest, *, made=None, secret="", error="", form=None, status=200):
@@ -23,6 +23,7 @@ def _page(request: HttpRequest, *, made=None, secret="", error="", form=None, st
         {
             "title": "API tokens",
             "tokens": tokens,
+            "connections": oauth.connections(request.user),
             "made": made,
             "secret": secret,
             "error": error,
@@ -71,6 +72,22 @@ def tokens(request: HttpRequest) -> HttpResponse:
         f"until {token.expires_at:%Y-%m-%d}).",
     )
     return _page(request, made=token, secret=secret)
+
+
+@require_POST
+def disconnect(request: HttpRequest, grant: str) -> HttpResponse:
+    """Disconnect one of your MCP clients: every token of that connection ends now."""
+    found = ApiToken.objects.filter(user=request.user, kind=MCP_REFRESH, grant=grant).first()
+    if found is None:
+        raise Http404("No such connection.")
+    if oauth.revoke_grant(grant):
+        AuditEvent.objects.create(
+            action=AuditEvent.MCP_REVOKED,
+            login=request.user.get_username(),
+            inputs={"client_id": found.client.client_id[:200] if found.client else ""},
+            detail=f"Disconnected the MCP client {found.name!r}.",
+        )
+    return HttpResponseRedirect(reverse("api_tokens"))
 
 
 @require_POST
