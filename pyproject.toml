@@ -12,6 +12,8 @@ dependencies = [
     "django-allauth[socialaccount]>=65",
     "nh3>=0.2.18",
     "Pygments>=2.18",
+    # The JSON API under /api/v1/ (webapp/api)
+    "djangorestframework>=3.16",
     # Deployment (deploy/, infra/): the server, Postgres, report storage in S3, static files
     "gunicorn>=23",
     "psycopg[binary,pool]>=3.2",

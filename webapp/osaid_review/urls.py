@@ -8,6 +8,7 @@ urlpatterns = [
     path("healthz", views.healthz, name="healthz"),
     path("strategies/", registry_views.strategies, name="strategies"),
     path("accounts/", include("accounts.urls")),
+    path("api/v1/", include("api.urls")),
     path("", include("runs.urls")),
     path("", include("autofill.urls")),
     path("", include("pulls.urls")),
