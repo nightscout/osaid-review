@@ -1,4 +1,5 @@
-# Only manage.py, webapp/, requirements.txt and deploy/ go into the image (deploy/Dockerfile)
+# Only manage.py, webapp/, requirements.txt, deploy/ and parts of os-aid-review-kit/ go into the
+# image (deploy/Dockerfile)
 .git
 .github
 .venv
@@ -8,6 +9,10 @@ staticfiles
 docs
 infra
 os-aid-review-kit
+# but the parts of the review kit agentic review reads (webapp/reviews/kit.py)
+!os-aid-review-kit/kit/review.py
+!os-aid-review-kit/kit/lintgate.py
+!os-aid-review-kit/templates
 **/__pycache__
 **/*.pyc
 .pytest_cache

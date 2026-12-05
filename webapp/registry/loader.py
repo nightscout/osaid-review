@@ -6,6 +6,7 @@ time. Nothing is returned unless the whole file is valid.
 """
 
 import difflib
+import re
 import tomllib
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
@@ -39,6 +40,7 @@ from .model import (
     Field,
     Project,
     Registry,
+    ReviewSettings,
     Runner,
     Strategy,
 )
@@ -57,7 +59,10 @@ PROJECT_KEYS = {
     "forks",
     "test_paths",
     "strategies",
+    "review",
 }
+REVIEW_KEYS = {"preset", "auto", "comment"}
+PRESET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 RULE_KEYS = {"team", "permission", "repo"}
 STRATEGY_KEYS = {
     "label",
@@ -347,6 +352,27 @@ def _test_paths(p: _Problems, table: Mapping[str, Any], location: str) -> tuple[
     return tuple(found)
 
 
+def _review(p: _Problems, table: Mapping[str, Any], location: str) -> ReviewSettings:
+    """The project's [review] table. The preset is a name of the kit's templates/tiers/*.toml,
+    checked against the kit where the server has it (reviews.kit.presets)."""
+    if "review" not in table:
+        return ReviewSettings()
+    where = f"{location}.review"
+    body = _table(p, table["review"], where)
+    if body is None:
+        return ReviewSettings()
+    _check_keys(p, body, where, REVIEW_KEYS)
+    preset = body.get("preset", "default")
+    if not isinstance(preset, str) or not PRESET_PATTERN.fullmatch(preset):
+        p.add(f"{where}.preset", "must be the name of one of the kit's tier presets")
+        preset = "default"
+    return ReviewSettings(
+        preset=preset,
+        auto=_get_bool(p, body, where, "auto", False),
+        comment=_get_bool(p, body, where, "comment", False),
+    )
+
+
 def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) -> Project | None:
     location = f"projects.{key}"
     if not KEY_PATTERN.fullmatch(key):
@@ -369,6 +395,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
     extra_repos = _repo_list(p, table, location, "extra_repos")
     forks = _get_bool(p, table, location, "forks", True)
     test_paths = _test_paths(p, table, location)
+    review = _review(p, table, location)
     strategies: list[Strategy] = []
     raw_strategies = table.get("strategies", {})
     strategies_at = f"{location}.strategies"
@@ -392,6 +419,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
         forks,
         tuple(strategies),
         test_paths,
+        review,
     )
 
 

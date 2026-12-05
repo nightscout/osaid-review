@@ -227,6 +227,19 @@ class Strategy:
 
 
 @dataclass(frozen=True)
+class ReviewSettings:
+    """A project's agentic review (reviews/, docs/agentic-review.md): the os-aid-review-kit tier
+    preset its files are tiered by, whether a review starts by itself for a pull request whose
+    changes touch high-tier files, and whether a person asking for one may also have the app post
+    it on the pull request. Without a [projects.<key>.review] table: the kit's default preset,
+    no auto-run and no comments."""
+
+    preset: str = "default"
+    auto: bool = False
+    comment: bool = False
+
+
+@dataclass(frozen=True)
 class Project:
     key: str
     name: str
@@ -239,6 +252,7 @@ class Project:
     strategies: tuple[Strategy, ...] = ()
     # fnmatch patterns for test files; empty means DEFAULT_TEST_PATHS
     test_paths: tuple[str, ...] = ()
+    review: ReviewSettings = ReviewSettings()
 
     @property
     def test_patterns(self) -> tuple[str, ...]:

@@ -10,5 +10,6 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("", include("runs.urls")),
     path("", include("autofill.urls")),
+    path("", include("reviews.urls")),
     path("", include("pulls.urls")),
 ]

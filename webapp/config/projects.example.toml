@@ -44,6 +44,18 @@ test_paths = ["tests/*", "*/tests/*", "*Spec.rb"]
 #   { permission = "admin", repo = "example-org/library" }   the same on another repository
 access = [{ team = "example-org/maintainers" }, { permission = "admin", repo = "example-org/library" }]
 
+# Agentic review (docs/agentic-review.md). Optional; without it: the kit's default preset, no
+# auto-run and no comments.
+#   preset   the os-aid-review-kit tier preset its files are tiered by: a name of
+#            os-aid-review-kit/templates/tiers/*.toml (default, trio, nightscout, androidaps)
+#   auto     start a review by itself for an open pull request that changes a high-tier file
+#   comment  let a person asking for a review have the app post it on the pull request (needs
+#            the GitHub App to have Pull requests: Read and write)
+[projects.example-project.review]
+preset = "default"
+auto = false
+comment = false
+
 # A project may have no strategies. Its pull requests are listed and tests cannot be started.
 # A strategy is a test: what it is, which pull requests it applies to, the inputs it takes, and how
 # its result is read. How it is run is its runners' business (below).

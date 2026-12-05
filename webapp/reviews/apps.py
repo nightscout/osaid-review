@@ -1,0 +1,22 @@
+from django.apps import AppConfig
+
+
+class ReviewsConfig(AppConfig):
+    name = "reviews"
+
+    def ready(self) -> None:
+        from tasks.runner import TaskType, register
+
+        from . import runner
+        from .models import AgenticReview
+
+        register(
+            TaskType(
+                kind=runner.KIND,
+                model=AgenticReview,
+                command="task_run",
+                run=runner.run_review,
+                stale_after=runner.STALE_AFTER,
+                stopped=runner.STOPPED,
+            )
+        )

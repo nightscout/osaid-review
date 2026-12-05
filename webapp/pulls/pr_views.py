@@ -49,6 +49,7 @@ TABS = (
     ("checks", "Checks", "checks/"),
     ("files", "Files changed", "files/"),
     ("testing", "Agentic testing", "testing/"),
+    ("review", "Agentic review", "review/"),
 )
 
 

@@ -830,3 +830,7 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .fork-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .fork-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .fork-chip .mono { font-size: 13px; }
+
+/* The Agentic review tab: a finding's scenario, and what a check found, under it */
+.review-table .cell-sub { display: block; margin-top: 2px; color: var(--muted); font-size: var(--t-meta); }
+.review-table td { vertical-align: top; }

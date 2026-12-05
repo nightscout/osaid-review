@@ -236,13 +236,17 @@ class TestRun(models.Model):
 
 
 class AuditEvent(models.Model):
-    """Every start, refused start, cancel and refused cancel: who, when, where, and exactly
-    what."""
+    """Every start, refused start, cancel and refused cancel, and every agentic review asked for,
+    refused or posted: who, when, where, and exactly what."""
 
     START = "start"
     START_REFUSED = "start_refused"
     CANCEL = "cancel"
     CANCEL_REFUSED = "cancel_refused"
+    # agentic reviews (reviews/): asked for, refused, and posted on the pull request
+    REVIEW = "review"
+    REVIEW_REFUSED = "review_refused"
+    REVIEW_COMMENT = "review_comment"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

@@ -73,6 +73,11 @@ COPY --from=claude /claude /usr/local/bin/claude
 COPY --from=build /src/staticfiles ./staticfiles
 COPY manage.py ./
 COPY webapp ./webapp
+# The review kit's parts that agentic review reads (webapp/reviews/kit.py): its review and lint
+# scripts, tier presets, rules and tool configuration. The image installs none of the static tools
+# (git, semgrep, trufflehog, trivy, the linters): each is "not run" in a review until it is added.
+COPY os-aid-review-kit/kit/review.py os-aid-review-kit/kit/lintgate.py ./os-aid-review-kit/kit/
+COPY os-aid-review-kit/templates ./os-aid-review-kit/templates
 COPY deploy/gunicorn.conf.py deploy/entrypoint.sh ./deploy/
 # Bytecode in the image: the app user cannot write __pycache__, so each cold start would compile
 # every module again in memory

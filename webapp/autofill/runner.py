@@ -9,86 +9,56 @@ our own; what the tools said goes to the log in the work folder.
 """
 
 import logging
-import os
-import socket
-import subprocess
-import sys
+import subprocess  # noqa: F401  (the tasks module's, the same module: tests patch its Popen here)
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-
-from django.conf import settings
-from django.utils import timezone
 
 from github import GitHubUnavailable, NotFound, get_gateway
 from registry import get_registry
 from registry.model import Strategy
 from runs.forms import input_name
+from tasks import runner as tasks
 
 from . import answer, backends, context, prompt
-from .models import FAILED, PENDING, QUEUED, RUNNING, SUCCEEDED, Autofill
+from .models import FAILED, PENDING, SUCCEEDED, Autofill
 
 logger = logging.getLogger(__name__)
 
+KIND = "autofill"  # its type among the background tasks (tasks.runner), and its work folder's name
 DAILY_LIMIT = 20  # autofills one person may ask for in 24 hours
-WINDOW = timedelta(hours=24)
+WINDOW = tasks.WINDOW
 # A session still pending this long after it began has stopped without saying so
 STALE_AFTER = timedelta(seconds=backends.TIMEOUT_SECONDS + 120)
 STOPPED = "It stopped before it finished."
-TRACE_MAX = 400
+TRACE_MAX = tasks.RowTrace.limit
 
 
 def work_dir(autofill_id: int) -> Path:
     """Where one autofill keeps its files: under the app's data folder, beside local runs'."""
-    return Path(settings.DATA_DIR) / "autofill" / str(int(autofill_id))
+    return tasks.work_dir(KIND, autofill_id)
 
 
 # ---------------------------------------------------------------- asking for one
 
 
 def spawn(autofill: Autofill) -> None:
-    """Starts `manage.py autofill_run <id>` detached, in a session of its own, with this app's
-    environment (less CLAUDECODE, so a server started from Claude Code still starts a fresh
-    session) and its output in the work folder's log. A process that cannot be started fails the
-    autofill at once."""
-    work = work_dir(autofill.pk)
-    work.mkdir(parents=True, exist_ok=True)
-    env = {name: value for name, value in os.environ.items() if name != "CLAUDECODE"}
-    top = Path(settings.REPO_DIR)
-    try:
-        with open(work / "log.txt", "ab") as log:
-            # This app's own interpreter and manage.py, and an id: nothing from the request
-            process = subprocess.Popen(  # noqa: S603
-                [sys.executable, str(top / "manage.py"), "autofill_run", str(int(autofill.pk))],
-                cwd=top,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-    except OSError as error:
-        logger.warning("autofill %s did not start: %s", autofill.pk, type(error).__name__)
-        _finish(autofill.pk, FAILED, error="It could not be started on this server.")
+    """Starts `manage.py autofill_run <id>` detached (tasks.runner.spawn): in a session of its
+    own, with this app's environment less CLAUDECODE (so a server started from Claude Code still
+    starts a fresh session), and its output in the work folder's log. A process that cannot be
+    started fails the autofill at once."""
+    if not tasks.spawn(autofill, kind=KIND, command=["autofill_run", str(int(autofill.pk))]):
         autofill.refresh_from_db()
-        return
-    Autofill.objects.filter(pk=autofill.pk).update(pid=process.pid, host=socket.gethostname())
 
 
 def counted_today(user: Any) -> list[Autofill]:
     """What the person asked for in the last 24 hours, oldest first."""
-    since = timezone.now() - WINDOW
-    return list(
-        Autofill.objects.filter(requested_by=user, created_at__gt=since).order_by("created_at")
-    )
+    return tasks.counted_today(Autofill, user)
 
 
 def next_available(user: Any):
     """When the person may ask for another, or None when they may now."""
-    counted = counted_today(user)
-    if len(counted) < DAILY_LIMIT:
-        return None
-    return counted[len(counted) - DAILY_LIMIT].created_at + WINDOW
+    return tasks.next_available(Autofill, user, DAILY_LIMIT)
 
 
 def pending_like(user: Any, pull_id: int, project_key: str, strategy_key: str, head_sha: str):
@@ -111,69 +81,27 @@ def pending_like(user: Any, pull_id: int, project_key: str, strategy_key: str, h
 
 
 def _alive(pid: int) -> bool:
-    """Whether the process runs. Reaps it when it is this process's child (a finished child would
-    otherwise look alive as a zombie)."""
-    try:
-        done, _ = os.waitpid(pid, os.WNOHANG)
-    except ChildProcessError:
-        pass  # another process started it: ask the system
-    except OSError:
-        return False
-    else:
-        if done != 0:
-            return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    return tasks.alive(pid)
 
 
 def is_stale(autofill: Autofill) -> bool:
-    if not autofill.is_pending:
-        return False
-    began = autofill.started_at or autofill.created_at
-    if timezone.now() - began > STALE_AFTER:
-        return True
-    here = autofill.host and autofill.host == socket.gethostname()
-    return bool(autofill.pid and here and not _alive(autofill.pid))
+    return tasks.is_stale(autofill, STALE_AFTER, lambda pid: _alive(pid))
 
 
 def expire_if_stale(autofill: Autofill) -> None:
     """Fails a pending autofill whose process is gone, or that ran past its timeout. Only one
     still pending is changed, so one that has just finished keeps its result."""
-    if is_stale(autofill):
-        Autofill.objects.filter(pk=autofill.pk, status__in=PENDING).update(
-            status=FAILED, error=STOPPED, finished_at=timezone.now()
-        )
-        autofill.refresh_from_db()
+    tasks.expire_if_stale(autofill, STALE_AFTER, STOPPED, lambda pid: _alive(pid))
 
 
 # ---------------------------------------------------------------- the session
 
 
-class RowTrace:
-    """The trace, saved on the row as each entry comes in, so the waiting page shows progress."""
-
-    def __init__(self, autofill: Autofill) -> None:
-        self.autofill = autofill
-        self.began = timezone.now()
-        self.autofill.trace = list(autofill.trace or [])
-
-    def add(self, entry: dict[str, Any]) -> None:
-        if len(self.autofill.trace) >= TRACE_MAX and entry.get("kind") != "result":
-            return
-        at = round((timezone.now() - self.began).total_seconds(), 1)
-        self.autofill.trace.append({"at": at, **entry})
-        Autofill.objects.filter(pk=self.autofill.pk).update(trace=self.autofill.trace)
+RowTrace = tasks.RowTrace
 
 
 def _finish(autofill_id: int, status: str, **fields: Any) -> None:
-    Autofill.objects.filter(pk=autofill_id).update(
-        status=status, finished_at=timezone.now(), **fields
-    )
+    tasks.finish(Autofill, autofill_id, status, **fields)
 
 
 def _defaults(form) -> dict[str, Any]:
@@ -272,10 +200,7 @@ def _session(autofill: Autofill, trace: RowTrace) -> None:
 def run_autofill(autofill_id: int) -> None:
     """Runs one queued autofill to its end. Does nothing for one that is not queued (another
     process has it, or it is over)."""
-    claimed = Autofill.objects.filter(pk=autofill_id, status=QUEUED).update(
-        status=RUNNING, started_at=timezone.now()
-    )
-    if not claimed:
+    if not tasks.claim(Autofill, autofill_id):
         return
     autofill = Autofill.objects.select_related("pull__repository").get(pk=autofill_id)
     trace = RowTrace(autofill)

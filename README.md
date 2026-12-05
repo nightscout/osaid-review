@@ -124,6 +124,14 @@ Each is one branch in the code, so either answer needs a setting at most:
   pending autofill whose process is gone is failed when its page is opened, but only on the
   computer that runs it; elsewhere it fails once it is 12 minutes old.
 
+## Agentic review
+
+The Agentic review tab of a pull request has an automated review of its head commit that follows
+`os-aid-review-kit/`: its tier presets, its static checks with its own rules where the tools are
+installed, a model's fresh-context review with findings labelled important, nit or pre-existing,
+and a record in the kit's shape with the human review pending. It runs no pull request code. See
+[docs/agentic-review.md](docs/agentic-review.md).
+
 ## Configuration
 
 `webapp/config/projects.toml` lists the projects, who may start tests in each, and their test strategies.
@@ -134,7 +142,8 @@ its risk review first), and the [result contract](docs/result-contract.md) a str
 should follow.
 
 Settings from the environment: `AUTOFILL_BACKEND`, `AUTOFILL_MODEL` and
-`CLAUDE_CODE_OAUTH_TOKEN` ([Autofill](#autofill)), `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG`
+`CLAUDE_CODE_OAUTH_TOKEN` ([Autofill](#autofill)), `REVIEW_KIT_DIR`, `REVIEW_TOOL_SECONDS` and
+`REVIEW_TRIVY_CACHE_DIR` ([Agentic review](docs/agentic-review.md)), `PROJECTS_CONFIG` (another config file), `GITHUB_APP_SLUG`
 (default `osaid-review`, for the install link), `DOCS_BASE_URL` (where the docs are linked from),
 `PULLS_FRESH_SECONDS` (how old a repository's pull request list may get before it is read again,
 default 180), `PULLS_FACTS_SECONDS` (how old the rows' CI checks and reviews may get while the

@@ -45,6 +45,10 @@ INSTALLED_APPS = [
     "pulls",
     "runs",
     "autofill",
+    # Background tasks (autofill and agentic review): rows in each type's model, run by a
+    # detached manage.py process on the app's own containers
+    "tasks",
+    "reviews",
     # What manage.py housekeeping learns from GitHub every 6 hours, which the app reads as the truth
     "housekeeping",
 ]
@@ -321,3 +325,13 @@ if AUTOFILL_BACKEND not in AUTOFILL_BACKENDS:
 AUTOFILL_MODEL = env.str("AUTOFILL_MODEL", default="claude-opus-5-5")
 # Never written to a file or a log, and handed to the claude command alone
 CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")
+
+# Agentic review (reviews/, docs/agentic-review.md): an automated review of a pull request's head
+# commit that follows the os-aid-review-kit copy in REVIEW_KIT_DIR (its tier presets, its static
+# checks with its own rules, its review instructions and its record shape), with the same backend
+# and model as Autofill. Each static tool runs only where it is installed, for at most
+# REVIEW_TOOL_SECONDS. Trivy runs only with an offline vulnerability database in
+# REVIEW_TRIVY_CACHE_DIR (it is never downloaded during a review); empty: Trivy is "not run".
+REVIEW_KIT_DIR = Path(env.str("REVIEW_KIT_DIR", default=str(REPO_DIR / "os-aid-review-kit")))
+REVIEW_TOOL_SECONDS = env.int("REVIEW_TOOL_SECONDS", default=180)
+REVIEW_TRIVY_CACHE_DIR = env.str("REVIEW_TRIVY_CACHE_DIR", default="")
