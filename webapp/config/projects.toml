@@ -438,3 +438,17 @@ discover = "org"                    # every repository of open-source-aid, so a 
                                     # at the next housekeeping run. Its private ones are read only
                                     # where App A is installed in the organisation.
 # No strategies yet.
+
+# ------------------------------------------------------------------ Simulators
+[projects.simulators]
+name = "Simulators"
+access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+root = "nightscout/ESP-Sim"         # the ESP32 pump and CGM simulators; the three repositories
+                                    # belong to different owners, so none is the main one
+base_branch = "main"                # verified: its default branch is main
+discover = "none"
+extra_repos = [
+  "jwoglom/faketandem",             # an emulated Tandem pump
+  "LoopKit/pod",                    # an emulated Omnipod
+]
+# No strategies yet.

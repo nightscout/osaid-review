@@ -31,9 +31,9 @@ FORKS_ON = NO_LOOP_TEST.replace("forks = false", "forks = true")
 
 
 def _no_forks(text: str) -> str:
-    """The shipped projects with every one's forks off (Nocturne's, Rockit's and UnifiedAID's are
-    on unless they say)."""
-    for anchor, count in (('discover = "none"', 1), ('discover = "org"', 2)):
+    """The shipped projects with every one's forks off (Nocturne's, Rockit's, UnifiedAID's and
+    Simulators' are on unless they say)."""
+    for anchor, count in (('discover = "none"', 2), ('discover = "org"', 2)):
         assert text.count(anchor) == count
         text = text.replace(anchor, f"forks = false\n{anchor}")
     return text

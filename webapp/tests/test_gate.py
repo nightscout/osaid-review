@@ -74,7 +74,7 @@ def test_an_unauthenticated_address_lands_on_sign_in_then_returns(client):
 def test_the_sign_in_page(client):
     page = body(client.get("/accounts/login/"))
     assert '<h1 id="sign-in-title">osaid-review</h1>' in page
-    projects = "Trio, Loop, Nocturne, Rockit and UnifiedAID"
+    projects = "Trio, Loop, Nocturne, Rockit, UnifiedAID and Simulators"
     assert f"Manage agentic tests of pull requests for {projects}." in page
     assert "Sign in with GitHub" in page
     assert '<form method="post" action="/accounts/github/login/">' in page

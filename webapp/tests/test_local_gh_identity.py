@@ -56,7 +56,7 @@ def github_says(mocked, login=ME):
     """GitHub's answers about `login` for the shipped projects' rules: in Trio's team, read on
     Loop's root (asked as the person, because GitHub will not tell them about a collaborator),
     write on Nocturne's, nothing on Rockit's (a private repository they cannot see), and read on
-    UnifiedAID's (public, and they are not a collaborator)."""
+    UnifiedAID's and Simulators' (public, and they are not a collaborator)."""
     mocked.add_callback(responses.GET, f"{API}/user", callback=whoami)
     mocked.get(
         f"{API}/orgs/nightscout/teams/trio-codeowners/memberships/{login}",
@@ -89,6 +89,15 @@ def github_says(mocked, login=ME):
     mocked.get(
         f"{API}/repos/open-source-aid/guidelines",
         json={"full_name": "open-source-aid/guidelines", "permissions": {"pull": True}},
+    )
+    mocked.get(
+        f"{API}/repos/nightscout/ESP-Sim/collaborators/{login}/permission",
+        json={"message": "Must have push access to view collaborator permission."},
+        status=403,
+    )
+    mocked.get(
+        f"{API}/repos/nightscout/ESP-Sim",
+        json={"full_name": "nightscout/ESP-Sim", "permissions": {"pull": True}},
     )
 
 
@@ -144,6 +153,7 @@ def test_someone_github_lets_in_nowhere_is_refused_and_stays_signed_in(
         "nightscout/nocturne",
         "Nascence-Biomed/rockit",
         "open-source-aid/guidelines",
+        "nightscout/ESP-Sim",
     ):
         mocked.get(f"{API}/repos/{repo}/collaborators/{ME}/permission", status=403, json={})
         mocked.get(f"{API}/repos/{repo}", json={"permissions": {"pull": True}})

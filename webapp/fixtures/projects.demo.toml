@@ -321,3 +321,13 @@ root = "open-source-aid/guidelines"
 base_branch = "main"
 discover = "org"                    # every repository of open-source-aid
 # No strategies yet.
+
+# ------------------------------------------------------------------ Simulators
+[projects.simulators]
+name = "Simulators"
+access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+root = "nightscout/ESP-Sim"
+base_branch = "main"
+discover = "none"
+extra_repos = ["jwoglom/faketandem", "LoopKit/pod"]
+# No strategies yet.
