@@ -13,8 +13,111 @@
 {% if error %}
       <p class="banner warn" role="alert">{{ error }}</p>
 {% endif %}
+{% if review and review.record and shown %}
+{% with record=review.record %}
+      <section class="rv-verdict rv-tier-{{ record.tier }}" aria-labelledby="review-title">
+        <div class="rv-verdict-top">
+          <h2 class="rv-headline" id="review-title">{{ shown.headline }}</h2>
+          <div class="rv-gauge" role="img" aria-label="{{ record.tier|capfirst }} tier, of low, medium and high">
+{% for step in shown.tiers %}
+            <span class="rv-seg{% if step.reached %} is-reached{% endif %}{% if step.current %} is-current{% endif %}" aria-hidden="true">{{ step.name|capfirst }}</span>
+{% endfor %}
+          </div>
+        </div>
+{% if record.summary %}
+        <p class="rv-summary">{{ record.summary }}</p>
+{% endif %}
+        <p class="rv-meta">Commit {% commit_link pr.head_sha pr %}, reviewed {{ review.finished_at|ago }} by {{ record.reviewer }}{% if review.requested_login %} for {{ review.requested_login }}{% else %}, started automatically{% endif %}. <strong>It is advice, not an approval.</strong> Human review: {{ record.human_review.status }}.</p>
+{% if review.comment_url %}
+        <p class="rv-meta"><a href="{{ review.comment_url }}">Posted on the pull request</a></p>
+{% elif review.comment_error %}
+        <p class="banner warn">{{ review.comment_error }}</p>
+{% endif %}
+      </section>
+
+      <section class="rv-section" aria-labelledby="findings-title">
+        <h3 class="rv-h" id="findings-title">Findings</h3>
+{% if shown.findings %}
+        <ul class="rv-findings">
+{% for finding in shown.findings %}
+          <li class="rv-finding rv-{{ finding.label|slugify }}">
+            <div class="rv-finding-head">
+              <span class="rv-label">{{ finding.label|capfirst }}</span>
+{% if finding.path %}
+              <a class="rv-where" href="{{ finding.href }}" title="{{ finding.path }}{% if finding.line %}, line {{ finding.line }}{% endif %}"><span class="rv-folder">{{ finding.folder }}</span><span class="rv-file">{{ finding.name }}</span>{% if finding.line %}<span class="rv-line">:{{ finding.line }}</span>{% endif %}</a>
+{% endif %}
+            </div>
+            <p class="rv-finding-summary">{{ finding.summary }}</p>
+{% if finding.scenario %}
+            <p class="rv-finding-scenario"><span class="rv-sub">What could go wrong:</span> {{ finding.scenario }}</p>
+{% endif %}
+          </li>
+{% endfor %}
+        </ul>
+{% else %}
+        <p class="rv-empty">The reviewer found nothing to raise.</p>
+{% endif %}
+      </section>
+
+      <section class="rv-section" aria-labelledby="checks-title">
+        <h3 class="rv-h" id="checks-title">Checks</h3>
+        <ul class="rv-checks">
+{% for check in shown.checks %}
+          <li class="rv-check rv-{{ check.state }}">
+            <span class="rv-check-mark" aria-hidden="true"></span>
+            <div class="rv-check-body">
+              <p class="rv-check-name">{{ check.what }}{% if check.tool %} <span class="rv-tool">{{ check.tool }}</span>{% endif %}</p>
+{% if check.detail %}
+              <p class="rv-check-detail">{{ check.detail }}</p>
+{% endif %}
+{% if check.found or check.ci %}
+              <ul class="rv-check-items">
+{% for found in check.found %}
+                <li><span class="rv-where-text">{{ found.path }}:{{ found.line }}</span> {{ found.rule }}</li>
+{% endfor %}
+{% for item in check.ci %}
+                <li>{{ item.outcome|capfirst }}: {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }} ↗</a>{% else %}{{ item.name }}{% endif %}</li>
+{% endfor %}
+              </ul>
+{% endif %}
+            </div>
+            <span class="rv-check-result">{{ check.result|capfirst }}</span>
+          </li>
+{% endfor %}
+        </ul>
+      </section>
+
+      <section class="rv-section" aria-labelledby="files-title">
+        <details class="rv-files"{% if shown.file_count <= 30 %} open{% endif %}>
+          <summary><h3 class="rv-h" id="files-title">Files reviewed <span class="rv-count">{{ shown.file_count }}</span></h3></summary>
+{% for group in shown.file_groups %}
+          <div class="rv-tiergroup rv-tier-{{ group.tier }}">
+            <p class="rv-tiergroup-head"><span class="rv-tierdot" aria-hidden="true"></span>{{ group.tier|capfirst }} tier <span class="rv-count">{{ group.count }} file{{ group.count|pluralize }}</span></p>
+{% if group.reason %}
+            <p class="rv-reason">{{ group.reason|capfirst }}.</p>
+{% endif %}
+{% for block in group.folders %}
+            <div class="rv-folderblock">
+{% if block.folder %}
+              <p class="rv-folder-name">{{ block.folder }}</p>
+{% endif %}
+              <ul class="rv-filelist">
+{% for file in block.files %}
+                <li><span class="rv-file">{{ file.name }}</span>{% if file.reason %} <span class="rv-reason-inline">{{ file.reason }}</span>{% endif %}</li>
+{% endfor %}
+              </ul>
+            </div>
+{% endfor %}
+          </div>
+{% endfor %}
+        </details>
+      </section>
+
+      <p class="rv-about">This review follows os-aid-review-kit: the changed files tiered by {{ record.preset }}, the kit's static checks, and a model reading the change with fresh context. It never runs the pull request's code. <a href="{{ pr.path }}review/{{ review.pk }}/record.md">Download the kit's record</a></p>
+{% endwith %}
+{% else %}
       <section class="stack-s" aria-labelledby="review-title">
-        <h2 class="m-h2" id="review-title">Review of {% commit_link pr.head_sha pr %}</h2>
+        <h2 class="m-h2" id="review-title">Agentic review of {% commit_link pr.head_sha pr %}</h2>
         <p class="muted">An automated review that follows os-aid-review-kit: the changed files tiered by the kit's preset, its static checks, and a model's fresh-context review. It never runs the pull request's code. <strong>It is advice, not an approval: a human review is still pending.</strong></p>
 {% if review and review.is_pending %}
         <section class="run-card autofill-wait" aria-labelledby="review-wait">
@@ -34,76 +137,11 @@
         <div class="banner bad" role="alert"><strong>The review failed.</strong> {{ review.error }}</div>
 {% elif review and review.status == "skipped" %}
         <p class="banner">{{ review.error }}</p>
-{% elif review and review.record %}
-{% with record=review.record %}
-        <div class="run-card">
-          <div class="run-card-head">
-            <p class="run-card-title">{{ record.tier|capfirst }} tier · {{ review.important }} important, {{ review.nits }} nit{{ review.nits|pluralize }}, {{ review.pre_existing }} pre-existing</p>
-            <p class="run-card-meta">{{ record.reviewer }} · {{ review.finished_at|ago }} · asked by {{ review.requested_login|default:"auto-run" }} · human review: {{ record.human_review.status }}</p>
-{% if record.summary %}
-            <p>{{ record.summary }}</p>
-{% endif %}
-          </div>
-        </div>
-{% if review.comment_url %}
-        <p><a href="{{ review.comment_url }}">Posted on the pull request</a></p>
-{% elif review.comment_error %}
-        <p class="banner warn">{{ review.comment_error }}</p>
-{% endif %}
-
-        <h3 class="m-h2">Findings</h3>
-{% if review.findings %}
-        <div class="tablewrap">
-          <table class="table review-table">
-            <thead><tr><th scope="col">Label</th><th scope="col">Where</th><th scope="col">Finding</th></tr></thead>
-            <tbody>
-{% for finding in review.findings %}
-              <tr>
-                <td><span class="tag{% if finding.label == 'important' %} alert{% endif %}">{{ finding.label }}</span></td>
-                <td class="mono">{{ finding.file }}{% if finding.line %}:{{ finding.line }}{% endif %}</td>
-                <td>{{ finding.summary }}{% if finding.failure_scenario %}<span class="cell-sub">{{ finding.failure_scenario }}</span>{% endif %}</td>
-              </tr>
-{% endfor %}
-            </tbody>
-          </table>
-        </div>
-{% else %}
-        <p class="muted">The reviewer reported no findings.</p>
-{% endif %}
-
-        <h3 class="m-h2">Checks</h3>
-        <div class="tablewrap">
-          <table class="table review-table">
-            <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
-            <tbody>
-{% for check in record.checks %}
-              <tr>
-                <td>{{ check.name }}</td>
-                <td>{{ check.result }}</td>
-                <td>{{ check.detail }}{% for found in check.found %}<span class="cell-sub mono">{{ found.path }}:{{ found.line }} {{ found.rule }}</span>{% endfor %}{% for item in check.ci %}<span class="cell-sub">{{ item.outcome }}: {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }} ↗</a>{% else %}{{ item.name }}{% endif %}</span>{% endfor %}</td>
-              </tr>
-{% endfor %}
-            </tbody>
-          </table>
-        </div>
-
-        <h3 class="m-h2">Files reviewed</h3>
-        <div class="tablewrap">
-          <table class="table review-table">
-            <thead><tr><th scope="col">File</th><th scope="col">Tier</th><th scope="col">Why</th></tr></thead>
-            <tbody>
-{% for file in record.files %}
-              <tr><td class="mono">{{ file.path }}</td><td>{{ file.tier }}</td><td>{{ file.tier_reason }}</td></tr>
-{% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <p class="muted">Tiers by {{ record.preset }}. <a href="{{ pr.path }}review/{{ review.pk }}/record.md">The record, as the kit writes one</a>.</p>
-{% endwith %}
 {% else %}
         <p class="muted">Not reviewed yet.</p>
 {% endif %}
       </section>
+{% endif %}
 
 {% if not review or not review.is_pending and review.status in "failed skipped" %}
       <section class="stack-s" aria-labelledby="ask-title">
@@ -129,20 +167,15 @@
 {% if earlier %}
       <section class="stack-s" aria-labelledby="earlier-title">
         <h2 class="m-h2" id="earlier-title">Reviews of earlier commits</h2>
-        <div class="tablewrap">
-          <table class="table runs-compact">
-            <thead><tr><th scope="col">Commit</th><th scope="col">Result</th><th scope="col">When</th></tr></thead>
-            <tbody>
+        <ul class="rv-earlier">
 {% for old in earlier %}
-              <tr>
-                <td class="mono">{{ old.short_sha }}</td>
-                <td>{% if old.record %}{{ old.tier }} tier, {{ old.important }} important{% if old.record %} · <a href="{{ pr.path }}review/{{ old.pk }}/record.md">record</a>{% endif %}{% else %}{{ old.status }}{% endif %}</td>
-                <td>{{ old.created_at|ago }}</td>
-              </tr>
+          <li>
+            <span class="rv-where-text">{{ old.short_sha }}</span>
+            <span>{% if old.record %}{{ old.tier|capfirst }} tier, {{ old.important }} important <a href="{{ pr.path }}review/{{ old.pk }}/record.md">record</a>{% else %}{{ old.status|capfirst }}{% endif %}</span>
+            <span class="rv-when">{{ old.created_at|ago }}</span>
+          </li>
 {% endfor %}
-            </tbody>
-          </table>
-        </div>
+        </ul>
       </section>
 {% endif %}
     </div>
