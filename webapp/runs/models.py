@@ -95,6 +95,11 @@ class TestRun(models.Model):
     cancelled_by_login = models.CharField(max_length=200, blank=True, default="")
     cancelled_at = models.DateTimeField(null=True, blank=True)
 
+    # The API token it was started with (never its secret); empty when started from a session
+    via_token = models.ForeignKey(
+        "tokens.ApiToken", null=True, blank=True, on_delete=models.SET_NULL, related_name="runs"
+    )
+
     class Meta:
         indexes = [
             models.Index(fields=["project_key", "strategy_key", "state"], name="run_active_idx"),
@@ -236,13 +241,20 @@ class TestRun(models.Model):
 
 
 class AuditEvent(models.Model):
-    """Every start, refused start, cancel and refused cancel, and every agentic review asked for,
-    refused or posted: who, when, where, and exactly what."""
+    """Every start, refused start, cancel and refused cancel, every autofill asked for, every
+    agentic review asked for, refused or posted, and every API token made or revoked: who, when,
+    where, and exactly what. `via_token` is the API token the request came with (never its
+    secret), empty for a browser session's."""
 
     START = "start"
     START_REFUSED = "start_refused"
     CANCEL = "cancel"
     CANCEL_REFUSED = "cancel_refused"
+    AUTOFILL = "autofill"
+    TOKEN_CREATED = "token_created"  # noqa: S105  (an action's name, not a secret)
+    TOKEN_REVOKED = "token_revoked"  # noqa: S105
+    MCP_CONNECTED = "mcp_connected"
+    MCP_REVOKED = "mcp_revoked"
     # agentic reviews (reviews/): asked for, refused, and posted on the pull request
     REVIEW = "review"
     REVIEW_REFUSED = "review_refused"
@@ -269,6 +281,13 @@ class AuditEvent(models.Model):
     number = models.PositiveIntegerField(null=True, blank=True)
     inputs = models.JSONField(default=dict)
     detail = models.TextField(blank=True, default="")
+    via_token = models.ForeignKey(
+        "tokens.ApiToken",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_events",
+    )
 
     class Meta:
         indexes = [models.Index(fields=["-at"], name="audit_recent_idx")]

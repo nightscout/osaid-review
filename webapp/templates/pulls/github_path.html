@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{# A GitHub address (pulls.github_paths) for something the app cannot show. Takes `error` (pulls.views.OpenError), `github_url` and `install_url`. #}
+{% block content %}
+  <h1 class="m-h1">{{ title }}</h1>
+{% include "pulls/_open_error.html" %}
+  <p><a href="{{ github_url }}" target="_blank" rel="noopener noreferrer">Open it on GitHub ↗</a></p>
+{% endblock %}

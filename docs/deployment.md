@@ -506,3 +506,21 @@ delete it, and removing the secret afterwards makes the plan fail rather than dr
 contact is changed in the Scaleway console (Domains and DNS), not here, because Terraform ignores
 changes to it after the purchase. Renewal is automatic. To stop it, turn auto-renew off in the
 console.
+
+## The MCP server
+
+The MCP server ([mcp.md](mcp.md)) needs no setting, secret or GitHub change of its own: it is
+served at `/mcp` of whichever address a client uses (`https://review.osaidprojects.org/mcp`), and
+its OAuth endpoints at `/oauth/` and `/.well-known/` of the same address. A token is bound to the
+address it was asked at, so a client connected through the `*.functions.fnc` address has to
+connect again to use the domain.
+
+- **Addresses.** They come from the request: `ALLOWED_HOSTS` decides which hosts there are, and
+  the scheme comes from the platform's `X-Forwarded-Proto` (`SECURE_PROXY_SSL_HEADER`), so the
+  metadata says `https://`.
+- **GitHub.** Nothing changes for App A: people sign in to connect a client as they sign in to
+  any page, and App A asks for no OAuth scopes.
+- **The registration limit** per address is counted in the cache. Without `CACHE_URL` each
+  process counts on its own; the overall limit (60 an hour) is counted in the database.
+- **Disconnecting everyone.** Every MCP token is a row in `tokens_apitoken` with `kind`
+  `mcp_access` or `mcp_refresh`; setting `revoked_at` on them ends every connection.

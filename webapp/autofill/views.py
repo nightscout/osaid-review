@@ -4,15 +4,13 @@ The Autofill button POSTs here (with CSRF): the request is checked as the tab dr
 request open, the test set up for autofill on this server, the person able to start it, their
 daily limit), then a row is made, the session starts in the background, and the browser goes to
 the autofill's page. A person who already has one pending for the same test of the same commit
-goes to that one instead.
+goes to that one instead. The checks and the start are autofill.ask's, which the API uses too.
 
 The page is its owner's alone (anyone else gets a 404). While the session runs it says so, with
 what the agent has been doing, and reloads itself every few seconds (a meta refresh: no script).
 Once done it shows the strategy's form filled in with the values the form accepted and the
 agent's reason under each, to check and start through the usual confirm step; or why it failed.
 """
-
-import socket
 
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
@@ -25,10 +23,8 @@ from pulls.pr_views import render_pull, render_test_form
 from runs.forms import as_sent
 from runs.pageforms import Bound
 
-from . import backends, offer, runner
+from . import ask, runner
 from .models import FAILED, SUCCEEDED, Autofill
-
-UNREACHABLE = "GitHub could not be reached just now, so nothing was started. Try again in a moment."
 
 
 def _unavailable(request: HttpRequest) -> HttpResponse:
@@ -37,49 +33,25 @@ def _unavailable(request: HttpRequest) -> HttpResponse:
 
 @require_POST
 def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
-    post = request.POST
-    project_key = str(post.get("project", ""))[:64]
-    strategy_key = str(post.get("strategy", ""))[:64]
+    """The Autofill button. The checks and the start are autofill.ask's, which the API asks too;
+    this draws what came of them: the autofill's page (a new one, or the pending one like it), or
+    the tab again with the reason."""
+    project_key = str(request.POST.get("project", ""))[:64]
+    strategy_key = str(request.POST.get("strategy", ""))[:64]
     try:
-        resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=True)
-        if pr.saved_copy:  # the agent would read GitHub at once, and could not
-            return render_pull(
-                request, pr, resolution, context_project=project_key, error=UNREACHABLE, status=503
-            )
-        refused = offer.refusal(request, pr, resolution, project_key, strategy_key)
-        if refused:
-            return render_pull(
-                request, pr, resolution, context_project=project_key, error=refused, status=403
-            )
-        pending = runner.pending_like(request.user, pr.pk, project_key, strategy_key, pr.head_sha)
-        if pending is not None:
-            return HttpResponseRedirect(escape_uri_path(pending.path))
-        used_up = offer.used_up(request.user)
-        if used_up:
-            return render_pull(
-                request, pr, resolution, context_project=project_key, error=used_up, status=429
-            )
+        asked = ask.ask(request, owner, repo, int(number), project_key, strategy_key)
     except GitHubUnavailable:
         return _unavailable(request)
-    member = resolution.member(project_key)
-    backend = backends.active()
-    autofill = Autofill.objects.create(
-        pull=pr,
-        project_key=project_key,
-        strategy_key=strategy_key,
-        repo=pr.repo,
-        number=pr.number,
-        head_sha=pr.head_sha,
-        role=member.role,
-        form_repo=member.counts_as,
-        requested_by=request.user,
-        requested_login=request.user.get_username(),
-        backend=backend,
-        model=backends.model_for(backend),
-        host=socket.gethostname(),
-    )
-    runner.spawn(autofill)
-    return HttpResponseRedirect(escape_uri_path(autofill.path))
+    if asked.outcome == ask.REFUSED:
+        return render_pull(
+            request,
+            asked.pr,
+            asked.resolution,
+            context_project=project_key,
+            error=asked.message,
+            status=asked.status,
+        )
+    return HttpResponseRedirect(escape_uri_path(asked.autofill.path))
 
 
 @require_safe

@@ -40,6 +40,30 @@ do what a running copy keeps: `.venv`, `.env` and `data/`. The apps are imported
 `infra/` the Terraform and scripts that deploy it ([docs/deployment.md](docs/deployment.md)).
 `os-aid-review-kit/` is a separate project.
 
+## GitHub's addresses
+
+Swap `github.com` for this server's name in a pull request's or a repository's address and the app
+opens the same thing (`webapp/pulls/github_paths.py`), signing you in first if need be:
+
+| GitHub address | Lands on |
+| --- | --- |
+| `/<owner>/<repo>/pull/<n>` (with or without a trailing slash) | `/pr/<owner>/<repo>/<n>/` |
+| `…/pull/<n>/files`, `…/pull/<n>/changes` | its Files tab |
+| `…/pull/<n>/commits` | its Commits tab |
+| `…/pull/<n>/commits/<sha>` | that commit in the pull request |
+| `…/pull/<n>/checks` | its Checks tab |
+| `…/pull/<n>/<anything else>` | its overview |
+| `/<owner>/<repo>/pulls`, `/<owner>/<repo>` | `/all/?repo=<owner>/<repo>` |
+
+A pull request opens as a pasted link does in the search box: a fork through its project, in
+GitHub's case for the names. On a list, GitHub's `?q=` words `author:@me` (or your own login),
+`draft:false` and `sort:updated-asc` become the list's Mine, Hide drafts and oldest-first; other
+words are left out. Something the app cannot show (a repository no project lists, one it cannot
+read, a pull request that is not there) is a 404 saying why, with a link to the same address on
+GitHub; a GitHub outage is the usual 503 page. These routes come after all of the app's own, and
+never take a first segment the app uses (`RESERVED` in that file: `pr`, `runs`, `accounts`,
+`api`, `tokens`, `mcp`, `oauth` and more); a test fails when a new top-level route is not reserved.
+
 ## Autofill
 
 Each test on a pull request's Agentic testing tab has two buttons: Manual opens its form, and
@@ -65,6 +89,20 @@ Credentials, as the test harness's CI gives them: `CLAUDE_CODE_OAUTH_TOKEN` (fro
 reads no code and invents an answer from the title), the `claude` command in live read when it is
 installed, and deployed, the `claude` command only with `CLAUDE_CODE_OAUTH_TOKEN` set; otherwise
 off, with no Autofill button. `AUTOFILL_MODEL` defaults to `claude-opus-5-5`.
+
+## API
+
+Pull requests, runs, your autofills, the projects and your access, as JSON under `/api/v1/`, and
+the pages' buttons: autofill, the confirm step and the start of a test, stopping one, and a list's
+Refresh ([docs/api.md](docs/api.md)). It goes through the same code and checks as the pages, with
+the same gate, from a browser session or with a personal API token (`/tokens/`).
+
+## MCP
+
+The same as Model Context Protocol tools at `/mcp`, for an MCP client a person connects by
+signing in with GitHub ([docs/mcp.md](docs/mcp.md)). osaid-review is its own OAuth authorization
+server for it, and issues its own short-lived tokens bound to `/mcp`; starting a test there keeps
+the confirm step.
 
 ## Status
 

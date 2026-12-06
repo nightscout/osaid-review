@@ -121,11 +121,7 @@ def mine(request: HttpRequest) -> HttpResponse:
                 "notice": f"{UNREACHABLE} Your projects are not listed.",
             },
         )
-    yours = [
-        p
-        for p in registry.projects
-        if p.strategies and decisions.get(p.key) is not None and decisions[p.key].allowed
-    ]
+    yours = listing.your_projects(registry, decisions)
     return _list_page(
         request,
         yours,
