@@ -211,6 +211,22 @@ full_name = "jwoglom/TandemKit"
 id = 1000035
 default_branch = "main"
 
+# Simulators lists three public repositories of three owners by name (root and extra_repos)
+[[repos]]
+full_name = "nightscout/ESP-Sim"
+id = 1000070
+default_branch = "main"
+
+[[repos]]
+full_name = "jwoglom/faketandem"
+id = 1000071
+default_branch = "main"
+
+[[repos]]
+full_name = "LoopKit/pod"
+id = 1000072
+default_branch = "main"
+
 # Invented, and private: readable only because osaid-review is installed on it. The projects
 # listed in config/projects.demo.toml (and the tests) add it to their extra repositories; the
 # strategies there differ in whether their machines can read it

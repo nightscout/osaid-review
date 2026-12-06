@@ -24,10 +24,11 @@ def page(client) -> str:
 
 def test_the_shipped_projects_are_described(local_client):
     html = page(local_client)
-    for name in ("Trio", "Loop", "Nocturne", "Rockit", "UnifiedAID"):
+    for name in ("Trio", "Loop", "Nocturne", "Rockit", "UnifiedAID", "Simulators"):
         assert f">{name}</h2>" in html
     # Rockit: every repository of its organisation, found automatically
-    rockit, unifiedaid = html.split(">Rockit</h2>")[1].split(">UnifiedAID</h2>")
+    rockit, rest = html.split(">Rockit</h2>")[1].split(">UnifiedAID</h2>")
+    unifiedaid, simulators = rest.split(">Simulators</h2>")
     assert (
         "and every other repository of "
         '<span class="mono">Nascence-Biomed</span>, archived ones left out (found automatically)'
@@ -42,6 +43,11 @@ def test_the_shipped_projects_are_described(local_client):
         'People with write access to <span class="mono">open-source-aid/guidelines</span>'
         in unifiedaid
     )
+    # Simulators: three repositories of three owners, listed by name, none found automatically
+    for repo in ("nightscout/ESP-Sim", "jwoglom/faketandem", "LoopKit/pod"):
+        assert f'<span title="{repo}">' in simulators
+    assert "found automatically" not in simulators
+    assert 'People with write access to <span class="mono">nightscout/ESP-Sim</span>' in simulators
     assert "<h1>Test strategies</h1>" in html
     assert 'aria-current="page"' in html
 
@@ -117,7 +123,11 @@ def test_projects_without_a_strategy_say_so(local_client):
         "No test strategy is set up for UnifiedAID yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert html.count("How a strategy is added ↗") == 3
+    assert (
+        "No test strategy is set up for Simulators yet. Its pull requests are listed, "
+        "and tests cannot be started."
+    ) in html
+    assert html.count("How a strategy is added ↗") == 4
     assert (
         'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
         in html
@@ -133,8 +143,8 @@ def test_the_install_link_uses_the_app_slug(local_client, settings):
     html = page(local_client)
     assert 'href="https://github.com/apps/my-app/installations/new"' in html
     assert 'href="https://example.org/docs/adding-a-strategy.md"' in html
-    assert html.count("Install on GitHub ↗") == 5
-    assert html.count("Listed once osaid-review is installed on them.") == 5
+    assert html.count("Install on GitHub ↗") == 6
+    assert html.count("Listed once osaid-review is installed on them.") == 6
 
 
 def badges(html: str) -> list[str]:
@@ -143,14 +153,14 @@ def badges(html: str) -> list[str]:
 
 def test_the_badges_follow_the_signed_in_local_user(local_client):
     # example-dev: in the Trio team, only read on Nocturne's repository
-    # (no local user has write access to Rockit's or UnifiedAID's repository, so they are View
-    # only for each)
+    # (no local user has write access to Rockit's, UnifiedAID's or Simulators' repository, so
+    # they are View only for each)
     view, start = "View only", "You can start tests"
-    assert badges(page(local_client)) == [start, view, view, view, view]
+    assert badges(page(local_client)) == [start, view, view, view, view, view]
     switch(local_client, "another-example")  # write on the Loop repository only
-    assert badges(page(local_client)) == [view, start, view, view, view]
+    assert badges(page(local_client)) == [view, start, view, view, view, view]
     switch(local_client, "sample-contributor")  # the Trio team, write on Nocturne
-    assert badges(page(local_client)) == [start, view, start, view, view]
+    assert badges(page(local_client)) == [start, view, start, view, view, view]
 
 
 def test_each_project_says_why(local_client):
@@ -256,6 +266,7 @@ def test_the_project_bar_lists_every_project_and_marks_the_current_one():
         "Nocturne",
         "Rockit",
         "UnifiedAID",
+        "Simulators",
     ]
     assert 'href="/p/loop/" class="here" aria-current="page"' in html
     assert html.count('class="here"') == 1

@@ -1,9 +1,10 @@
 # Adding a project
 
 A project is a product whose pull requests are reviewed here (Trio, Loop, Nocturne, Rockit,
-UnifiedAID): a main repository, the repositories it is built from, and a rule for who may start
-tests. Adding one is a change to `webapp/config/projects.toml`, reviewed like code. No screen or code changes: the project
-bar, the lists, the Test strategies page and the picker are all drawn from the file.
+UnifiedAID, Simulators): a main repository, the repositories it is built from, and a rule for who
+may start tests. Adding one is a change to `webapp/config/projects.toml`, reviewed like code. No
+screen or code changes: the project bar, the lists, the Test strategies page and the picker are
+all drawn from the file.
 
 ## The block
 
@@ -25,7 +26,8 @@ user), archived ones left out, so a repository made there later is included at t
 housekeeping run (Rockit covers the whole Nascence-Biomed organisation this way, and UnifiedAID
 the whole open-source-aid one). Private ones
 are listed only where osaid-review is installed in that organisation. `discover = "none"` lists
-only `root` and `extra_repos`. A repository can belong to
+only `root` and `extra_repos` (Simulators names its three repositories, each of a different
+owner, this way). A repository can belong to
 several projects (Trio and Loop both list TandemKit); the same pull request can then be tested in
 each.
 
