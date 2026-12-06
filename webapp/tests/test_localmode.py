@@ -13,6 +13,7 @@ from osaid_review.localmode import (
     SQLITE_ENGINE,
     assert_local_safe,
     data_dir_for,
+    lan_hosts,
     mode_from_env,
 )
 
@@ -46,13 +47,33 @@ def test_refuses_a_host_that_is_not_local(host):
         assert_local_safe(True, SQLITE, ["localhost", host])
 
 
+def test_lan_hosts_are_exact_names_only():
+    assert lan_hosts("") == frozenset()
+    assert lan_hosts(" 192.168.4.20, my-mac.local ,") == {"192.168.4.20", "my-mac.local"}
+    for loose in ("*", ".local", "0.0.0.0", "my-mac.local,*.lan"):  # noqa: S104
+        with pytest.raises(ImproperlyConfigured, match="exact names"):
+            lan_hosts(loose)
+
+
+def test_a_host_opened_to_the_network_is_accepted_only_when_named():
+    lan = frozenset({"192.168.4.20"})
+    assert_local_safe(True, SQLITE, ["localhost", "192.168.4.20"], lan)
+    with pytest.raises(ImproperlyConfigured, match="localhost only"):
+        assert_local_safe(True, SQLITE, ["localhost", "192.168.4.21"], lan)
+    with pytest.raises(ImproperlyConfigured, match="localhost only"):
+        assert_local_safe(True, SQLITE, ["localhost", "192.168.4.20"])  # not named
+
+
 def test_mode_comes_from_the_token():
     assert mode_from_env("") == OFFLINE
     assert mode_from_env("token") == LIVE_READ
     assert mode_from_env("", gh_session=True) == LIVE_READ  # the GitHub CLI's session
 
 
-def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
+def _load_settings_local(
+    show: str = "s.LOCAL_MODE, s.DEBUG, s.DATABASES['default']['NAME'], s.STORAGE_ROOT",
+    **env: str,
+) -> subprocess.CompletedProcess:
     clean = {
         k: v
         for k, v in os.environ.items()
@@ -65,12 +86,10 @@ def _load_settings_local(**env: str) -> subprocess.CompletedProcess:
             "LOCAL_GITHUB_AUTH",
             "DATA_DIR",
             "STORAGE_ROOT",
+            "LOCAL_LAN_HOSTS",
         )
     }
-    script = (
-        "import osaid_review.settings_local as s; "
-        "print(s.LOCAL_MODE, s.DEBUG, s.DATABASES['default']['NAME'], s.STORAGE_ROOT)"
-    )
+    script = f"import osaid_review.settings_local as s; print({show})"
     return subprocess.run(
         [sys.executable, "-c", script],
         cwd=ROOT,
@@ -140,6 +159,25 @@ def test_settings_local_refuses_to_load_outside_a_local_setup(env):
     result = _load_settings_local(**env)
     assert result.returncode != 0
     assert "ImproperlyConfigured" in result.stderr
+
+
+def test_settings_local_opens_only_to_the_hosts_named(tmp_path):
+    show = "sorted(s.ALLOWED_HOSTS), sorted(s.LOCAL_LAN_HOSTS)"
+    closed = _load_settings_local(show, DATA_DIR=str(tmp_path))
+    assert closed.returncode == 0, closed.stderr
+    assert closed.stdout.strip() == "['127.0.0.1', 'localhost'] []"
+    opened = _load_settings_local(show, DATA_DIR=str(tmp_path), LOCAL_LAN_HOSTS="my-mac.local")
+    assert opened.returncode == 0, opened.stderr
+    assert opened.stdout.strip() == "['127.0.0.1', 'localhost', 'my-mac.local'] ['my-mac.local']"
+    loose = _load_settings_local(show, DATA_DIR=str(tmp_path), LOCAL_LAN_HOSTS="*")
+    assert loose.returncode != 0 and "exact names" in loose.stderr
+
+
+def test_the_script_listens_on_every_interface_only_when_asked():
+    script = (ROOT.parent / "run_local_gh.sh").read_text()
+    assert 'bind=127.0.0.1\nif [[ -n "${LOCAL_LAN_HOSTS:-}" ]]; then\n  bind=0.0.0.0' in script
+    assert 'runserver "$bind:$port"' in script and "WARNING: anyone on the network" in script
+    assert subprocess.run(["bash", "-n", str(ROOT.parent / "run_local_gh.sh")]).returncode == 0
 
 
 def test_deployed_settings_have_no_local_mode(settings):

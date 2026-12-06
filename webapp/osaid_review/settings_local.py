@@ -2,7 +2,9 @@
 
 manage.py uses this when no database is configured (no DATABASE_URL, no .env). Any variable
 already set in the environment wins over these defaults. It refuses to load unless DEBUG is on,
-every database is SQLite and ALLOWED_HOSTS is localhost only.
+every database is SQLite and ALLOWED_HOSTS is localhost only, plus any names LOCAL_LAN_HOSTS
+opens to the local network (./run_local_gh.sh then listens on every interface; anyone who can reach
+it is signed in as the local user, so name only a network you trust).
 
 Local mode, from the environment:
   offline    nothing set (./run_local_testdata.sh): invented fixtures, and a stand-in driver that
@@ -43,6 +45,7 @@ from .localmode import (  # noqa: E402
     assert_local_safe,
     data_dir_for,
     default_connection_name,
+    lan_hosts,
     mode_from_env,
 )
 
@@ -79,8 +82,12 @@ if LOCAL_REAL_SIGNIN:
             f"LOCAL_REAL_SIGNIN needs App A's credentials; not set: {', '.join(_missing)}."
         )
 LOCAL_MODE = _mode
+# Names this computer is opened to the local network under, added to ALLOWED_HOSTS; empty unless
+# asked for (LOCAL_LAN_HOSTS=192.168.4.20,my-mac.local)
+LOCAL_LAN_HOSTS = lan_hosts(_env.str("LOCAL_LAN_HOSTS", default=""))
+ALLOWED_HOSTS = [*ALLOWED_HOSTS, *sorted(LOCAL_LAN_HOSTS - set(ALLOWED_HOSTS))]
 
-assert_local_safe(DEBUG, DATABASES, ALLOWED_HOSTS)
+assert_local_safe(DEBUG, DATABASES, ALLOWED_HOSTS, LOCAL_LAN_HOSTS)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 GITHUB_STARTUP_CHECKS = False  # local modes have nothing to verify at start-up
 # runserver serves webapp/static/ itself; whitenoise is for a deployment's collected files

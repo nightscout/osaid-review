@@ -36,8 +36,8 @@ def local_mode(settings, db, monkeypatch):
         monkeypatch.setattr(
             local,
             "assert_local_safe",
-            lambda debug, _databases, hosts: real_guard(
-                debug, {"default": {"ENGINE": SQLITE_ENGINE}}, hosts
+            lambda debug, _databases, hosts, lan=frozenset(): real_guard(
+                debug, {"default": {"ENGINE": SQLITE_ENGINE}}, hosts, lan
             ),
         )
     settings.DEBUG = True

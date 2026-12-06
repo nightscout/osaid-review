@@ -11,6 +11,11 @@
 #
 #   ./run_local_gh.sh              then open http://localhost:8000/
 #   PORT=8800 ./run_local_gh.sh    another port
+#   LOCAL_LAN_HOSTS=192.168.4.20,my-mac.local ./run_local_gh.sh
+#                                  also reachable from the local network under those names: it
+#                                  listens on every interface, and ANYONE who reaches it is signed
+#                                  in as your gh account and can start real runs. Trusted
+#                                  networks only.
 #
 # Needs gh, signed in: gh auth login. The app asks gh for the token itself, so a later gh auth
 # login or gh auth switch is picked up without a restart. See docs/local-development.md.
@@ -67,4 +72,14 @@ mkdir -p data
 account="$(gh api user --jq .login 2>/dev/null || echo 'your gh account')"
 echo "Real GitHub data, read as $account. Starting a test starts a real run on real machines, as $account."
 echo "Open http://localhost:$port/"
-exec .venv/bin/python manage.py runserver "$port"
+bind=127.0.0.1
+if [[ -n "${LOCAL_LAN_HOSTS:-}" ]]; then
+  bind=0.0.0.0
+  IFS=, read -ra lan <<<"$LOCAL_LAN_HOSTS"
+  for host in "${lan[@]}"; do
+    host="${host// /}"
+    [[ -n "$host" ]] && echo "Also open on the network: http://$host:$port/"
+  done
+  echo "WARNING: anyone on the network who opens it is signed in as $account and can start real runs." >&2
+fi
+exec .venv/bin/python manage.py runserver "$bind:$port"

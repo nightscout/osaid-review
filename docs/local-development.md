@@ -186,3 +186,22 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 
 The README's Status table says which parts have met real GitHub. Local mode proves the screens
 and the rules, not the integrations.
+
+## Opening it to your local network
+
+To use the local app from another device, such as a phone on the same Wi-Fi, name the addresses
+this computer has on the network:
+
+```sh
+LOCAL_LAN_HOSTS=192.168.4.20,my-mac.local ./run_local_gh.sh
+```
+
+The script then listens on every interface instead of only on localhost, and prints each address.
+Local mode's safety check still refuses any host that isn't named there; a wildcard, a whole
+domain (`.local`) or `0.0.0.0` is refused.
+
+**Anyone who can reach it is signed in as your GitHub CLI account**, sees what that account can see
+(private repositories too), and can start real runs and autofills as you. DEBUG is on, so error
+pages show the app's internals. Use it only on a network you trust, and leave `LOCAL_LAN_HOSTS`
+unset otherwise. The macOS firewall may ask whether Python may accept incoming connections.
+
