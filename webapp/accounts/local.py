@@ -32,7 +32,12 @@ class LocalAutoLoginMiddleware:
                 "Automatic sign-in needs an offline or live-read LOCAL_MODE: "
                 "with real sign-in, GitHub signs people in."
             )
-        assert_local_safe(settings.DEBUG, settings.DATABASES, settings.ALLOWED_HOSTS)
+        assert_local_safe(
+            settings.DEBUG,
+            settings.DATABASES,
+            settings.ALLOWED_HOSTS,
+            getattr(settings, "LOCAL_LAN_HOSTS", frozenset()),
+        )
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:

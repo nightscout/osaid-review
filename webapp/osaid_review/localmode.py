@@ -102,17 +102,35 @@ def data_dir_for(mode: str, data: Path) -> Path:
     return data / DATA_SUBDIRS[mode]
 
 
+def lan_hosts(value: str) -> frozenset[str]:
+    """LOCAL_LAN_HOSTS, split on commas: the names and addresses this computer is opened to the
+    local network under (192.168.4.20, my-mac.local). Each must be named: a wildcard, a leading
+    dot (a whole domain) or 0.0.0.0 is refused."""
+    hosts = frozenset(host.strip() for host in value.split(",") if host.strip())
+    loose = sorted(h for h in hosts if "*" in h or h.startswith(".") or h == "0.0.0.0")  # noqa: S104
+    if loose:
+        raise ImproperlyConfigured(
+            f"LOCAL_LAN_HOSTS takes exact names or addresses, not {', '.join(loose)}."
+        )
+    return hosts
+
+
 def assert_local_safe(
-    debug: bool, databases: Mapping[str, Mapping[str, Any]], allowed_hosts: list[str]
+    debug: bool,
+    databases: Mapping[str, Mapping[str, Any]],
+    allowed_hosts: list[str],
+    lan: frozenset[str] = frozenset(),
 ) -> None:
-    """Refuse local mode unless DEBUG is on, every database is SQLite and hosts are local."""
+    """Refuse local mode unless DEBUG is on, every database is SQLite and the hosts are local,
+    or ones deliberately opened to the network (`lan`, from LOCAL_LAN_HOSTS)."""
     if not debug:
         raise ImproperlyConfigured("Local mode needs DEBUG on.")
     engines = {config.get("ENGINE") for config in databases.values()}
     if engines != {SQLITE_ENGINE}:
         raise ImproperlyConfigured("Local mode needs every database to be SQLite.")
-    foreign = sorted(set(allowed_hosts) - LOCAL_HOSTS)
+    foreign = sorted(set(allowed_hosts) - LOCAL_HOSTS - lan)
     if foreign:
         raise ImproperlyConfigured(
-            f"Local mode needs ALLOWED_HOSTS to be localhost only, not {', '.join(foreign)}."
+            f"Local mode needs ALLOWED_HOSTS to be localhost only, not {', '.join(foreign)} "
+            "(LOCAL_LAN_HOSTS names any opened to the network)."
         )
