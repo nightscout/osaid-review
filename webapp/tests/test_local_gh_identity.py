@@ -139,6 +139,7 @@ def test_someone_github_lets_in_nowhere_is_refused_and_stays_signed_in(
         status=404,
     )
     for repo in (
+        "nightscout/Trio",
         "LoopKit/LoopWorkspace",
         "nightscout/nocturne",
         "Nascence-Biomed/rockit",

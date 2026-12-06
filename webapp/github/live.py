@@ -234,6 +234,11 @@ class LiveGateway(PullReadsMixin):
                 head_repo=head_repo,
                 base_ref=data["base"]["ref"],
                 labels=tuple(label["name"] for label in data.get("labels") or []),
+                requested_reviewers=tuple(
+                    login
+                    for who in data.get("requested_reviewers") or []
+                    if isinstance(who, dict) and isinstance(login := who.get("login"), str)
+                ),
                 updated_at=_when(data["updated_at"]),
                 html_url=data["html_url"],
                 state="open" if data.get("state") == "open" else "closed",

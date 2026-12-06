@@ -21,7 +21,7 @@ from django.http import HttpRequest
 from github import CannotCheck, Gateway, GitHubUnavailable, get_gateway, personal
 from github.gateway import at_least
 from registry import get_registry
-from registry.model import Project
+from registry.model import Project, same_repo
 
 from . import session_token
 
@@ -42,6 +42,10 @@ class Decision:
     reason: str
     # A rule that could not be evaluated, so the refusal is not a no from GitHub
     cannot_check: bool = False
+    # Whether the person is part of the project: in one of its access teams, or with write access
+    # to its root. That is what puts it in Your projects (with being asked to review one of its
+    # pull requests, which is not known here); it does not let them start a test
+    involved: bool = False
 
 
 def user_token(request: HttpRequest) -> str | None:
@@ -107,13 +111,20 @@ def _noted(request: HttpRequest, project: Project, decision: Decision) -> Decisi
     if not repos:
         return decision
     note = APP_ONLY_NOTE.format(repo=" or ".join(repos))
-    return Decision(False, f"{decision.reason} {note}", decision.cannot_check)
+    return Decision(False, f"{decision.reason} {note}", decision.cannot_check, decision.involved)
 
 
 def decide(project: Project, gateway: Gateway, login: str, token: str | None) -> Decision:
-    """Evaluate one project's rules for one person. GitHubUnavailable passes through."""
+    """Evaluate one project's rules for one person. GitHubUnavailable passes through.
+
+    Whether they are involved in the project is worked out along the way: a team of its rules
+    they are in, or write access to its root (read for the rule, or on its own when no rule
+    asks about the root)."""
     needs: list[str] = []
     unchecked: list[str] = []
+    allowed = ""
+    involved = False
+    root_known = False
     for rule in project.access:
         if rule.team:
             org, _, slug = rule.team.partition("/")
@@ -127,18 +138,32 @@ def decide(project: Project, gateway: Gateway, login: str, token: str | None) ->
                 )
                 continue
             if member:
-                return Decision(True, f"you are in {rule.team}")
+                allowed = allowed or f"you are in {rule.team}"
+                involved = True
         else:
             repo = rule.repo or project.root
             level = rule.permission or "write"
             needs.append(f"{level} access to {repo}")
             actual = gateway.repo_permission(repo, login, token)
             if at_least(actual, level):
-                return Decision(True, f"you have {actual} access to {repo}")
+                allowed = allowed or f"you have {actual} access to {repo}"
+            if same_repo(repo, project.root):
+                root_known = True
+                involved = involved or at_least(actual, "write")
+        if allowed and involved:
+            break
+    if not involved and not root_known:
+        involved = at_least(gateway.repo_permission(project.root, login, token), "write")
+    if allowed:
+        return Decision(True, allowed, involved=involved)
     if not needs:
-        return Decision(False, f"Nobody can start {project.name} tests: no access rule is set.")
+        return Decision(
+            False,
+            f"Nobody can start {project.name} tests: no access rule is set.",
+            involved=involved,
+        )
     reason = " ".join([f"Starting {project.name} tests needs {' or '.join(needs)}.", *unchecked])
-    return Decision(False, reason, cannot_check=bool(unchecked))
+    return Decision(False, reason, cannot_check=bool(unchecked), involved=involved)
 
 
 def _stored(request: HttpRequest) -> tuple[dict[str, Decision], float] | None:

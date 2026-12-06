@@ -346,7 +346,6 @@ def run_list(request: HttpRequest) -> HttpResponse:
             "state_choices": listing.STATE_CHOICES,
             "project_options": listing.project_options(),
             "query": "&".join(f"{k}={v}" for k, v in _encoded(query)),
-            "repo_clash": repo_names.clashing(run.repo for run in page.object_list),
             "clear_url": request.path,
         },
     )

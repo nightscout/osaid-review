@@ -69,15 +69,23 @@ class Listings:
         registry: Registry,
         discovered: dict[str, tuple[str, ...]],
         aliases: dict[str, tuple[str, ...]] | None = None,
+        branches: dict[str, dict[str, tuple[str, ...]]] | None = None,
     ) -> None:
         self.registry = registry
         self.discovered = discovered
         self.aliases = aliases or {}
+        # project key -> discovered repository (name now, lower-cased) -> branches it follows
+        self.branches = branches or {}
 
     @classmethod
     def load(cls, registry: Registry | None = None, gateway: Gateway | None = None):
         registry = registry or get_registry()
-        return cls(registry, discovery.discovered_map(registry, gateway), repositories.aliases())
+        return cls(
+            registry,
+            discovery.discovered_map(registry, gateway),
+            repositories.aliases(),
+            discovery.branches_map(registry),
+        )
 
     def current(self, repo: str) -> str:
         """The repository's name now: `repo`, unless it is a name the repository had."""

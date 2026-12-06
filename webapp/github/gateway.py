@@ -100,6 +100,8 @@ class PullInfo:
     merged: bool
     # GitHub's numeric id of `repo` (the base repository), when it was said
     repo_id: int | None = None
+    # Logins asked to review (not teams)
+    requested_reviewers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

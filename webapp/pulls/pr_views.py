@@ -28,7 +28,7 @@ from autofill import offer as autofill_offer
 from autofill.models import Autofill
 from github import GitHubUnavailable, get_gateway
 from github.gateway import FileList
-from registry import get_registry, repo_names
+from registry import get_registry
 from runs import rerun
 from runs import sync as run_sync
 from runs.models import TestRun
@@ -500,17 +500,6 @@ def render_test_form(
             "can_autofill": can_autofill,
             "autofill_blocked": autofill_offer.used_up(request.user) if can_autofill else "",
             "manual_url": manual_url(pr, project_key, strategy_key) if entry else "",
-            "repo_clash": repo_names.clashing(
-                [
-                    pr.repo,
-                    *(
-                        run.repo
-                        for choice in (option.runners if option else ())
-                        if choice.limits
-                        for run in choice.limits.active
-                    ),
-                ]
-            ),
         }
     )
     return render(request, "pulls/pr_testing_new.html", context, status=status)

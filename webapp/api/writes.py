@@ -248,7 +248,7 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
         except KeyError:
             raise serializers.ValidationError({"project": "No such project."}) from None
     elif body["scope"] == "yours":
-        projects = pull_listing.your_projects(registry, decisions)
+        projects = pull_listing.your_projects(registry, decisions, request.user.get_username())
     else:
         projects = list(registry.projects)
     gateway = get_gateway()

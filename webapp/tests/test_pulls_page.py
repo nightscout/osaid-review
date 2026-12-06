@@ -65,7 +65,9 @@ def test_the_facts_of_a_pull_request(local_client, spy):
     html = page(local_client, "/pr/jwoglom/TandemKit/9004/?project=trio")
     assert "<h1" in html and "Settings screen: show time of last pump contact" in html
     assert '<span class="muted mono">#9004</span>' in html
-    assert '<span class="mono"><span title="jwoglom/TandemKit">TandemKit</span></span>' in html
+    assert (
+        '<span class="mono"><span title="jwoglom/TandemKit">jwoglom/TandemKit</span></span>' in html
+    )
     assert "<span>Trio, Loop</span>" in html
     assert "by example-dev" in html
     assert '<span class="mono">last-contact-row</span>→<span class="mono">main</span>' in html

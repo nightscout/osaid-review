@@ -115,7 +115,16 @@ def _strings(args: dict, names) -> dict:
     return found
 
 
-PULL_FILTERS = ("project", "scope", "repo", "number", "state", "author", "draft")
+PULL_FILTERS = (
+    "project",
+    "scope",
+    "repo",
+    "number",
+    "state",
+    "author",
+    "draft",
+    "all_branches",
+)
 RUN_FILTERS = ("who", "project", "state", "pull", "repo", "number")
 AUTOFILL_FILTERS = ("pull", "status")
 PAGING = {
@@ -255,7 +264,9 @@ TOOLS: tuple[Tool, ...] = (
         "list_pull_requests",
         "List pull requests",
         "Open pull requests of the projects' repositories, newest update first, with their "
-        "checks, reviews and size. scope=yours keeps the projects whose tests you may start.",
+        "checks, reviews and size. scope=yours keeps the projects you are part of (write access "
+        "to the root, one of its teams, or asked to review). A submodule that a project follows "
+        "on a branch lists only the pull requests into it, unless all_branches is true.",
         {
             "project": {"type": "string"},
             "scope": {"type": "string", "enum": ["all", "yours"]},
@@ -264,6 +275,7 @@ TOOLS: tuple[Tool, ...] = (
             "state": {"type": "string", "enum": ["open", "closed", "all"]},
             "author": {"type": "string"},
             "draft": {"type": "boolean"},
+            "all_branches": {"type": "boolean"},
             **PAGING,
         },
         list_pull_requests,

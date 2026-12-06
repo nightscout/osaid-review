@@ -209,6 +209,7 @@ class FixtureGateway(FixturePullReads):
             head_repo=head_repo,
             base_ref=row.get("base_ref", self._repo(repo).info.default_branch),
             labels=tuple(row.get("labels", [])),
+            requested_reviewers=tuple(row.get("requested_reviewers", [])),
             updated_at=_time(row, now),
             html_url=f"https://github.com/{repo}/pull/{number}",
             state=row.get("state", "open"),

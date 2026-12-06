@@ -624,12 +624,15 @@ def test_the_heading_is_plain_text_and_the_back_link_names_the_pull_request(clie
         html = body(client.get(run.path))
         heading = re.search(r"<h1[^>]*>.*?</h1>", html, re.S).group(0)
         assert "<a " not in heading
-        assert text_of(heading).strip() == f"{run.label} of Widget #77"
+        assert text_of(heading).strip() == f"{run.label} of example-org/Widget #77"
         assert '<span class="muted mono">#77</span>' in heading
         back = re.search(r'<p class="muted run-back">(.*?)</p>', html, re.S).group(1)
         link = re.fullmatch(r'<a href="(/pr/example-org/Widget/77/[^"]*)">(.*)</a>', back, re.S)
         assert link, back
-        assert unescape(text_of(link.group(2))).strip() == "← Widget #77 · Show the widget count"
+        assert (
+            unescape(text_of(link.group(2))).strip()
+            == "← example-org/Widget #77 · Show the widget count"
+        )
         assert (
             'href="https://github.com/example-org/Widget/pull/77" target="_blank" '
             'rel="noopener noreferrer">Pull request on GitHub ↗</a>' in html
@@ -639,7 +642,7 @@ def test_the_heading_is_plain_text_and_the_back_link_names_the_pull_request(clie
 def test_the_back_link_leaves_out_a_title_the_pull_request_does_not_have(client, me):
     run = stored(me, make_pull("example-org/Widget", 79, title=""), verdict="works")
     back = re.search(r'<p class="muted run-back">(.*?)</p>', body(client.get(run.path)), re.S)
-    assert unescape(text_of(back.group(1))).strip() == "← Widget #79"
+    assert unescape(text_of(back.group(1))).strip() == "← example-org/Widget #79"
 
 
 def test_the_pull_request_links_follow_the_repository_when_it_is_renamed(client, me):
@@ -649,7 +652,7 @@ def test_the_pull_request_links_follow_the_repository_when_it_is_renamed(client,
     pull.repository.save()
     html = body(client.get(run.path))
     heading = re.search(r"<h1[^>]*>.*?</h1>", html, re.S).group(0)
-    assert text_of(heading).strip() == f"{run.label} of Gadget #78"
+    assert text_of(heading).strip() == f"{run.label} of example-org/Gadget #78"
     assert 'href="/pr/example-org/Gadget/78/' in html
     assert 'href="https://github.com/example-org/Gadget/pull/78"' in html
     assert "Widget" not in html

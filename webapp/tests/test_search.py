@@ -187,8 +187,8 @@ def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(loc
     # shipped config: Trio takes no forks. "Not a fork of one" would be false here.
     html = results(local_client, GOOD)
     assert (
-        "This is example-dev&#x27;s fork of Trio. Pull requests in forks of Trio are not offered"
-        in html
+        "This is example-dev&#x27;s fork of nightscout/Trio. Pull requests in forks of Trio "
+        "are not offered" in html
     )
     assert "is not a fork of one" not in html
     assert not PullRequest.objects.filter(
@@ -278,7 +278,7 @@ def test_owner_repo_and_number_is_opened_as_its_link_would_be(local_client, spy)
 
 def test_the_search_box_says_what_it_takes(local_client, spy):
     html = local_client.get("/all/").content.decode()
-    assert 'placeholder="Search: repo#PR or GitHub link"' in html
+    assert 'placeholder="Search: owner/repo#PR or GitHub link"' in html
 
 
 def test_a_closed_pull_request_is_found_by_its_number(local_client, spy):

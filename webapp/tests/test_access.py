@@ -58,13 +58,15 @@ def decisions(gateway, login, django_user_model, use_gateway):
 def test_a_team_rule_passes_by_membership(use_gateway, django_user_model):
     gw = make_gateway(**{DEV: Identity(teams={"nightscout/trio-codeowners"})})
     result = decisions(gw, DEV, django_user_model, use_gateway)
-    assert result["trio"] == Decision(True, "you are in nightscout/trio-codeowners")
+    assert result["trio"] == Decision(True, "you are in nightscout/trio-codeowners", involved=True)
 
 
 def test_a_permission_rule_passes_by_permission(use_gateway, django_user_model):
     gw = make_gateway(**{DEV: Identity(permissions={"LoopKit/LoopWorkspace": "write"})})
     result = decisions(gw, DEV, django_user_model, use_gateway)
-    assert result["loop"] == Decision(True, "you have write access to LoopKit/LoopWorkspace")
+    assert result["loop"] == Decision(
+        True, "you have write access to LoopKit/LoopWorkspace", involved=True
+    )
 
 
 def test_passing_one_project_leaves_the_others_view_only_with_the_reason(
@@ -90,7 +92,9 @@ def test_passing_one_project_leaves_the_others_view_only_with_the_reason(
 def test_rockit_needs_write_access_to_its_root_repository(use_gateway, django_user_model):
     writer = make_gateway(**{DEV: Identity(permissions={"Nascence-Biomed/rockit": "write"})})
     result = decisions(writer, DEV, django_user_model, use_gateway)
-    assert result["rockit"] == Decision(True, "you have write access to Nascence-Biomed/rockit")
+    assert result["rockit"] == Decision(
+        True, "you have write access to Nascence-Biomed/rockit", involved=True
+    )
     # read, or write on another of the organisation's repositories, is not enough
     reader = make_gateway(
         **{
@@ -106,6 +110,34 @@ def test_rockit_needs_write_access_to_its_root_repository(use_gateway, django_us
     assert result["rockit"] == Decision(
         False, "Starting Rockit tests needs write access to Nascence-Biomed/rockit."
     )
+
+
+def test_write_access_to_the_root_makes_a_person_part_of_a_project_without_letting_them_test(
+    use_gateway, django_user_model
+):
+    # Trio's rule is a team: write access to its root is not that, but it is being part of it
+    writer = make_gateway(**{DEV: Identity(permissions={"nightscout/Trio": "write"})})
+    trio = decisions(writer, DEV, django_user_model, use_gateway)["trio"]
+    assert (trio.allowed, trio.involved) == (False, True)
+    reader = make_gateway(**{DEV: Identity(permissions={"nightscout/Trio": "read"})})
+    trio = decisions(reader, DEV, django_user_model, use_gateway)["trio"]
+    assert (trio.allowed, trio.involved) == (False, False)
+
+
+def test_a_team_member_and_a_writer_are_part_of_the_project_and_nobody_else_is(
+    use_gateway, django_user_model
+):
+    gw = make_gateway(
+        **{
+            DEV: Identity(
+                teams={"nightscout/trio-codeowners"},
+                permissions={"nightscout/nocturne": "write", "LoopKit/LoopWorkspace": "triage"},
+            )
+        }
+    )
+    result = decisions(gw, DEV, django_user_model, use_gateway)
+    assert {k for k, d in result.items() if d.involved} == {"trio", "nocturne"}
+    # Nocturne has a rule and no test: part of it, though no test is to be started there
 
 
 def test_a_team_refusal_names_the_team(use_gateway, django_user_model):
@@ -260,6 +292,8 @@ def test_rules_are_only_ever_evaluated_on_the_projects_repository_or_team(
     assert result["nocturne"].allowed is False
     assert gw.asked == [
         ("team", "nightscout/trio-codeowners", DEV),
+        # Trio has only a team rule: write access to its root is asked about for Your projects
+        ("permission", "nightscout/Trio", DEV, None),
         ("permission", "LoopKit/LoopWorkspace", DEV, None),
         ("permission", "nightscout/nocturne", DEV, None),
         ("permission", "Nascence-Biomed/rockit", DEV, None),

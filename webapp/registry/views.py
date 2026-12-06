@@ -4,7 +4,7 @@ from django.views.decorators.http import require_safe
 
 from accounts.access import project_decisions
 
-from . import describe, get_registry, repo_names
+from . import describe, get_registry
 
 
 @require_safe
@@ -17,7 +17,6 @@ def strategies(request: HttpRequest) -> HttpResponse:
         {
             "title": "Test strategies",
             "projects": describe.project_cards(registry, project_decisions(request)),
-            "repo_clash": repo_names.clashing(describe.repos_on_page(registry.projects)),
             "install_url": describe.install_url(),
             "adding_url": describe.docs_url("adding-a-strategy.md"),
         },

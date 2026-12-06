@@ -1,7 +1,7 @@
 """The registry in words, for the Test strategies page. Plain data out, no HTML: the template
 escapes everything."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -168,18 +168,6 @@ def applies_to_words(project: Project, strategy: Strategy) -> tuple[Part, ...]:
         parts += clause
     first = parts[0]
     return (Part(_capitalised(first.text), first.repo), *parts[1:])
-
-
-def repos_on_page(projects: Iterable[Project]) -> list[str]:
-    """Every repository the Test strategies page names, for finding two that share a name."""
-    found: list[str] = []
-    for project in projects:
-        found += [project.root, *project.extra_repos]
-        for strategy in project.strategies:
-            found += strategy.only_repos
-            for runner in strategy.runners:
-                found += runner.can_read_private
-    return found
 
 
 def gives_words(strategy: Strategy) -> str:

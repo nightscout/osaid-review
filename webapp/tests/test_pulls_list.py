@@ -144,8 +144,7 @@ def test_each_row_has_its_tags_facts_and_age(local_client, spy):
     first = row(html, 9001)
     assert 'href="/pr/nightscout/Trio/9001/?project=trio"' in first
     assert "Show override name on the Live Activity" in first
-    assert '<span class="mono"><span title="nightscout/Trio">Trio</span></span>' in first
-    assert "nightscout/Trio</" not in first  # the owner is a hover title, not words on the row
+    assert '<span class="mono"><span title="nightscout/Trio">nightscout/Trio</span></span>' in first
     assert "example-dev" in first and re.search(r"updated [23] hours ago", first)
     assert '<span class="add">+10</span> <span class="del">\u22124</span>' in first
     assert '2<span class="sr-only"> comments</span>' in first
@@ -362,8 +361,8 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     by_repo = page(local_client, "/all/?repo=jwoglom/TandemKit")
     assert numbers(by_repo) == [9004]
     assert (
-        '<option value="jwoglom/TandemKit" title="jwoglom/TandemKit" selected>TandemKit</option>'
-        in by_repo
+        '<option value="jwoglom/TandemKit" title="jwoglom/TandemKit" selected>'
+        "jwoglom/TandemKit</option>" in by_repo
     )
 
     mine = page(local_client, "/all/?mine=1")

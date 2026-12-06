@@ -124,7 +124,8 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
 **Your projects** (`/`, the home page; `/mine/` goes there)
-- [ ] The pull requests of every repository of the projects you may start tests in, and no others: as `example-dev`, Trio's; switch to `another-example` for Loop's. The filters, the sort and the pages work as on `/all/`.
+- [ ] The pull requests of every repository of the projects you are part of (write access to the root, an access team, or asked to review one of their pull requests), and no others, test or no test: as `example-dev`, Trio's; switch to `another-example` for Loop's. The filters, the sort and the pages work as on `/all/`.
+- [ ] "Show all branches": a submodule a project follows on a branch (`branch =` in the root's `.gitmodules`) lists only its pull requests into that branch; the toggle adds the rest. Repositories are named in full (`owner/name`) on every page.
 - [ ] Pages: with `PULLS_PAGE_SIZE=3` in `.env`, `/` shows three rows, "Page 1 of …" and Next; Next keeps the filters and the sort in its address.
 
 **One pull request** (`/pr/<owner>/<repo>/<number>/`) is a page of tabs under a pinned heading: Overview, Commits, Checks, Files changed, and Agentic testing (where a test is started). The heading's tab counts, the checks glyph and the diffstat come from GitHub; every tab keeps `?project=` from where it was opened.
