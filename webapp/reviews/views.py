@@ -17,7 +17,7 @@ from pulls import lookup
 from pulls.pr_views import _context_project, base_context, follows_renames, rail_context
 from pulls.prdata import PullData
 
-from . import comment, kit, offer, present
+from . import comment, kit, offer, plan, present
 from .models import AgenticReview
 
 
@@ -39,9 +39,13 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
         {
             "title": f"Agentic review: {pr.title}",
             # the same side rail as the Overview and Agentic tests tabs
-            **rail_context(pr, data, context),
+            **rail_context(request, pr, data, context),
             "review": current,
             "shown": present.page(current, pr.path) if current and current.record else None,
+            # what a review of this head does, until there is one to show
+            "plan": None
+            if current and current.record
+            else plan.build(project_key, data.files(), context["head_checks"]),
             "earlier": earlier,
             "project_key": project_key,
             "can_request": not refused,

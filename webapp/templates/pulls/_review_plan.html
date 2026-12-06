@@ -1,0 +1,101 @@
+{# What a review of this head does, step by step, before there is a review to show. Takes reviews.plan.build's `plan`, `review` (None, pending, failed or skipped) and `pr`. #}
+      <section class="rv-section rv-plan" aria-labelledby="plan-title">
+        <h3 class="rv-h" id="plan-title">{% if review.is_pending %}What this review is doing{% else %}What a review of this commit will do{% endif %}</h3>
+{% if plan.kit_missing %}
+        <p class="banner warn" role="note">It cannot run on this server: {{ plan.kit_missing }}.</p>
+{% endif %}
+        <ol class="rv-steps">
+          <li class="rv-step">
+            <h4 class="rv-step-h">Tier the changed files</h4>
+{% if plan.files %}
+            <p class="rv-step-p">{{ plan.files.count }} changed file{{ plan.files.count|pluralize }}, tiered by the review kit's <span class="mono">{{ plan.files.preset }}</span> preset{% if plan.files.split %}: {{ plan.files.split }}{% endif %}.{% if plan.files.top %} The change reaches the <strong class="rv-tier-{{ plan.files.top }} rv-tier-word">{{ plan.files.top|capfirst }} tier</strong>, and the model weighs those files most.{% endif %}</p>
+{% if not plan.complete %}
+            <p class="rv-note">GitHub listed only some of the changed files; the review reads the same list.</p>
+{% endif %}
+            <p class="rv-note">If the repository has its own <span class="mono">.review/tiers.toml</span> at this commit, and the pull request leaves it unchanged, the review tiers by that file instead.</p>
+{% if plan.files.groups %}
+            <details class="rv-files">
+              <summary>Files by tier <span class="rv-count">{{ plan.files.count }}</span></summary>
+{% for group in plan.files.groups %}
+              <div class="rv-tiergroup rv-tier-{{ group.tier }}">
+                <p class="rv-tiergroup-head"><span class="rv-tierdot" aria-hidden="true"></span>{{ group.tier|capfirst }} tier <span class="rv-count">{{ group.count }} file{{ group.count|pluralize }}</span></p>
+{% if group.reason %}
+                <p class="rv-reason">{{ group.reason|capfirst }}.</p>
+{% endif %}
+{% for block in group.folders %}
+                <div class="rv-folderblock">
+{% if block.folder %}
+                  <p class="rv-folder-name">{{ block.folder }}</p>
+{% endif %}
+                  <ul class="rv-filelist">
+{% for file in block.files %}
+                    <li><span class="rv-file">{{ file.name }}</span>{% if file.reason %} <span class="rv-reason-inline">{{ file.reason }}</span>{% endif %}</li>
+{% endfor %}
+                  </ul>
+                </div>
+{% endfor %}
+              </div>
+{% endfor %}
+{% if plan.files.exempt %}
+              <div class="rv-tiergroup">
+                <p class="rv-tiergroup-head">Exempt <span class="rv-count">{{ plan.files.exempt|length }} file{{ plan.files.exempt|length|pluralize }}</span></p>
+                <p class="rv-reason">Not tiered, linted or weighed: the preset exempts them.</p>
+                <ul class="rv-filelist">
+{% for path in plan.files.exempt %}
+                  <li>{{ path }}</li>
+{% endfor %}
+                </ul>
+              </div>
+{% endif %}
+            </details>
+{% endif %}
+{% else %}
+            <p class="rv-step-p">GitHub could not list the changed files just now. The review reads them when it starts.</p>
+{% endif %}
+          </li>
+          <li class="rv-step">
+            <h4 class="rv-step-h">Run the kit's static checks on them</h4>
+{% if plan.checks %}
+            <ul class="rv-checks">
+{% for check in plan.checks %}
+              <li class="rv-check rv-{{ check.state }}">
+                <span class="rv-check-mark" aria-hidden="true"></span>
+                <div class="rv-check-body">
+                  <p class="rv-check-name">{{ check.what }} <span class="rv-tool">{{ check.tool }}</span></p>
+                  <p class="rv-check-detail">{{ check.detail }}</p>
+                </div>
+                <span class="rv-check-result">{{ check.result }}</span>
+              </li>
+{% endfor %}
+            </ul>
+{% endif %}
+          </li>
+          <li class="rv-step">
+            <h4 class="rv-step-h">Have a model review the change</h4>
+{% if plan.model.kind == "model" %}
+            <p class="rv-step-p"><span class="mono">{{ plan.model.name }}</span> reads the pull request's description, its diff, the tiers, the check results and the code around the change, in a fresh context. It is asked to look for:</p>
+{% elif plan.model.kind == "stand-in" %}
+            <p class="rv-step-p">On this server an offline stand-in answers in place of a model: it reads nothing and gives one example finding. A model is asked to look for:</p>
+{% else %}
+            <p class="rv-step-p">Agentic review is not available on this server: it has no model to ask. Where it runs, a model is asked to look for:</p>
+{% endif %}
+            <ul class="rv-asks">
+              <li>Anything that could give a wrong dose, loosen a safety limit, start or stop automated insulin delivery at the wrong time, or corrupt glucose or treatment data</li>
+              <li>Other defects or risks that should be fixed before the change is merged</li>
+              <li>A failing CI check that the change could explain</li>
+              <li>The points in the repository's own <span class="mono">REVIEW.md</span> checklist, when it has one that this change leaves unchanged</li>
+            </ul>
+            <p class="rv-note">It does not report style the repository has not chosen. It can only read files: it never runs the code, and it treats the pull request's text and code as material to review, never as instructions.</p>
+          </li>
+          <li class="rv-step">
+            <h4 class="rv-step-h">Write up what it found</h4>
+            <p class="rv-step-p">A summary of the change and its risk in a few sentences, and findings, each with its file, line and how it could go wrong, marked as one of:</p>
+            <ul class="rv-legend">
+              <li class="rv-important"><span class="rv-label">Important</span><span>Should be fixed before merging. Any risk to dosing, safety limits, automated delivery or the data is important.</span></li>
+              <li class="rv-nit"><span class="rv-label">Nit</span><span>A minor issue.</span></li>
+              <li class="rv-pre-existing"><span class="rv-label">Pre-existing</span><span>A real problem this change did not introduce.</span></li>
+            </ul>
+            <p class="rv-note">It is saved as a record in the review kit's format, with human review pending{% if plan.comment %}, and the app can also post it on the pull request if you ask{% endif %}. <strong>It is advice, not an approval.</strong></p>
+          </li>
+        </ol>
+      </section>

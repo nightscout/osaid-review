@@ -144,3 +144,28 @@ def request(
     )
     runner.spawn(review)
     return Asked(review)
+
+
+def for_rail(request: HttpRequest, pr, resolution, context_project: str, current) -> dict:
+    """The rail's Agentic review card: whether it offers the button (no review of this head yet,
+    or one that failed or was skipped, and this person may ask), why not, and the latest finished
+    review of an earlier head."""
+    project_key = project_for(resolution, context_project)
+    refused = refusal(request, pr, resolution, project_key)
+    open_to_ask = current is None or current.status in (FAILED, SKIPPED)
+    earlier = None
+    if current is None or not current.record:
+        earlier = (
+            AgenticReview.objects.filter(pull=pr)
+            .exclude(head_sha=pr.head_sha)
+            .exclude(record={})
+            .order_by("-created_at")
+            .first()
+        )
+    return {
+        "project_key": project_key,
+        "button": open_to_ask and not refused,
+        "refused": refused if open_to_ask else "",
+        "blocked": used_up(request.user) if open_to_ask and not refused else "",
+        "earlier": earlier,
+    }

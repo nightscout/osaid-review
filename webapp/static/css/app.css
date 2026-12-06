@@ -958,3 +958,29 @@ body:has(.list-search) .app-search-key { display: none; }
   .rv-tiergroup, .rv-files > summary { padding-left: 14px; padding-right: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .rv-files > summary::before { transition: none; } }
+
+/* Agentic review: the card's actions, and what a review of the head will do (reviews/plan.py) */
+.rail-rv-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+.rail-rv-actions form { margin: 0; }
+.rail-box .rail-rv-meta + .rail-rv-actions, .rail-box .rail-review + .rail-rv-actions { margin-top: 2px; }
+.rv-check.rv-warn { --state: var(--warn); }
+.rv-warn .rv-check-mark::before { content: "!"; }
+.rv-steps { display: flex; flex-direction: column; gap: 22px; margin: 0; padding: 0; list-style: none; counter-reset: rv-step; }
+.rv-step { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-left: 38px; counter-increment: rv-step; }
+.rv-step::before { content: counter(rv-step); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--muted); font: 700 12.5px/22px var(--sans); text-align: center; }
+.rv-step-h { margin: 0; font: 700 15.5px/1.4 var(--sans); }
+.rv-step-p { margin: 0; max-width: 72ch; line-height: 1.55; }
+.rv-note { margin: 0; max-width: 72ch; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.rv-note strong { color: var(--ink); font-weight: 600; }
+.rv-tier-word { color: var(--tier); }
+.rv-asks { margin: 0; padding-left: 20px; max-width: 72ch; display: flex; flex-direction: column; gap: 4px; line-height: 1.5; }
+.rv-legend { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; max-width: 72ch; line-height: 1.5; }
+.rv-legend li { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: baseline; gap: 4px 10px; }
+.rv-legend .rv-label { justify-self: start; }
+.rv-plan .rv-files > summary { font-weight: 600; }
+@media (max-width: 640px) {
+  .rv-step { padding-left: 32px; }
+  .rv-check { grid-template-columns: 18px minmax(0, 1fr); }
+  .rv-check-result { grid-column: 2; }
+  .rv-legend li { grid-template-columns: 1fr; }
+}
