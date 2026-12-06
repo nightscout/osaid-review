@@ -1,17 +1,34 @@
-{# The side rail of the Overview and Agentic testing tabs: the head's checks, and on the Overview the reviews and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, `rail` (pulls.rail) and, on the Overview, `reviews` (pulls.reviews). #}
+{# The side rail of the Overview, Agentic review and Agentic tests tabs: the head's CI checks, and on the Overview the reviews, the agentic review of the head and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, `rail` (pulls.rail) and, on the Overview, `reviews` (pulls.reviews). #}
 {% load run_tags repo_tags %}
-    <aside class="pr-rail stack" aria-label="{% if tab == 'overview' %}Reviews, checks and agentic tests{% else %}Checks{% endif %}">
+    <aside class="pr-rail stack" aria-label="{% if tab == 'overview' %}Reviews, agentic reviews, CI checks and agentic tests{% else %}CI checks{% endif %}">
 {% if tab == "overview" and reviews %}
       <section class="rail-box" aria-labelledby="reviews-title">
         <h2 class="rail-h" id="reviews-title">Reviews</h2>
 {% include "pulls/_reviews.html" %}
       </section>
 {% endif %}
+{% if tab == "overview" %}
+      <section class="rail-box" aria-labelledby="agentic-reviews-title">
+        <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic reviews</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
+{% with review=agentic_review state=tab_states.review %}
+{% if review and review.record %}
+        <p class="rail-review"><span class="ci ci-{{ state.glyph }}">{{ review.record.tier|capfirst }} tier</span> <span class="muted">{{ review.finished_at|ago }}</span></p>
+        <p class="muted rail-review-counts">{{ review.important }} important · {{ review.nits }} nit{{ review.nits|pluralize }} · {{ review.pre_existing }} pre-existing · human review pending</p>
+{% elif review and review.is_pending %}
+        <p class="rail-review"><span class="ci ci-{{ state.glyph }}">{{ state.word }}</span></p>
+{% elif review and review.status == "failed" %}
+        <p class="rail-review"><span class="ci ci-failure">The review failed</span></p>
+{% else %}
+        <p class="muted">Not reviewed yet.</p>
+{% endif %}
+{% endwith %}
+      </section>
+{% endif %}
 {% if head_checks.awaiting_approval %}
       <p class="banner warn caution rail-banner" role="note"><strong>{{ head_checks.awaiting_approval }} workflow{{ head_checks.awaiting_approval|pluralize }} awaiting approval.</strong>{% if head_checks.approval_url %} <a href="{{ head_checks.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
 {% endif %}
       <section class="rail-box" aria-labelledby="checks-title">
-        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">Checks</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
+        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">CI Checks</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% if head_checks.items %}
         <ul class="checks">
 {% for row in rail.attention %}
@@ -29,7 +46,7 @@
 {% endfor %}
                 </ul>
 {% if row.more %}
-                <a class="annots-more" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.more }} more on the Checks tab</a>
+                <a class="annots-more" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.more }} more on the CI checks tab</a>
 {% endif %}
               </details>
 {% endif %}

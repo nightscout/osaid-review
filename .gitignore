@@ -7,3 +7,5 @@ __pycache__/
 .ruff_cache/
 staticfiles/
 *.egg-info/
+# the static tools agentic review runs (deploy/tools/install.py)
+.tools/

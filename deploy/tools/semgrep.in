@@ -1,0 +1,5 @@
+# Semgrep for agentic review (webapp/reviews/), in a virtualenv of its own (deploy/tools/install.py),
+# apart from the app: its tight pins (click, structlog, tomli, OpenTelemetry, mcp) would otherwise pin
+# the app's. Compile with:
+#   uv pip compile deploy/tools/semgrep.in --generate-hashes --universal --python-version 3.12 -o deploy/tools/semgrep-requirements.txt
+semgrep==1.186.0

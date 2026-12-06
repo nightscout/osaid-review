@@ -208,9 +208,9 @@ def test_the_overview_links_pushes_force_pushes_and_tests(local_client, use_gate
     # the rail's card of the test is one link to the run: its sha is shown, titled, not linked
     card = re.search(r'<a class="rail-run"[^>]*>(.*?)</a>', html, re.S).group(1)
     assert f'<span class="sha mono" title="{GONE}">c0ffee0</span>' in card and "<a " not in card
-    # the Checks card names the head
+    # the CI Checks card names the head
     assert (
-        f'<a href="{HAND}checks/?project=trio">Checks</a> '
+        f'<a href="{HAND}checks/?project=trio">CI Checks</a> '
         f"{here(TANDEM_HEAD, HAND, 'trio', 'sha muted')}</h2>"
     ) in html
 

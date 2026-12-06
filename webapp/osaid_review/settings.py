@@ -45,6 +45,10 @@ INSTALLED_APPS = [
     "pulls",
     "runs",
     "autofill",
+    # Background tasks (autofill and agentic review): rows in each type's model, run by a
+    # detached manage.py process on the app's own containers
+    "tasks",
+    "reviews",
     # What manage.py housekeeping learns from GitHub every 6 hours, which the app reads as the truth
     "housekeeping",
     # The JSON API under /api/v1/, behind the same sign-in and gate as the pages, and the
@@ -347,3 +351,18 @@ if AUTOFILL_BACKEND not in AUTOFILL_BACKENDS:
 AUTOFILL_MODEL = env.str("AUTOFILL_MODEL", default="claude-opus-5-5")
 # Never written to a file or a log, and handed to the claude command alone
 CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")
+
+# Agentic review (reviews/, docs/agentic-review.md): an automated review of a pull request's head
+# commit that follows the os-aid-review-kit copy in REVIEW_KIT_DIR (its tier presets, its static
+# checks with its own rules, its review instructions and its record shape), with the same backend
+# and model as Autofill. Its static tools (Semgrep, TruffleHog, Trivy) are in REVIEW_TOOLS_DIR,
+# where deploy/tools/install.py puts them at pinned versions (/opt/review-tools in the image,
+# .tools/ here locally), else on PATH; each runs for at most REVIEW_TOOL_SECONDS. Trivy reads the
+# vulnerability database in REVIEW_TRIVY_CACHE_DIR (default: the tools folder's trivy-cache/), which
+# install.py downloads once; a review never downloads it.
+REVIEW_KIT_DIR = Path(env.str("REVIEW_KIT_DIR", default=str(REPO_DIR / "os-aid-review-kit")))
+REVIEW_TOOLS_DIR = Path(env.str("REVIEW_TOOLS_DIR", default=str(REPO_DIR / ".tools")))
+REVIEW_TOOL_SECONDS = env.int("REVIEW_TOOL_SECONDS", default=180)
+REVIEW_TRIVY_CACHE_DIR = env.str(
+    "REVIEW_TRIVY_CACHE_DIR", default=str(REVIEW_TOOLS_DIR / "trivy-cache")
+)

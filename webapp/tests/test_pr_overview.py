@@ -405,7 +405,7 @@ def test_errors_only_in_the_log_are_read_from_it_and_githubs_exit_code_note_is_l
         " member &#x27;reading&#x27;</span>"
     ) in rail
     assert "exit code" not in rail and ".github" not in rail
-    assert "more on the Checks tab" not in rail
+    assert "more on the CI checks tab" not in rail
 
 
 def test_errors_from_the_log_link_to_the_line_that_first_says_them(local_client, use_gateway):
@@ -473,7 +473,7 @@ def test_beyond_three_errors_the_rail_says_how_many_more_are_on_the_checks_tab(
         'File0.swift</span><span>:0</span></span> <span class="annot-msg">problem 0' in errors
         and "problem 3" not in errors
     )
-    assert "2 more on the Checks tab</a>" in errors and "check=" in errors
+    assert "2 more on the CI checks tab</a>" in errors and "check=" in errors
 
 
 def test_only_the_first_three_failures_have_their_log_read(local_client, spy):

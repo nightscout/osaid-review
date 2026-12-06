@@ -241,9 +241,10 @@ class TestRun(models.Model):
 
 
 class AuditEvent(models.Model):
-    """Every start, refused start, cancel and refused cancel, every autofill asked for, and every
-    API token made or revoked: who, when, where, and exactly what. `via_token` is the API token
-    the request came with (never its secret), empty for a browser session's."""
+    """Every start, refused start, cancel and refused cancel, every autofill asked for, every
+    agentic review asked for, refused or posted, and every API token made or revoked: who, when,
+    where, and exactly what. `via_token` is the API token the request came with (never its
+    secret), empty for a browser session's."""
 
     START = "start"
     START_REFUSED = "start_refused"
@@ -254,6 +255,10 @@ class AuditEvent(models.Model):
     TOKEN_REVOKED = "token_revoked"  # noqa: S105
     MCP_CONNECTED = "mcp_connected"
     MCP_REVOKED = "mcp_revoked"
+    # agentic reviews (reviews/): asked for, refused, and posted on the pull request
+    REVIEW = "review"
+    REVIEW_REFUSED = "review_refused"
+    REVIEW_COMMENT = "review_comment"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

@@ -39,6 +39,9 @@ if [[ ! -d .venv ]]; then
   uv venv --python 3.12 .venv
 fi
 uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+# The static tools agentic review runs (Semgrep, TruffleHog, Trivy and its database), at the image's
+# pinned versions, into .tools/. The first time takes a minute; after that it checks and moves on.
+.venv/bin/python deploy/tools/install.py
 
 # Before the database work, so a busy port is reported first
 if ! .venv/bin/python - "$port" <<'EOF'

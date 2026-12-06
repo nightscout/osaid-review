@@ -34,7 +34,17 @@ from runs import sync as run_sync
 from runs.models import TestRun
 from runs.pageforms import Bound, option_forms
 
-from . import checks_view, commits_view, files_view, lookup, picker, rail, reviews, timeline
+from . import (
+    checks_view,
+    commits_view,
+    files_view,
+    lookup,
+    picker,
+    rail,
+    reviews,
+    tabstates,
+    timeline,
+)
 from .checks import summarise
 from .membership import Resolution
 from .models import PullRequest
@@ -43,13 +53,17 @@ from .prdata import PullData
 from .render.sanitize import clean_html
 
 # The tabs, in order, and where each lives under the pull request's own address
+# GitHub's three, then after a divider the results about it, each with its state's glyph
+# (pulls.tabstates): CI checks, the agentic review, the agentic tests
 TABS = (
     ("overview", "Overview", ""),
     ("commits", "Commits", "commits/"),
-    ("checks", "Checks", "checks/"),
     ("files", "Files changed", "files/"),
-    ("testing", "Agentic testing", "testing/"),
+    ("checks", "CI checks", "checks/"),
+    ("review", "Agentic review", "review/"),
+    ("testing", "Agentic tests", "testing/"),
 )
+FIRST_RESULT_TAB = "checks"
 
 
 @dataclass(frozen=True)
@@ -57,6 +71,7 @@ class Tab:
     key: str
     label: str
     url: str
+    state: tabstates.TabState | None = None  # the result tabs' glyph
 
 
 def tab_url(pr: PullRequest, key: str, context_project: str = "") -> str:
@@ -112,6 +127,8 @@ def base_context(
     detail = data.detail()  # first: it may move the saved head that later reads key on
     head_checks = data.head_checks()
     commits = data.commits()
+    summary = summarise(head_checks) if head_checks else None
+    states = tabstates.states(pr, summary)
     return {
         "title": pr.title,
         "pr": pr,
@@ -119,10 +136,15 @@ def base_context(
         "projects": [registry.project(k).name for k in resolution.project_keys],
         "data": data,
         "detail": detail,
-        "head_checks": summarise(head_checks) if head_checks else None,
+        "head_checks": summary,
+        "tab_states": states,
+        "agentic_review": states["agentic_review"],
+        "first_result_tab": FIRST_RESULT_TAB,
         "pr_commits": frozenset(c.sha for c in commits) if commits is not None else None,
         "tab": tab,
-        "tabs": [Tab(key, label, tab_url(pr, key, context)) for key, label, _ in TABS],
+        "tabs": [
+            Tab(key, label, tab_url(pr, key, context), states.get(key)) for key, label, _ in TABS
+        ],
         "tab_urls": {key: tab_url(pr, key, context) for key, _, _ in TABS},
         "context_project": context,
         "back_url": f"/p/{context}/" if context else "/",

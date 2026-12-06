@@ -87,13 +87,20 @@ def test_every_tab_is_in_the_heading_and_keeps_the_project_it_was_opened_from(lo
     for suffix, label in (
         ("", "Overview"),
         ("commits/", "Commits"),
-        ("checks/", "Checks"),
         ("files/", "Files changed"),
-        ("testing/", "Agentic testing"),
+        ("checks/", "CI checks"),
+        ("review/", "Agentic review"),
+        ("testing/", "Agentic tests"),
     ):
         assert f'href="/pr/jwoglom/TandemKit/9004/{suffix}?project=trio"' in nav
         assert label in nav
     assert 'aria-current="page"' in nav.split("Overview")[0]
+    # GitHub's three, the divider, then the results, in that order
+    order = [
+        nav.index(word)
+        for word in ("Files changed", "tab-sep", "CI checks", "Agentic review", "Agentic tests")
+    ]
+    assert order == sorted(order)
 
 
 def test_a_first_time_contributor_is_tagged_and_a_fork_is_not(local_client, spy):

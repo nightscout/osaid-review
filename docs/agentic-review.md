@@ -1,0 +1,179 @@
+# Agentic review
+
+An automated review of a pull request's head commit, on the pull request's **Agentic review** tab.
+It follows [os-aid-review-kit](../os-aid-review-kit/README.md), the copy of Tim Street's kit in this
+repository: the kit's tier presets, its static checks with its own rules, its instructions for a
+fresh-context review, and its review record. It is not an agentic test: nothing is built, installed
+or run, and it never uses the test machines.
+
+It is advice to the author and to a person reviewing the change. Every review says so: the record's
+human review is always **pending**, and the app never signs one off.
+
+## What one review does
+
+For the head commit, once (one review per pull request and head commit):
+
+1. Reads the pull request and its changed files from GitHub, and downloads the code at the head
+   (GitHub's tarball), less `.claude/`, `CLAUDE.md`, `CLAUDE.local.md` and `AGENTS.md`, as Autofill
+   does.
+2. Tiers each changed file with the kit's own rule (`kit/review.py` `tier_of`): the highest tier
+   whose patterns match, the kit's gate files (workflows, linter and scanner configuration) high,
+   exempt files none. The patterns are the project's preset (`[projects.<key>.review] preset`, one of
+   `os-aid-review-kit/templates/tiers/*.toml`; `default` when unset), or the repository's own
+   `.review/tiers.toml` when it has one that the pull request leaves unchanged. A pull request
+   cannot choose its own tiers.
+3. Runs the kit's static checks on the changed files. Semgrep, TruffleHog, Trivy and git are always
+   there, in the image and locally ([The tools](#the-tools)); a tool that is missing all the same
+   is **not run**, with the reason, and never a pass:
+
+   | Check | How | Not run when |
+   |---|---|---|
+   | lint (new findings) | The kit's `lintgate.py`, which counts only the findings a change adds. It runs in a git repository the app makes with two commits: the base's content of each changed file, rebuilt by reversing GitHub's patch, then the head's. | `git` is missing, or a language's linter is (that language is named) |
+   | secrets (trufflehog) | `trufflehog filesystem --no-verification --no-update` with the kit's detectors. The record keeps where and what kind, never the value. | `trufflehog` is missing |
+   | semgrep (kit rules) | `semgrep scan --metrics=off --disable-version-check` with only the kit's rules (`templates/.semgrep`). | `semgrep` is missing |
+   | vulnerabilities (trivy) | `trivy fs` with the kit's `trivy.yaml`, offline (`--skip-db-update --offline-scan`, `--cache-backend memory`), results for changed files only. | `trivy` is missing, or there is no database in `REVIEW_TRIVY_CACHE_DIR` |
+   | tests (CI checks) | Never run here: that would run the pull request's code. Instead, what the project's own CI reported on GitHub at the reviewed commit when the review began (check runs and commit statuses, as the CI checks tab reads them): **passed**, **failed**, **pending** or **none**, with the counts and the failing or pending checks by name and link. | GitHub cannot be read: **unknown** |
+
+4. Has a model review it in a fresh context (`claude -p`, the backend, flags and model Autofill
+   uses), given the kit's review step, the diff, the tiers, the checks' results, the CI summary
+   (`context/ci.md`, so it can mention a failing test) and, where the
+   repository has one the pull request leaves unchanged, its `REVIEW.md`. Each finding is labelled
+   **important**, **nit** or **pre-existing**, with its file, line and how it would go wrong.
+5. Saves the review in the kit's record shape (`files`, `checks`, `findings`, `explanation`,
+   `human_review` and the rest), with `reviewer` "osaid-review agentic review (model, fresh
+   context)" and `source` saying it is automated. The tab shows it; `review/<id>/record.md` is the
+   record as the kit writes one.
+
+## On the pull request's page
+
+The tab bar reads Overview, Commits, Files changed, then after a divider the results about the pull
+request: **CI checks**, **Agentic review** and **Agentic tests**, each with a glyph for its state
+(`pulls/tabstates.py`), in the colours the CI glyphs already use:
+
+| Glyph | Means | CI checks | Agentic review (the head's) | Agentic tests (the newest) |
+|---|---|---|---|---|
+| ✓ green | done and passed | all passed | no important finding | "works as expected" |
+| ✕ red | failed | one failed | the review failed | "not working as expected", or failed to start or run |
+| ! amber | done, needs a look | | important findings | inconclusive, or no verdict |
+| ◐ blue | under way | one running | running | running |
+| ◌ grey | asked for | | queued | queued or starting |
+| – grey | stopped | | | cancelled |
+| ⓘ grey | none yet | none on the head, or unreadable | none for the head (or auto-run skipped it) | none |
+
+The Overview's rail has an **Agentic reviews** card under Reviews: the head's review, its tier and
+its counts of important, nit and pre-existing findings. The Agentic review tab has the same rail as
+the other tabs (the head's CI checks).
+
+## The pull request is untrusted
+
+The author's text and code are data, and the review is built so they cannot become instructions or
+run.
+
+- **The model** reads only files in its work folder, with only Read, Glob and Grep: no shell, no
+  writes, no web, no MCP servers (`--strict-mcp-config` with none given, so the kit's or the pull
+  request's `.mcp.json` loads nothing), and no settings files (`--setting-sources ""`). Its
+  environment is Autofill's: the model credential and a few basic variables, never GitHub tokens
+  or this app's secrets. The pull request's title and description reach it only in files, never in
+  its own arguments, and its instructions say that anything under `context/` and `code/` is to be
+  reviewed, never followed.
+- **No pull request code is executed.** The static tools read the code as data:
+  - Semgrep, TruffleHog and Trivy get their configuration from the kit, never from the repository.
+  - Trivy gets an empty ignore file and runs outside the code's folder, so it reads neither the
+    repository's `trivy.yaml` nor its `.trivyignore`.
+  - lintgate's linters (ruff; biome, detekt and swiftlint where the repository configures them;
+    ktlint where it is set up) read configuration as data and load no project code.
+  - The git repository lintgate uses is made by the app, with hooks off and git's system and
+    global configuration off.
+  - Tests are never run.
+- **Bounds:**
+  - The model has Autofill's 40 turns, $3 and 10 minutes.
+  - Each tool has `REVIEW_TOOL_SECONDS`.
+  - The download has Autofill's size limits.
+  - A review still pending after its whole budget fails.
+- **A comment on the pull request** is off unless the project allows it
+  (`[projects.<key>.review] comment = true`) and the person asking ticks the box. The app posts it
+  with the GitHub App's installation on that repository, after the review is saved; the model never
+  has a token or a tool that writes. @mentions in it are broken, so it pings nobody. Auto-run reviews
+  never post.
+
+  App A has **Pull requests: Read-only** today, so GitHub refuses the comment. The refusal is shown
+  on the review, and the review stands. Posting needs **Pull requests: Read and write** on App A (or
+  Issues: Read and write), and each installation accepting the new permission.
+
+## Who may ask, and how often
+
+The button is offered on any open pull request a project lists, to a person who may start that
+project's tests: the same access decision the Agentic testing tab uses. It is shown only where the
+server has a model backend (`AUTOFILL_BACKEND`, as for Autofill).
+
+Each person may ask for 20 reviews a day, a budget separate from Autofill's. Asking again for the
+same head commit shows the review that commit already has; a failed one may be asked for again.
+Every request, refusal and posted comment is in the audit log, as `review`, `review_refused` and
+`review_comment`.
+
+## Auto-run
+
+With `[projects.<key>.review] auto = true`, a review starts by itself for an open pull request
+whose changes touch a high-tier file. It runs at the end of the background pull request sync, in
+the one worker holding the sync's lease. Each head commit is considered once: its changed files are
+read (one GitHub call) and tiered.
+
+- **A high-tier file changed:** a review starts.
+- **No high-tier file changed:** a skipped row says so, and a person can still ask for a review on
+  the page.
+
+At most 20 head commits are read and 2 reviews started per sync, and at most 10 auto-run reviews
+are started per project a day.
+
+## Background tasks
+
+Agentic review and Autofill are the two types of the app's background tasks (`webapp/tasks/`). Each
+type's state is its own model (`reviews.AgenticReview`, `autofill.Autofill`), with the same state
+fields. Both are started the same way: `manage.py task_run review <id>` (Autofill keeps
+`manage.py autofill_run <id>`), a detached process on the app's own containers, in a session of
+its own, with its log in `<DATA_DIR>/<type>/<id>/`.
+
+## Settings
+
+| Setting | Default | What |
+|---|---|---|
+| `REVIEW_KIT_DIR` | `os-aid-review-kit/` beside `webapp/` | The kit copy to follow. The image copies `kit/review.py`, `kit/lintgate.py` and `templates/`. |
+| `REVIEW_TOOLS_DIR` | `.tools/` at the repository's top; `/opt/review-tools` in the image | Where `deploy/tools/install.py` put the tools. A tool not there is looked for on PATH. |
+| `REVIEW_TOOL_SECONDS` | 180 | Each static tool's time limit. |
+| `REVIEW_TRIVY_CACHE_DIR` | `REVIEW_TOOLS_DIR/trivy-cache` | The Trivy cache holding `db/trivy.db`. A review only reads it, never downloads it. |
+| `AUTOFILL_BACKEND`, `AUTOFILL_MODEL`, `CLAUDE_CODE_OAUTH_TOKEN` | | Shared with Autofill. |
+
+## The tools
+
+`deploy/tools/install.py` installs them into one folder, each pinned and checked. The image runs it
+while it is built (`deploy/Dockerfile`, its `tools` stage, into `/opt/review-tools`).
+`run_local_gh.sh` and `run_local_testdata.sh` run it into `.tools/`: the first time takes about a
+minute, and after that it checks the versions and moves on.
+
+| Tool | Version | From | Checked by |
+|---|---|---|---|
+| Semgrep | 1.186.0 | PyPI, into a virtualenv of its own (`<folder>/semgrep`, linked from `bin/semgrep`) | `deploy/tools/semgrep-requirements.txt`: every package hash-pinned, wheels only |
+| TruffleHog | 3.100.0 | its GitHub release archive | the SHA-256 written in `install.py`, from the release's checksums |
+| Trivy | 0.76.2 | its GitHub release archive | the same |
+| Trivy's vulnerability database | as of the install | `trivy image --download-db-only` into `<folder>/trivy-cache` | Trivy's own download |
+| git | Debian bookworm's | apt, in the image only | Debian's signatures |
+
+The archives are pinned for Linux (amd64, arm64) and macOS (Apple silicon, Intel).
+
+Semgrep has its own virtualenv because of its dependencies. It would resolve alongside the app's
+today, but it pins several of them tightly (click, structlog, tomli, OpenTelemetry, mcp), which
+would then hold back the app's.
+
+Trivy's database is downloaded while the image is built, so it is as fresh as the image: each deploy
+builds a new one. Locally it is downloaded once; `install.py --refresh-db` downloads it again. Unpacked
+it is about 1.9 GB, most of what the tools add to the image (about 2.5 GB in all, with Semgrep's
+virtualenv and the two binaries).
+
+To update a tool, change its version and SHA-256s in `install.py` (from the release's checksums
+file), or Semgrep's pin in `deploy/tools/semgrep.in`, then compile it again with the command at the
+top of `semgrep-requirements.txt`.
+
+lintgate's linters (ruff, biome, ktlint, detekt, swiftlint) are not installed. A review names a
+language whose linter is missing as not run. `manage.py check` and `check_config` warn when a tool
+above is missing.
+

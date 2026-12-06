@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% load repo_tags run_tags %}
+{% block title %}Agentic review: {{ pr.title }}{% endblock %}
+{% block extra_head %}{% if review.is_pending %}  <meta http-equiv="refresh" content="5">
+{% endif %}{% endblock %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_sprite.html" %}
+{% include "pulls/_pr_head.html" %}
+
+  <div class="pr-layout">
+    <div class="pr-read stack">
+{% if error %}
+      <p class="banner warn" role="alert">{{ error }}</p>
+{% endif %}
+      <section class="stack-s" aria-labelledby="review-title">
+        <h2 class="m-h2" id="review-title">Review of {% commit_link pr.head_sha pr %}</h2>
+        <p class="muted">An automated review that follows os-aid-review-kit: the changed files tiered by the kit's preset, its static checks, and a model's fresh-context review. It never runs the pull request's code. <strong>It is advice, not an approval: a human review is still pending.</strong></p>
+{% if review and review.is_pending %}
+        <section class="run-card autofill-wait" aria-labelledby="review-wait">
+          <div class="run-card-head">
+            <p class="run-card-title autofill-title" id="review-wait"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Reviewing</p>
+            <p class="run-card-meta">{{ review.requested_login|default:"auto-run" }} · {{ review.created_at|ago }}</p>
+          </div>
+          <ol class="autofill-steps" aria-label="Latest steps">
+{% for step in review.recent_steps %}
+            <li>{{ step }}</li>
+{% empty %}
+            <li class="muted">Starting…</li>
+{% endfor %}
+          </ol>
+        </section>
+{% elif review and review.status == "failed" %}
+        <div class="banner bad" role="alert"><strong>The review failed.</strong> {{ review.error }}</div>
+{% elif review and review.status == "skipped" %}
+        <p class="banner">{{ review.error }}</p>
+{% elif review and review.record %}
+{% with record=review.record %}
+        <div class="run-card">
+          <div class="run-card-head">
+            <p class="run-card-title">{{ record.tier|capfirst }} tier · {{ review.important }} important, {{ review.nits }} nit{{ review.nits|pluralize }}, {{ review.pre_existing }} pre-existing</p>
+            <p class="run-card-meta">{{ record.reviewer }} · {{ review.finished_at|ago }} · asked by {{ review.requested_login|default:"auto-run" }} · human review: {{ record.human_review.status }}</p>
+{% if record.summary %}
+            <p>{{ record.summary }}</p>
+{% endif %}
+          </div>
+        </div>
+{% if review.comment_url %}
+        <p><a href="{{ review.comment_url }}">Posted on the pull request</a></p>
+{% elif review.comment_error %}
+        <p class="banner warn">{{ review.comment_error }}</p>
+{% endif %}
+
+        <h3 class="m-h2">Findings</h3>
+{% if review.findings %}
+        <div class="tablewrap">
+          <table class="table review-table">
+            <thead><tr><th scope="col">Label</th><th scope="col">Where</th><th scope="col">Finding</th></tr></thead>
+            <tbody>
+{% for finding in review.findings %}
+              <tr>
+                <td><span class="tag{% if finding.label == 'important' %} alert{% endif %}">{{ finding.label }}</span></td>
+                <td class="mono">{{ finding.file }}{% if finding.line %}:{{ finding.line }}{% endif %}</td>
+                <td>{{ finding.summary }}{% if finding.failure_scenario %}<span class="cell-sub">{{ finding.failure_scenario }}</span>{% endif %}</td>
+              </tr>
+{% endfor %}
+            </tbody>
+          </table>
+        </div>
+{% else %}
+        <p class="muted">The reviewer reported no findings.</p>
+{% endif %}
+
+        <h3 class="m-h2">Checks</h3>
+        <div class="tablewrap">
+          <table class="table review-table">
+            <thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
+            <tbody>
+{% for check in record.checks %}
+              <tr>
+                <td>{{ check.name }}</td>
+                <td>{{ check.result }}</td>
+                <td>{{ check.detail }}{% for found in check.found %}<span class="cell-sub mono">{{ found.path }}:{{ found.line }} {{ found.rule }}</span>{% endfor %}{% for item in check.ci %}<span class="cell-sub">{{ item.outcome }}: {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }} ↗</a>{% else %}{{ item.name }}{% endif %}</span>{% endfor %}</td>
+              </tr>
+{% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="m-h2">Files reviewed</h3>
+        <div class="tablewrap">
+          <table class="table review-table">
+            <thead><tr><th scope="col">File</th><th scope="col">Tier</th><th scope="col">Why</th></tr></thead>
+            <tbody>
+{% for file in record.files %}
+              <tr><td class="mono">{{ file.path }}</td><td>{{ file.tier }}</td><td>{{ file.tier_reason }}</td></tr>
+{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">Tiers by {{ record.preset }}. <a href="{{ pr.path }}review/{{ review.pk }}/record.md">The record, as the kit writes one</a>.</p>
+{% endwith %}
+{% else %}
+        <p class="muted">Not reviewed yet.</p>
+{% endif %}
+      </section>
+
+{% if not review or not review.is_pending and review.status in "failed skipped" %}
+      <section class="stack-s" aria-labelledby="ask-title">
+        <h2 class="m-h2" id="ask-title">{% if review %}Review again{% else %}Ask for a review{% endif %}</h2>
+{% if can_request %}
+        <form method="post" action="{{ pr.path }}review/" class="stack-s">
+          {% csrf_token %}
+          <input type="hidden" name="project" value="{{ project_key }}">
+{% if comment_allowed %}
+          <label><input type="checkbox" name="post_comment"> Also post it on the pull request (the app posts it, marked as automated)</label>
+{% endif %}
+{% if blocked %}
+          <p class="banner">{{ blocked }}</p>
+{% endif %}
+          <div><button type="submit" class="btn btn-ico"{% if blocked %} disabled{% endif %}><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Run agentic review</button></div>
+        </form>
+{% else %}
+        <p class="muted">{{ refused }}</p>
+{% endif %}
+      </section>
+{% endif %}
+
+{% if earlier %}
+      <section class="stack-s" aria-labelledby="earlier-title">
+        <h2 class="m-h2" id="earlier-title">Reviews of earlier commits</h2>
+        <div class="tablewrap">
+          <table class="table runs-compact">
+            <thead><tr><th scope="col">Commit</th><th scope="col">Result</th><th scope="col">When</th></tr></thead>
+            <tbody>
+{% for old in earlier %}
+              <tr>
+                <td class="mono">{{ old.short_sha }}</td>
+                <td>{% if old.record %}{{ old.tier }} tier, {{ old.important }} important{% if old.record %} · <a href="{{ pr.path }}review/{{ old.pk }}/record.md">record</a>{% endif %}{% else %}{{ old.status }}{% endif %}</td>
+                <td>{{ old.created_at|ago }}</td>
+              </tr>
+{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+{% endif %}
+    </div>
+{% include "pulls/_pr_rail.html" %}
+  </div>
+{% endblock %}

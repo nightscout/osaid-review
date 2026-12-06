@@ -158,6 +158,10 @@ def _sync() -> str:
         _fact(DONE)
         Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
         outcome = "synced"
+        # agentic reviews that start by themselves, in the worker holding the lease (reviews.auto)
+        from reviews import auto
+
+        auto.safely()
     finally:
         seconds = time.perf_counter() - started
         _release()
