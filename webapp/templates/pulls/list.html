@@ -2,7 +2,14 @@
 {% load repo_tags %}
 {% block content %}
   <div class="list-head">
-    <h1 class="m-h1">Pull requests</h1>
+    <div class="list-title">
+      <h1 class="m-h1">Pull requests</h1>
+      <div class="list-search" role="search">
+        <label class="sr-only" for="list-q">Filter pull requests</label>
+        <input type="search" id="list-q" name="q" form="pr-filters" value="{{ filters.q }}" placeholder="Filter by title, repo, author&hellip;" autocomplete="off" enterkeyhint="search" data-list-search>
+        <kbd class="list-search-key" aria-hidden="true">/</kbd>
+      </div>
+    </div>
     <div class="pr-tabbar">
       <nav class="pr-tabs" aria-label="Projects">
 {% for entry in project_bar %}
@@ -14,7 +21,7 @@
         <span class="muted">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>
       </form>
     </div>
-    <form method="get" class="toolbar" data-autosubmit>
+    <form method="get" class="toolbar" id="pr-filters" data-autosubmit>
       <div class="chips" role="group" aria-label="Show only">
         <label class="chip-toggle"><input type="checkbox" name="needs" value="1"{% if filters.needs %} checked{% endif %}>Needs a test</label>
         <label class="chip-toggle"><input type="checkbox" name="mine" value="1"{% if filters.mine %} checked{% endif %}>Mine</label>

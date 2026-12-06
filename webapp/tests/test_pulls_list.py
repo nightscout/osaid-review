@@ -388,6 +388,39 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     assert "LoopKit/Loop" in re.findall(r'<option value="([^"]+)"', loop.split('name="repo"')[1])
 
 
+def test_the_search_box_narrows_the_list_by_what_the_rows_say(local_client, spy):
+    everything = numbers(page(local_client, "/all/"))
+    assert len(everything) > 1
+    # by repository (either part of the name, without regard to case), as the box is sent
+    assert numbers(page(local_client, "/all/?q=tandemkit")) == [9004]
+    assert numbers(page(local_client, "/all/?q=jwoglom%2Ftandem")) == [9004]
+    # by number, with or without the sign, and as repo#number
+    assert numbers(page(local_client, "/all/?q=9002")) == [9002]
+    assert numbers(page(local_client, "/all/?q=%239002")) == [9002]
+    assert numbers(page(local_client, "/all/?q=Trio%239002")) == [9002]
+    # by author, and by a pull request's title
+    assert numbers(page(local_client, "/all/?q=sample-contributor")) == [9002]
+    title = PullRequest.objects.get(number=9001).title
+    assert 9001 in numbers(page(local_client, "/all/?q=" + title.split()[0].upper()))
+    # every word has to be found; the words may be anywhere in the details
+    assert numbers(page(local_client, "/all/?q=sample-contributor+tandemkit")) == []
+    assert numbers(page(local_client, "/all/?q=+++")) == everything
+    # it works with the other filters, and the box shows what was searched
+    assert numbers(page(local_client, "/all/?q=example-dev&repo=jwoglom/TandemKit")) == [9004]
+    html = page(local_client, "/all/?q=tandemkit&mine=1")
+    assert 'id="list-q" name="q" form="pr-filters" value="tandemkit"' in html
+    assert 'id="pr-filters"' in html
+    # the nav band's own search does not echo it
+    assert 'id="app-q" name="q" value=""' in html
+
+
+def test_a_search_with_no_match_says_so_and_offers_to_clear_it(local_client, spy):
+    html = page(local_client, "/all/?q=zzzz-no-such-thing")
+    assert "No open pull requests match." in html
+    assert '<a href="/all/">Clear filters</a>' in html
+    assert 'value="zzzz-no-such-thing"' in html
+
+
 def test_the_sort_menu_has_the_three_orders_and_keeps_the_one_chosen(local_client, spy):
     html = page(local_client, "/all/?sort=oldest")
     menu = html.split('name="sort"')[1].split("</select>")[0]

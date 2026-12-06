@@ -432,13 +432,44 @@ document.querySelectorAll("[data-commit-pick]").forEach((menu) => {
   });
 });
 
-// "/" focuses the nav band's search, unless the person is already typing somewhere.
+// The pull request lists' filter box narrows the list as the person types: the form is sent a
+// moment after the last key (Enter sends it at once), and the box is given the focus back, with
+// the cursor at the end, when the filtered page has loaded. Without JavaScript, Enter does it.
+const listSearch = document.querySelector("input[data-list-search]");
+if (listSearch && listSearch.form) {
+  const KEEP_FOCUS = "list-search-focus";
+  let sent = listSearch.value;
+  let timer = null;
+  const send = () => {
+    window.clearTimeout(timer);
+    if (listSearch.value === sent) return;
+    sent = listSearch.value;
+    try { sessionStorage.setItem(KEEP_FOCUS, "1"); } catch (e) { /* the box just loses focus */ }
+    listSearch.form.requestSubmit();
+  };
+  listSearch.addEventListener("input", () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(send, 350);
+  });
+  listSearch.addEventListener("search", send); // the browser's own clear button
+  try {
+    if (sessionStorage.getItem(KEEP_FOCUS)) {
+      sessionStorage.removeItem(KEEP_FOCUS);
+      listSearch.focus();
+      listSearch.setSelectionRange(listSearch.value.length, listSearch.value.length);
+    }
+  } catch (e) { /* storage refused */ }
+}
+
+// "/" focuses the search, unless the person is already typing somewhere: the pull request lists'
+// filter box where the page has one, otherwise the nav band's search.
 document.addEventListener("keydown", (event) => {
   if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-  const search = document.getElementById("app-q");
+  const search = document.querySelector("input[data-list-search]") || document.getElementById("app-q");
   if (!search) return;
   event.preventDefault();
   search.focus();
+  search.select();
 });
