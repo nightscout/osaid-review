@@ -263,6 +263,8 @@ label { font-weight: 600; }
 .field-fixed-value { font-weight: 650; margin-right: 6px; }
 .check { display: inline-flex; align-items: center; gap: 7px; font-weight: 400; }
 .check input { accent-color: var(--accent); }
+.consent-write { align-items: flex-start; max-width: 70ch; }
+.consent-write input { margin-top: 5px; flex: none; }
 .field-error { color: var(--bad); font-size: var(--t-meta); font-weight: 600; }
 
 /* Tables: runs, and the tests of one pull request */

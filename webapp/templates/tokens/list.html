@@ -77,4 +77,29 @@
     <p class="muted">You have no tokens.</p>
 {% endif %}
   </section>
+  <section class="stack-s" aria-labelledby="apps-title">
+    <h2 class="m-h2" id="apps-title">Connected apps</h2>
+    <p class="muted">MCP clients you connected to osaid-review at <span class="mono">/mcp</span> by signing in with GitHub.</p>
+{% if connections %}
+    <div class="tablewrap">
+      <table class="table">
+        <thead>
+          <tr><th scope="col">App</th><th scope="col">Can</th><th scope="col">Last refreshed</th><th scope="col"><span class="sr-only">Disconnect</span></th></tr>
+        </thead>
+        <tbody>
+{% for connection in connections %}
+          <tr>
+            <td class="cell-wrap">{{ connection.client.name }}<br><span class="muted mono">{{ connection.client.client_id|truncatechars:60 }}</span></td>
+            <td>{% if connection.scope == "write" %}Read and write{% else %}Read only{% endif %}</td>
+            <td>{{ connection.refreshed|ago }}</td>
+            <td><form method="post" action="{% url 'mcp_disconnect' connection.grant %}" data-confirm="Disconnect {{ connection.client.name }}? It stops working at once.">{% csrf_token %}<button type="submit" class="btn danger btn-s">Disconnect</button></form></td>
+          </tr>
+{% endfor %}
+        </tbody>
+      </table>
+    </div>
+{% else %}
+    <p class="muted">No apps are connected.</p>
+{% endif %}
+  </section>
 {% endblock %}

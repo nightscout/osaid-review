@@ -252,6 +252,8 @@ class AuditEvent(models.Model):
     AUTOFILL = "autofill"
     TOKEN_CREATED = "token_created"  # noqa: S105  (an action's name, not a secret)
     TOKEN_REVOKED = "token_revoked"  # noqa: S105
+    MCP_CONNECTED = "mcp_connected"
+    MCP_REVOKED = "mcp_revoked"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

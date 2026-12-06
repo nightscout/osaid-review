@@ -1,9 +1,11 @@
 """What the API does, as the pages' buttons do it: ask for an autofill, look before starting a test
 (the confirm step), start one, stop one, and refresh a list. Each goes through the same function
 as its page (autofill.ask, runs.flow, pulls.sync.press_refresh), so the API can do nothing the
-page would refuse that person; this module only reads the JSON body and writes the answer.
+page would refuse that person.
 
-A refusal is the page's own sentence as `detail`, with the page's status and a `code`:
+Each action is a function of the request and its checked body that answers (status, data): the
+API's endpoints (the DRF wrappers at the end) and the MCP server's tools (mcp.tools) both call
+them. A refusal is the page's own sentence as `detail`, with the page's status and a `code`:
 
     400 refused            the request cannot start anything (a closed pull request, no such
                            strategy, a runner that only gives a command, ...)
@@ -18,7 +20,7 @@ A refusal is the page's own sentence as `detail`, with the page's status and a `
 """
 
 from django.http import HttpRequest, QueryDict
-from rest_framework import serializers, status
+from rest_framework import serializers
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -44,19 +46,7 @@ CONFIRM_REQUIRED = (
 ENDED = "This run has already ended."
 REPO = r"^[\w.-]+/[\w.-]+$"
 
-
-def _django(request: Request) -> HttpRequest:
-    """The request the pages' code reads (its session and its user)."""
-    return request._request
-
-
-def refusal(detail: str, code: str, status_code: int, **more) -> Response:
-    return Response({"detail": detail, "code": code, **more}, status=status_code)
-
-
-def unreachable(detail: str = UNREACHABLE) -> Response:
-    return refusal(detail, "github_unavailable", status.HTTP_503_SERVICE_UNAVAILABLE)
-
+Answer = tuple[int, dict]
 
 CODES = {
     400: "refused",
@@ -65,6 +55,14 @@ CODES = {
     429: "limit",
     503: "github_unavailable",
 }
+
+
+def refusal(detail: str, code: str, status: int, **more) -> Answer:
+    return status, {"detail": detail, "code": code, **more}
+
+
+def unreachable(detail: str = UNREACHABLE) -> Answer:
+    return refusal(detail, "github_unavailable", 503)
 
 
 # ---------------------------------------------------------------- bodies
@@ -96,8 +94,9 @@ class RefreshBody(serializers.Serializer):
     repo = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
 
 
-def _body(shape, request: Request) -> dict:
-    found = shape(data=request.data)
+def checked(shape, data) -> dict:
+    """`data` as `shape` takes it; DRF's ValidationError, naming each field, when it does not."""
+    found = shape(data=data)
     found.is_valid(raise_exception=True)
     return found.validated_data
 
@@ -124,8 +123,8 @@ def _split(repo: str) -> tuple[str, str]:
 # ---------------------------------------------------------------- starting a test
 
 
-def _refused(outcome: flow.Outcome) -> Response:
-    """A confirm or a start that did not go ahead, as JSON."""
+def _refused(outcome: flow.Outcome) -> Answer:
+    """A confirm or a start that did not go ahead."""
     if outcome.kind == flow.INVALID:
         errors = {
             name.removeprefix(FIELD_PREFIX): list(messages)
@@ -179,76 +178,69 @@ def _summary(outcome: flow.Outcome) -> dict:
     return data
 
 
-def preview(request: Request) -> Response:
+def do_preview(request: HttpRequest, body: dict) -> Answer:
     """The confirm step: everything the start will check, with the access the session knows,
     and what would run. Starts nothing."""
-    body = _body(TestBody, request)
     owner, name = _split(body["repo"])
     try:
-        outcome = flow.confirm(_django(request), owner, name, body["number"], _post(body))
+        outcome = flow.confirm(request, owner, name, body["number"], _post(body))
     except GitHubUnavailable:
         return unreachable()
     if outcome.kind in (flow.CONFIRM, flow.COMMAND):
-        return Response(_summary(outcome))
+        return 200, _summary(outcome)
     return _refused(outcome)
 
 
-def start(request: Request) -> Response:
+def do_start(request: HttpRequest, body: dict) -> Answer:
     """The confirm page's Start button: everything checked again from nothing, the pull request
-    and the person's access read from GitHub now, then the run."""
-    body = _body(StartBody, request)
-    if not body["confirm"]:
-        return refusal(CONFIRM_REQUIRED, "confirm_required", 400)
+    and the person's access read from GitHub now, then the run. The caller has made sure it is
+    a deliberate second act (the API's "confirm": true, the MCP tool's confirm token)."""
     owner, name = _split(body["repo"])
     try:
-        outcome = flow.start(_django(request), owner, name, body["number"], _post(body))
+        outcome = flow.start(request, owner, name, body["number"], _post(body))
     except GitHubUnavailable:
         return unreachable()
     if outcome.kind != flow.STARTED:
         return _refused(outcome)
-    return Response(shapes.RunDetailSerializer(outcome.run).data, status=201)
+    return 201, shapes.RunDetailSerializer(outcome.run).data
 
 
-def cancel(request: Request, run: TestRun) -> Response:
-    done = flow.cancel(_django(request), run)
+def do_cancel(request: HttpRequest, run: TestRun) -> Answer:
+    done = flow.cancel(request, run)
     if done.ended:
         return refusal(ENDED, "ended", 409, run=shapes.RunDetailSerializer(run).data)
     if not done.ok:
         code = {403: "forbidden", 409: "cannot_cancel", 502: "not_sent"}[done.status]
         return refusal(done.message, code, done.status)
     run.refresh_from_db()
-    return Response(shapes.RunDetailSerializer(run).data)
+    return 200, shapes.RunDetailSerializer(run).data
 
 
 # ---------------------------------------------------------------- autofill
 
 
-def autofill(request: Request) -> Response:
+def do_autofill(request: HttpRequest, body: dict) -> Answer:
     """The Autofill button. 201 with the new one; 200 with the pending one like it, when there
     is one (the page goes to that one too)."""
-    body = _body(AutofillBody, request)
     owner, name = _split(body["repo"])
     try:
-        asked = ask.ask(
-            _django(request), owner, name, body["number"], body["project"], body["strategy"]
-        )
+        asked = ask.ask(request, owner, name, body["number"], body["project"], body["strategy"])
     except GitHubUnavailable:
         return unreachable()
     if asked.outcome == ask.REFUSED:
         code = {403: "forbidden", 429: "limit", 503: "github_unavailable"}[asked.status]
         return refusal(asked.message, code, asked.status)
     data = shapes.AutofillSerializer(asked.autofill).data
-    return Response(data, status=201 if asked.outcome == ask.CREATED else 200)
+    return (201 if asked.outcome == ask.CREATED else 200), data
 
 
 # ---------------------------------------------------------------- a list's Refresh
 
 
-def refresh(request: Request, decisions: dict) -> Response:
+def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
     """A list's Refresh button: `/` (scope=yours), `/all/`, or `/p/<project>/`, narrowed to
     `repo` as the list's filter narrows it. Within the cooldown a repository is not read again;
     `held_back_since` then says when it last was (as the page's "Refreshed ... ago")."""
-    body = _body(RefreshBody, request)
     registry = get_registry()
     if body["project"]:
         try:
@@ -267,9 +259,43 @@ def refresh(request: Request, decisions: dict) -> Response:
         held = pull_sync.press_refresh(repos, gateway=gateway)
     except GitHubUnavailable:
         return unreachable()
-    return Response(
-        {
-            "repos": sorted(repos, key=str.lower),
-            "held_back_since": held.isoformat() if held else None,
-        }
-    )
+    return 200, {
+        "repos": sorted(repos, key=str.lower),
+        "held_back_since": held.isoformat() if held else None,
+    }
+
+
+# ---------------------------------------------------------------- the API's endpoints
+
+
+def _respond(answer: Answer) -> Response:
+    status, data = answer
+    return Response(data, status=status)
+
+
+def _django(request: Request) -> HttpRequest:
+    """The request the pages' code reads (its session and its user)."""
+    return request._request
+
+
+def preview(request: Request) -> Response:
+    return _respond(do_preview(_django(request), checked(TestBody, request.data)))
+
+
+def start(request: Request) -> Response:
+    body = checked(StartBody, request.data)
+    if not body["confirm"]:
+        return _respond(refusal(CONFIRM_REQUIRED, "confirm_required", 400))
+    return _respond(do_start(_django(request), body))
+
+
+def cancel(request: Request, run: TestRun) -> Response:
+    return _respond(do_cancel(_django(request), run))
+
+
+def autofill(request: Request) -> Response:
+    return _respond(do_autofill(_django(request), checked(AutofillBody, request.data)))
+
+
+def refresh(request: Request, decisions: dict) -> Response:
+    return _respond(do_refresh(_django(request), checked(RefreshBody, request.data), decisions))

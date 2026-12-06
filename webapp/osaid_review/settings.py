@@ -52,6 +52,8 @@ INSTALLED_APPS = [
     "rest_framework",
     "api",
     "tokens",
+    # The MCP server at /mcp, and the OAuth authorization server its clients connect through
+    "mcp",
 ]
 
 REST_FRAMEWORK = {
