@@ -30,7 +30,7 @@
       </div>
       <div class="toolbar-end">
         <label class="tool-select"><span>Repository</span>
-          <select name="repo">
+          <select name="repo" data-combobox data-combobox-placeholder="Type to find a repository">
             <option value="">All</option>
 {% for repo in repo_options %}
             <option value="{{ repo }}" title="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo }}</option>

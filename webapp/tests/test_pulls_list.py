@@ -667,3 +667,23 @@ def test_the_shipped_config_is_what_these_pages_assume(local_client):
 
     assert get_registry().project("trio").forks is False
     assert SHIPPED_CONFIG.is_file()
+
+
+def test_the_repository_filter_is_a_select_that_app_js_makes_a_box_to_type_in(local_client):
+    """The page sends a plain select (what is submitted, and all there is without JavaScript);
+    app.js turns every select[data-combobox] into a box that narrows its options as you type."""
+    from pathlib import Path
+
+    from django.conf import settings
+
+    html = page(local_client, "/all/?repo=nightscout/Trio")
+    select = html.split('<select name="repo"')[1].split("</select>")[0]
+    assert select.startswith(" data-combobox data-combobox-placeholder=")
+    assert '<option value="">All</option>' in select
+    assert '<option value="nightscout/Trio" title="nightscout/Trio" selected>' in select
+    assert select.count("<option") > 10
+    script = (Path(settings.BASE_DIR) / "static" / "js" / "app.js").read_text()
+    combobox = script.split("select[data-combobox]")[1]
+    assert 'setAttribute("role", "combobox")' in combobox and "aria-activedescendant" in combobox
+    # option text is put in as text, never as markup
+    assert "innerHTML" not in combobox and "insertAdjacentHTML" not in combobox

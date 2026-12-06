@@ -473,3 +473,230 @@ document.addEventListener("keydown", (event) => {
   search.focus();
   search.select();
 });
+
+// A <select data-combobox> becomes a box to type in: the options are listed under it, narrowed to
+// those with every typed word in them (the matches marked; those matching in the part after the
+// last "/" first), and chosen with the mouse or the arrow
+// keys and Enter. Escape, or leaving the box, puts back the option that was chosen. Choosing one
+// sets the select's value and fires its change event, so a data-autosubmit form submits as before.
+// The select stays in the form (hidden) and is what is sent; without JavaScript it is the plain
+// select. The box follows the ARIA combobox pattern (a listbox popup, aria-activedescendant).
+let comboCount = 0;
+document.querySelectorAll("select[data-combobox]").forEach((select) => {
+  const id = `combo-${++comboCount}`;
+  const options = Array.from(select.options).map((option, index) => ({
+    value: option.value,
+    text: option.textContent.trim(),
+    id: `${id}-${index}`,
+  }));
+  const chosenText = () => {
+    const chosen = select.options[select.selectedIndex];
+    return chosen ? chosen.textContent.trim() : "";
+  };
+
+  const box = document.createElement("span");
+  box.className = "combo";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = `${id}-input`;
+  input.className = "combo-input";
+  input.value = chosenText();
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", `${id}-list`);
+  if (select.dataset.comboboxPlaceholder) input.placeholder = select.dataset.comboboxPlaceholder;
+  const popup = document.createElement("div");
+  popup.className = "combo-popup";
+  popup.hidden = true;
+  const list = document.createElement("ul");
+  list.id = `${id}-list`;
+  list.className = "combo-list";
+  list.setAttribute("role", "listbox");
+  const empty = document.createElement("p");
+  empty.className = "combo-empty";
+  empty.textContent = "Nothing matches.";
+  empty.hidden = true;
+  const status = document.createElement("span");
+  status.className = "sr-only";
+  status.setAttribute("aria-live", "polite");
+  popup.append(list, empty);
+  box.append(input, popup, status);
+  select.hidden = true;
+  select.tabIndex = -1;
+  select.after(box);
+  // the select's label (or the one it sits in) now names the box
+  const label = select.closest("label") || (select.id && document.querySelector(`label[for="${select.id}"]`));
+  if (label) {
+    label.htmlFor = input.id;
+    label.classList.add("has-combo");
+  }
+
+  let shown = [];
+  let active = -1;
+
+  // The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
+  const marked = (text, words) => {
+    const lower = text.toLowerCase();
+    const hits = new Array(text.length).fill(false);
+    words.forEach((word) => {
+      let at = lower.indexOf(word);
+      while (word && at !== -1) {
+        for (let i = at; i < at + word.length; i++) hits[i] = true;
+        at = lower.indexOf(word, at + word.length);
+      }
+    });
+    const parts = document.createDocumentFragment();
+    let i = 0;
+    while (i < text.length) {
+      let j = i;
+      while (j < text.length && hits[j] === hits[i]) j++;
+      const piece = text.slice(i, j);
+      if (hits[i]) {
+        const mark = document.createElement("mark");
+        mark.textContent = piece;
+        parts.append(mark);
+      } else {
+        parts.append(piece);
+      }
+      i = j;
+    }
+    return parts;
+  };
+
+  // An "owner/name" option shows the owner quieter than the name
+  const render = (option, words) => {
+    const item = document.createElement("li");
+    item.id = option.id;
+    item.className = "combo-option";
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(option.value === select.value));
+    const slash = option.text.lastIndexOf("/");
+    if (slash > 0) {
+      const owner = document.createElement("span");
+      owner.className = "combo-owner";
+      owner.append(marked(option.text.slice(0, slash + 1), words));
+      const name = document.createElement("span");
+      name.className = "combo-name";
+      name.append(marked(option.text.slice(slash + 1), words));
+      item.append(owner, name);
+    } else {
+      item.append(marked(option.text, words));
+    }
+    return item;
+  };
+
+  const setActive = (index) => {
+    const items = list.children;
+    if (active >= 0 && items[active]) items[active].classList.remove("is-active");
+    active = index;
+    if (active >= 0 && items[active]) {
+      items[active].classList.add("is-active");
+      items[active].scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", items[active].id);
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  };
+
+  const filter = (query) => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    // Every typed word somewhere in the option; those with them all in the part after the last
+    // "/" (a repository's own name, not its owner's) first, each group in the select's order
+    const name = (option) => option.text.slice(option.text.lastIndexOf("/") + 1).toLowerCase();
+    const found = options.filter((option) => words.every((word) => option.text.toLowerCase().includes(word)));
+    const inName = (option) => words.every((word) => name(option).includes(word));
+    shown = words.length
+      ? [...found.filter(inName), ...found.filter((option) => !inName(option))]
+      : options.slice();
+    list.replaceChildren(...shown.map((option) => render(option, words)));
+    empty.hidden = shown.length > 0;
+    status.textContent = words.length ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}` : "";
+    const current = shown.findIndex((option) => option.value === select.value);
+    setActive(words.length ? (shown.length ? 0 : -1) : current);
+  };
+
+  const open = () => {
+    if (!popup.hidden) return;
+    filter("");
+    popup.hidden = false;
+    box.classList.add("is-open");
+    input.setAttribute("aria-expanded", "true");
+    input.select();
+  };
+  const close = (restore) => {
+    popup.hidden = true;
+    box.classList.remove("is-open");
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    status.textContent = "";
+    if (restore) input.value = chosenText();
+  };
+  const choose = (option) => {
+    const changed = option.value !== select.value;
+    select.value = option.value;
+    input.value = option.text;
+    close(false);
+    if (changed) select.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  input.addEventListener("focus", open);
+  input.addEventListener("click", open);
+  input.addEventListener("input", () => {
+    if (popup.hidden) {
+      popup.hidden = false;
+      box.classList.add("is-open");
+      input.setAttribute("aria-expanded", "true");
+    }
+    filter(input.value);
+  });
+  input.addEventListener("blur", () => close(true));
+  input.addEventListener("keydown", (event) => {
+    const count = shown.length;
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        if (popup.hidden) return open();
+        if (count) setActive(active < count - 1 ? active + 1 : 0);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        if (popup.hidden) return open();
+        if (count) setActive(active > 0 ? active - 1 : count - 1);
+        break;
+      case "Home":
+      case "End":
+        if (popup.hidden || !count || !event.ctrlKey) return;
+        event.preventDefault();
+        setActive(event.key === "Home" ? 0 : count - 1);
+        break;
+      case "Enter":
+        // never the form's own submit from here: choosing an option does that
+        event.preventDefault();
+        if (!popup.hidden && active >= 0 && shown[active]) choose(shown[active]);
+        break;
+      case "Escape":
+        if (popup.hidden) return;
+        event.preventDefault();
+        close(true);
+        input.select();
+        break;
+      default:
+    }
+  });
+  // a press on an option keeps the focus in the box, so blur does not close it first
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    event.preventDefault(); // the popup is inside the label, whose click would reopen it
+    const item = event.target.closest(".combo-option");
+    const option = item && options.find((o) => o.id === item.id);
+    if (option) choose(option);
+  });
+  list.addEventListener("mousemove", (event) => {
+    const item = event.target.closest(".combo-option");
+    const index = item ? Array.prototype.indexOf.call(list.children, item) : -1;
+    if (index >= 0 && index !== active) setActive(index);
+  });
+});
