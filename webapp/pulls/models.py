@@ -99,7 +99,8 @@ class ProjectRepo(models.Model):
     """One repository a project lists, as found when discovery last ran (cached for an hour).
 
     `source` is "config" for the root and the extra repositories (kept so a changed config is
-    noticed) and "gitmodules" for the ones read from the root's `.gitmodules`."""
+    noticed), "gitmodules" for the ones read from the root's `.gitmodules` and "org" for the
+    ones listed among the root's owner's repositories."""
 
     project = models.CharField(max_length=64)
     repository = models.ForeignKey(

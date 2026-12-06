@@ -90,6 +90,9 @@ class CompositeGateway:
     def get_pull(self, full_name, number):
         return self._data.get_pull(full_name, number)
 
+    def list_owner_repos(self, owner):
+        return self._data.list_owner_repos(owner)
+
     def user_forks(self, login, user_token):
         return self._data.user_forks(login, user_token)
 

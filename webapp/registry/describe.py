@@ -99,6 +99,8 @@ class ProjectCard:
     cannot_check: bool
     root: str
     finds_submodules: bool
+    # The owner whose every repository it lists (discover = "org"), else ""
+    finds_owner: str
     extra_repos: tuple[Item, ...]
     rules: tuple[RuleWords, ...]
     forks_sentence: str
@@ -252,6 +254,7 @@ def project_cards(registry: Registry, decisions: Mapping[str, Any]) -> list[Proj
             cannot_check=bool(decisions.get(p.key) and decisions[p.key].cannot_check),
             root=p.root,
             finds_submodules=p.discover == "gitmodules",
+            finds_owner=p.root.split("/", 1)[0] if p.discover == "org" else "",
             extra_repos=listed(p.extra_repos),
             rules=rule_words(p),
             forks_sentence=forks_sentence(p),

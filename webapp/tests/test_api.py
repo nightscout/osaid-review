@@ -232,7 +232,7 @@ def test_autofills_are_their_owners_alone(api):
 
 def test_projects_with_their_strategies_and_your_access(api):
     projects = get(api, "projects/")
-    assert [p["key"] for p in projects] == ["trio", "loop", "nocturne"]
+    assert [p["key"] for p in projects] == ["trio", "loop", "nocturne", "rockit"]
     trio = projects[0]
     assert trio["may_start"] is True and trio["root"] == "nightscout/Trio"
     assert {"repo": "nightscout/Trio", "role": "root"} in trio["repos"]

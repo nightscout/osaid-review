@@ -1,6 +1,6 @@
 # Adding a project
 
-A project is a product whose pull requests are reviewed here (Trio, Loop, Nocturne): a main
+A project is a product whose pull requests are reviewed here (Trio, Loop, Nocturne, Rockit): a main
 repository, the repositories it is built from, and a rule for who may start tests. Adding one is
 a change to `webapp/config/projects.toml`, reviewed like code. No screen or code changes: the project
 bar, the lists, the Test strategies page and the picker are all drawn from the file.
@@ -19,7 +19,11 @@ forks = true                              # a fork of any of these counts as thi
 ```
 
 `webapp/config/projects.example.toml` documents every key and is checked by CI, so it cannot drift from
-the code. `discover = "none"` lists only `root` and `extra_repos`. A repository can belong to
+the code. `discover = "org"` lists every repository of `root`'s owner (an organisation, or a
+user), archived ones left out, so a repository made there later is included at the next
+housekeeping run (Rockit covers the whole Nascence-Biomed organisation this way). Private ones
+are listed only where osaid-review is installed in that organisation. `discover = "none"` lists
+only `root` and `extra_repos`. A repository can belong to
 several projects (Trio and Loop both list TandemKit); the same pull request can then be tested in
 each.
 

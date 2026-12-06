@@ -76,6 +76,8 @@ class RepoInfo:
     parents: tuple[str, ...] | None = None
     # GitHub's numeric id of the repository, when it was said (None: not known)
     github_id: int | None = None
+    # Archived (read-only on GitHub), when it was said
+    archived: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,6 +127,12 @@ class CoreReads(Protocol):
     def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage: ...
 
     def get_pull(self, full_name: str, number: int) -> PullInfo: ...
+
+    def list_owner_repos(self, owner: str) -> list[RepoInfo]:
+        """Every repository of an organisation (or a user) the app can read: a private one only
+        where the app is installed in it. Raises NotFound for an owner with none it can read,
+        or GitHubUnavailable."""
+        ...
 
     def user_forks(self, login: str, user_token: str | None) -> list[RepoInfo]:
         """Repositories the person owns that are forks, each with its `parents`. A private one

@@ -87,6 +87,27 @@ def test_passing_one_project_leaves_the_others_view_only_with_the_reason(
     )
 
 
+def test_rockit_needs_write_access_to_its_root_repository(use_gateway, django_user_model):
+    writer = make_gateway(**{DEV: Identity(permissions={"Nascence-Biomed/rockit": "write"})})
+    result = decisions(writer, DEV, django_user_model, use_gateway)
+    assert result["rockit"] == Decision(True, "you have write access to Nascence-Biomed/rockit")
+    # read, or write on another of the organisation's repositories, is not enough
+    reader = make_gateway(
+        **{
+            DEV: Identity(
+                permissions={
+                    "Nascence-Biomed/rockit": "read",
+                    "Nascence-Biomed/rockit-interfaces": "admin",
+                }
+            )
+        }
+    )
+    result = decisions(reader, DEV, django_user_model, use_gateway)
+    assert result["rockit"] == Decision(
+        False, "Starting Rockit tests needs write access to Nascence-Biomed/rockit."
+    )
+
+
 def test_a_team_refusal_names_the_team(use_gateway, django_user_model):
     result = decisions(make_gateway(), DEV, django_user_model, use_gateway)
     assert result["trio"] == Decision(
@@ -241,6 +262,7 @@ def test_rules_are_only_ever_evaluated_on_the_projects_repository_or_team(
         ("team", "nightscout/trio-codeowners", DEV),
         ("permission", "LoopKit/LoopWorkspace", DEV, None),
         ("permission", "nightscout/nocturne", DEV, None),
+        ("permission", "Nascence-Biomed/rockit", DEV, None),
     ]
     # example-dev owns example-dev/nocturne and so administers it; that changed nothing above
     assert gw.repo_permission("example-dev/nocturne", DEV, None) == "admin"
@@ -275,7 +297,7 @@ def test_acceptance_10_a_permission_rule_works_without_an_installation(
         reader=Identity(permissions={"LoopKit/LoopWorkspace": "read"}),
     )
     # osaid-review is not installed on that repository, or in its organisation
-    assert gw.installed_orgs == {"nightscout"}
+    assert gw.installed_orgs == {"nightscout", "nascence-biomed"}
     assert "loopkit" not in gw.installed_orgs
     assert decisions(gw, "writer", django_user_model, use_gateway)["plain"].allowed is True
     refused = decisions(gw, "reader", django_user_model, use_gateway)["plain"]

@@ -8,7 +8,11 @@ from typing import Any
 
 ROLES = ("root", "other")
 PERMISSIONS = ("write", "triage", "maintain", "admin")
-DISCOVER_MODES = ("gitmodules", "none")
+# "gitmodules": also the github.com repositories in root's .gitmodules. "org": also every other
+# repository of root's owner (an organisation or a user), archived ones left out. "none": only
+# root and extra_repos. The first two are found by housekeeping (pulls.discovery.refresh).
+DISCOVER_MODES = ("gitmodules", "org", "none")
+DISCOVERING_MODES = ("gitmodules", "org")
 FIELD_TYPES = ("text", "choice", "bool", "number", "branch")
 
 KEY_PATTERN = re.compile(r"[a-z][a-z0-9-]*")

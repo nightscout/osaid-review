@@ -59,8 +59,11 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
     steps = {s["step"]: s for s in record.steps}
     assert list(steps) == ["installations", "discovery", "home_reads_public", "sessions"]
     assert steps["installations"]["detail"].startswith("skipped")
-    assert steps["discovery"]["detail"] == "trio: 16; loop: 12"
+    assert steps["discovery"]["detail"] == "trio: 16; loop: 12; rockit: 1"
     assert ProjectRepo.objects.filter(source="gitmodules").count() == 16 + 12
+    # Rockit's organisation, less its root and an archived repository
+    found = ProjectRepo.objects.filter(source="org").values_list("repository__full_name")
+    assert [name for (name,) in found] == ["Nascence-Biomed/rockit-interfaces"]
     assert Run.objects.get() == record and record.finished_at is not None
 
 
@@ -108,6 +111,8 @@ def test_home_does_not_read_public_ones_when_every_probe_is_refused(app_mode, mo
     mocked.post(HOME_TOKENS, json=token_body("ghs_home", START + 3600), status=201)
     for repo in ("jwoglom/TandemKit", "LoopKit/LoopWorkspace"):
         mocked.get(f"{API}/repos/{repo}", status=403, json={"message": "no"})
+    # Rockit's root is private, and App A is not installed in its organisation: GitHub says 404
+    mocked.get(f"{API}/repos/Nascence-Biomed/rockit", status=404, json={"message": "Not Found"})
     record, _ = housekeeping.run(["home_reads_public"])
     assert state.home_reads_public("nightscout") is False
     assert "does not read public repositories" in record.steps[0]["detail"]
@@ -156,3 +161,60 @@ def test_a_page_reads_what_the_run_saved(gateway):
     assert discovery.discovered_repos(trio) == ()
     call_command("housekeeping", "discovery")
     assert len(discovery.discovered_repos(trio)) == 16
+
+
+# ---------------------------------------------------------------- an organisation's repositories
+
+
+def org_row(name, **extra):
+    return {
+        "full_name": f"Nascence-Biomed/{name}",
+        "private": True,
+        "fork": False,
+        "default_branch": "main",
+        "html_url": f"https://github.com/Nascence-Biomed/{name}",
+        "owner": {"login": "Nascence-Biomed"},
+        **extra,
+    }
+
+
+def test_rockit_is_listed_with_app_as_installation_in_its_organisation(app_mode, mocked):
+    state.save_installations(
+        "nightscout", [{"id": 77, "account": "Nascence-Biomed", "selection": "all"}]
+    )
+    mocked.post(
+        f"{API}/app/installations/77/access_tokens",
+        json=token_body("ghs_rockit", START + 3600),
+        status=201,
+    )
+    mocked.get(
+        f"{API}/orgs/Nascence-Biomed/repos",
+        json=[org_row("rockit"), org_row("example-driver"), org_row("example-old", archived=True)],
+    )
+    rockit = get_registry().project("rockit")
+    assert discovery.refresh(rockit) == ("Nascence-Biomed/example-driver",)
+    [listing_call] = [c for c in mocked.calls if "/orgs/Nascence-Biomed/repos" in c.request.url]
+    assert listing_call.request.headers["Authorization"] == "Bearer ghs_rockit"
+
+
+def test_without_an_installation_only_its_public_repositories_are_listed(app_mode, mocked):
+    state.save_installations(
+        "nightscout", [{"id": 99, "account": "nightscout", "selection": "all"}]
+    )
+    state.save_home_reads_public("nightscout", True)
+    mocked.post(HOME_TOKENS, json=token_body("ghs_home", START + 3600), status=201)
+    # what GitHub gives a token that reads only public repositories
+    mocked.get(f"{API}/orgs/Nascence-Biomed/repos", json=[org_row("example-site", private=False)])
+    rockit = get_registry().project("rockit")
+    assert discovery.refresh(rockit) == ("Nascence-Biomed/example-site",)
+    [listing_call] = [c for c in mocked.calls if "/orgs/Nascence-Biomed/repos" in c.request.url]
+    assert listing_call.request.headers["Authorization"] == "Bearer ghs_home"
+
+
+def test_with_nothing_that_reads_it_the_organisation_lists_nothing_and_asks_nothing(
+    app_mode, mocked
+):
+    state.save_home_reads_public("nightscout", False)
+    rockit = get_registry().project("rockit")
+    assert discovery.refresh(rockit) == ()
+    assert not [c for c in mocked.calls if "/orgs/Nascence-Biomed/repos" in c.request.url]

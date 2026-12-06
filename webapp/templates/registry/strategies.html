@@ -17,7 +17,7 @@
 {% endif %}
     <dl class="kv">
       <dt>Repositories</dt>
-      <dd><span class="mono">{% repo_label project.root %}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{% repo_label repo.text %}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>
+      <dd><span class="mono">{% repo_label project.root %}</span>{% if project.finds_submodules %} and the repositories it includes as submodules (found automatically){% elif project.finds_owner %} and every other repository of <span class="mono">{{ project.finds_owner }}</span>, archived ones left out (found automatically){% endif %}{% if project.extra_repos %}, plus {% for repo in project.extra_repos %}<span class="mono">{% repo_label repo.text %}</span>{{ repo.after }}{% endfor %}{% endif %}</dd>
       <dt>Who can start tests</dt>
       <dd>{% for rule in project.rules %}{{ rule.lead }}{{ rule.before }}<span class="mono">{{ rule.subject }}</span>{% empty %}Nobody: no access rule is set{% endfor %}</dd>
       <dt>Forks</dt>

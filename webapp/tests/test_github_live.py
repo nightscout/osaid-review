@@ -958,3 +958,53 @@ def test_a_tarball_past_the_cap_or_not_there_or_not_a_commit_is_refused(gw, mock
     with pytest.raises(NotFound):
         gw.download_tarball("nightscout/Trio", "main", 10)
     assert len(mocked.calls) == 3  # a ref that is not a commit asks nothing
+
+
+# ---- an owner's repositories (discover = "org")
+
+
+def test_an_organisations_repositories_follow_next_links_and_say_archived(gw, mocked):
+    path = "/orgs/example-org/repos"
+    mocked.get(
+        f"{API}{path}",
+        match=[responses.matchers.query_param_matcher({"type": "all", "per_page": "100"})],
+        json=[repo_json("example-org/app"), repo_json("example-org/old", archived=True)],
+        headers={"Link": f'<{API}{path}?type=all&per_page=100&page=2>; rel="next"'},
+    )
+    mocked.get(
+        f"{API}{path}",
+        match=[
+            responses.matchers.query_param_matcher({"type": "all", "per_page": "100", "page": "2"})
+        ],
+        json=[repo_json("example-org/old", archived=True), repo_json("example-org/lib")],
+    )
+    found = gw.list_owner_repos("example-org")
+    assert [(r.full_name, r.archived) for r in found] == [
+        ("example-org/app", False),
+        ("example-org/old", True),  # repeated on the next page: once
+        ("example-org/lib", False),
+    ]
+    assert mocked.calls[1].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_an_owner_that_is_no_organisation_is_read_as_a_user(gw, mocked):
+    mocked.get(f"{API}/orgs/someone/repos", status=404, json={"message": "Not Found"})
+    mocked.get(f"{API}/users/someone/repos", json=[repo_json("someone/tool")])
+    assert [r.full_name for r in gw.list_owner_repos("someone")] == ["someone/tool"]
+    mocked.get(f"{API}/orgs/nobody/repos", status=404, json={"message": "Not Found"})
+    mocked.get(f"{API}/users/nobody/repos", status=404, json={"message": "Not Found"})
+    with pytest.raises(NotFound):
+        gw.list_owner_repos("nobody")
+
+
+def test_an_owner_name_that_is_not_one_asks_nothing(gw, mocked):
+    for bad in ("", "a/b", "../x", "-x", "x" * 40):
+        with pytest.raises(NotFound):
+            gw.list_owner_repos(bad)
+    assert len(mocked.calls) == 0
+
+
+def test_an_owners_repositories_github_fails_to_give_is_unavailable(gw, mocked):
+    mocked.get(f"{API}/orgs/example-org/repos", status=502, json={})
+    with pytest.raises(GitHubUnavailable):
+        gw.list_owner_repos("example-org")

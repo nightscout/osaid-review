@@ -372,7 +372,7 @@ steps run in order, each on its own:
 | Step | What it saves | Read by |
 |---|---|---|
 | `installations` | Every installation of each connection's GitHub App: one listing per App (`GET /app/installations`), and the repository list of an installation on selected repositories | The token that reads a repository or organisation, and how an access rule is checked (`github.live.token_for`) |
-| `discovery` | Each project's discovered repositories, from its root's `.gitmodules` on its base branch | Every list of a project's repositories (`pulls.discovery`) |
+| `discovery` | Each project's discovered repositories: from its root's `.gitmodules` on its base branch (`discover = "gitmodules"`), or every unarchived repository of its root's owner (`discover = "org"`, `GET /orgs/{org}/repos`, read with App A's installation there, else only the public ones) | Every list of a project's repositories (`pulls.discovery`) |
 | `home_reads_public` | Whether App A's home installation reads a public repository it is not installed on, probed on up to three of the projects' own repositories | `token_for`: if it does, the home installation reads every repository App A is not installed on, and GitHub answers 404 for a private one; if not, `GITHUB_READ_TOKEN` does |
 | `sessions` | Expired sessions deleted (`clearsessions`) | |
 

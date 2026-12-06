@@ -169,6 +169,7 @@ class FixtureGateway(FixturePullReads):
                 html_url=f"https://github.com/{full_name}",
                 owner=owner,
                 github_id=int(row.get("id", invented_id(full_name))),
+                archived=bool(row.get("archived", False)),
             )
             installed = bool(row.get("installed", owner.lower() in orgs))
             repos.append(FixtureRepo(info, installed, dict(row.get("gitmodules", {}))))
@@ -246,6 +247,19 @@ class FixtureGateway(FixturePullReads):
     def get_repo(self, full_name: str) -> RepoInfo:
         self._down()
         return self._visible(full_name).info
+
+    def list_owner_repos(self, owner: str) -> list[RepoInfo]:
+        """The owner's repositories the app can read (public, or private where it is
+        installed), by name. NotFound when it can read none of them, as GitHub's 404."""
+        self._down()
+        visible = [
+            r.info
+            for r in self._repos.values()
+            if _same(r.info.owner, owner) and (not r.info.private or r.installed)
+        ]
+        if not visible:
+            raise NotFound(owner)
+        return sorted(visible, key=lambda info: info.full_name.lower())
 
     def read_file(self, full_name: str, path: str, ref: str) -> str | None:
         self._down()
