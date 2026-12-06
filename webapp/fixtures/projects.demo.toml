@@ -325,7 +325,11 @@ discover = "org"                    # every repository of open-source-aid
 # ------------------------------------------------------------------ Simulators
 [projects.simulators]
 name = "Simulators"
-access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+access = [                          # write access to any one of the three repositories
+  { permission = "write" },
+  { permission = "write", repo = "jwoglom/faketandem" },
+  { permission = "write", repo = "LoopKit/pod" },
+]
 root = "nightscout/ESP-Sim"
 base_branch = "main"
 discover = "none"

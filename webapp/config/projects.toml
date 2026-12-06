@@ -442,7 +442,12 @@ discover = "org"                    # every repository of open-source-aid, so a 
 # ------------------------------------------------------------------ Simulators
 [projects.simulators]
 name = "Simulators"
-access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+# Write access to any one of the three repositories: they have different owners and maintainers
+access = [
+  { permission = "write" },                                # on root
+  { permission = "write", repo = "jwoglom/faketandem" },
+  { permission = "write", repo = "LoopKit/pod" },
+]
 root = "nightscout/ESP-Sim"         # the ESP32 pump and CGM simulators; the three repositories
                                     # belong to different owners, so none is the main one
 base_branch = "main"                # verified: its default branch is main

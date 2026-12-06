@@ -47,7 +47,12 @@ def test_the_shipped_projects_are_described(local_client):
     for repo in ("nightscout/ESP-Sim", "jwoglom/faketandem", "LoopKit/pod"):
         assert f'<span title="{repo}">' in simulators
     assert "found automatically" not in simulators
-    assert 'People with write access to <span class="mono">nightscout/ESP-Sim</span>' in simulators
+    # Write access to any one of them
+    assert (
+        'People with write access to <span class="mono">nightscout/ESP-Sim</span>'
+        ' or People with write access to <span class="mono">jwoglom/faketandem</span>'
+        ' or People with write access to <span class="mono">LoopKit/pod</span>'
+    ) in simulators
     assert "<h1>Test strategies</h1>" in html
     assert 'aria-current="page"' in html
 
