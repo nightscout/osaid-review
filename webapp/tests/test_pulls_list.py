@@ -283,6 +283,28 @@ def test_a_project_with_no_test_is_left_off_the_home_page_and_listed_on_its_own(
     assert "No test set up</span>" not in row(page(local_client, "/p/trio/"), 9004)
 
 
+def test_rockit_lists_pull_requests_in_any_repository_of_its_organisation(
+    local_client, use_gateway
+):
+    data = shipped_data()
+    data["pulls"].append(
+        {
+            "repo": "Nascence-Biomed/rockit-interfaces",
+            "number": 3,
+            "title": "Rename a settings key",
+            "author": "example-dev",
+        }
+    )
+    use_gateway(gateway_from(data))
+    discover()  # housekeeping: the organisation's repositories
+    own = page(local_client, "/p/rockit/")
+    assert "Rename a settings key" in own
+    assert "No test set up</span>" in row(own, 3)
+    # no strategy yet: not on the home page, nor among Your projects
+    assert "Rename a settings key" not in page(local_client)
+    assert "Rename a settings key" not in page(local_client, "/")
+
+
 def test_trio_includes_a_repository_with_a_pull_request_found_by_discovery(local_client, spy):
     assert "Pod status wording" in page(local_client, "/p/trio/")
     assert "Pod status wording" in page(local_client, "/p/loop/")  # Loop lists it too
@@ -433,7 +455,8 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
     spy.reset()
     page(local_client)
     listed = read("list_open_pulls")
-    assert len(listed) == 30 and "nightscout/nocturne" in set(listed)
+    assert len(listed) == 32 and "nightscout/nocturne" in set(listed)
+    assert {"Nascence-Biomed/rockit", "Nascence-Biomed/rockit-interfaces"} <= set(listed)
     with_open = {p.repo for p in spy.inner.pulls if p.state == "open"}
     assert set(read("row_facts")) == {r for r in listed if r in with_open} - {TRIO, NOCTURNE}
     assert 0 < spy.count("row_facts") < 30

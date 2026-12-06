@@ -23,7 +23,10 @@ name = "Example project"            # shown to people
 root = "example-org/example"        # the main repository; its role is "root", every other is "other"
 base_branch = "main"                # the branch pull requests are listed against
 discover = "gitmodules"             # "gitmodules": also the github.com repositories in root's
-                                    # .gitmodules. "none": only root and extra_repos.
+                                    # .gitmodules. "org": also every other repository of root's
+                                    # owner (an organisation or a user), archived ones left out,
+                                    # so a new repository there is included at the next
+                                    # housekeeping run. "none": only root and extra_repos.
 extra_repos = ["example-org/library"]   # more repositories that belong to it (default [])
 forks = true                        # true (default): a fork of any of its repositories counts as
                                     # the project. false: pull requests in forks are not offered.

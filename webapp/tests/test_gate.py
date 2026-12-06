@@ -74,7 +74,7 @@ def test_an_unauthenticated_address_lands_on_sign_in_then_returns(client):
 def test_the_sign_in_page(client):
     page = body(client.get("/accounts/login/"))
     assert '<h1 id="sign-in-title">osaid-review</h1>' in page
-    assert "Manage agentic tests of pull requests for Trio, Loop and Nocturne." in page
+    assert "Manage agentic tests of pull requests for Trio, Loop, Nocturne and Rockit." in page
     assert "Sign in with GitHub" in page
     assert '<form method="post" action="/accounts/github/login/">' in page
     assert 'name="csrfmiddlewaretoken"' in page

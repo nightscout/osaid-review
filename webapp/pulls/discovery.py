@@ -1,10 +1,11 @@
-"""Which repositories a project covers: its root, the repositories its root includes as
-submodules (with `discover = "gitmodules"`) and its extra repositories. Nothing is listed here
-by hand. The root and the extra ones come from the config, always as it is now. What
-`.gitmodules` said is what manage.py housekeeping last read (`refresh`, every 6 hours), saved as
-rows pointing at each repository's Repository row; a page never reads `.gitmodules` itself. A
+"""Which repositories a project covers: its root, the repositories found for it (with
+`discover = "gitmodules"`, the ones its root includes as submodules; with `discover = "org"`,
+every other repository of its root's owner, archived ones left out) and its extra repositories.
+Nothing is listed here by hand. The root and the extra ones come from the config, always as it is
+now. What was found is what manage.py housekeeping last read (`refresh`, every 6 hours), saved as
+rows pointing at each repository's Repository row; a page never asks GitHub for it itself. A
 discovered repository is given by the name its row has now (which, after a rename GitHub has told
-of, is not the one `.gitmodules` still has)."""
+of, may not be the one `.gitmodules` still has)."""
 
 import re
 from dataclasses import dataclass
@@ -14,7 +15,7 @@ from django.db import transaction
 from github import NotFound, get_gateway
 from github.gateway import Gateway
 from registry import get_registry
-from registry.model import Project, Registry, same_repo
+from registry.model import DISCOVERING_MODES, Project, Registry, same_repo
 
 from . import clock, repositories
 from .models import ProjectRepo
@@ -70,13 +71,15 @@ def _configured(project: Project) -> dict[str, str]:
 
 
 def _saved(project: Project) -> list[str]:
-    """The repositories the last refresh found in the root's `.gitmodules`, by their names now."""
-    rows = ProjectRepo.objects.filter(project=project.key, source="gitmodules")
+    """The repositories the last refresh found for the project's discover mode, by their names
+    now."""
+    rows = ProjectRepo.objects.filter(project=project.key, source=project.discover)
     return [r.repository.full_name for r in rows.select_related("repository").order_by("id")]
 
 
 def _save(project: Project, discovered: list[str]) -> list[str]:
-    """Save what the project lists. Returns the discovered repositories, by their names now."""
+    """Save what the project lists. Returns the discovered repositories, by their names now.
+    Each discovered one is saved with the project's discover mode as its source."""
     now = clock.now()
     configured = list(_configured(project).values())
     found = [repo for repo in discovered if project.role_of(repo) is None]
@@ -90,7 +93,7 @@ def _save(project: Project, discovered: list[str]) -> list[str]:
     for repo in found:
         row = rows[repo.lower()]
         if row.pk not in listed:
-            listed[row.pk] = ProjectRepo(repository=row, role="other", source="gitmodules")
+            listed[row.pk] = ProjectRepo(repository=row, role="other", source=project.discover)
             names.append(row.full_name)
     for entry in listed.values():
         entry.project = project.key
@@ -102,27 +105,50 @@ def _save(project: Project, discovered: list[str]) -> list[str]:
 
 
 def discovered_repos(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
-    """The repositories found in the root's `.gitmodules` at the project's base branch (not
-    including the root and the extra ones), as the last refresh saved them. Never asks GitHub:
-    before the first refresh there are none. (`gateway` is not used; it is accepted so callers
-    need not change.)"""
-    if project.discover != "gitmodules":
+    """The repositories found for the project (not including the root and the extra ones), as
+    the last refresh saved them. Never asks GitHub: before the first refresh there are none.
+    (`gateway` is not used; it is accepted so callers need not change.)"""
+    if project.discover not in DISCOVERING_MODES:
         return ()
     return tuple(_saved(project))
 
 
-def refresh(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
-    """Read the root's `.gitmodules` now and save what it lists (housekeeping). Raises
-    GitHubUnavailable, leaving the saved list as it was. An unreadable root or no file lists
-    nothing."""
-    if project.discover != "gitmodules":
-        return tuple(_save(project, []))
-    gateway = gateway or get_gateway()
+def _from_gitmodules(project: Project, gateway: Gateway) -> list[str]:
+    """The github.com repositories in the root's `.gitmodules` at its base branch. An
+    unreadable root or no file lists nothing."""
     try:
         text = gateway.read_file(project.root, ".gitmodules", project.base_branch)
     except NotFound:
         text = None
-    found = [r for r in parse_gitmodules(text or "") if not same_repo(r, project.root)]
+    return [r for r in parse_gitmodules(text or "") if not same_repo(r, project.root)]
+
+
+def _from_owner(project: Project, gateway: Gateway) -> list[str]:
+    """Every repository of the root's owner the app can read, archived ones left out. An owner
+    it can read nothing of lists nothing."""
+    owner = project.root.split("/", 1)[0]
+    try:
+        found = gateway.list_owner_repos(owner)
+    except NotFound:
+        return []
+    names = [
+        info.full_name
+        for info in found
+        if not info.archived and not same_repo(info.full_name, project.root)
+    ]
+    return sorted(names, key=str.lower)
+
+
+def refresh(project: Project, gateway: Gateway | None = None) -> tuple[str, ...]:
+    """Find the project's repositories now and save them (housekeeping). Raises
+    GitHubUnavailable, leaving the saved list as it was."""
+    if project.discover not in DISCOVERING_MODES:
+        return tuple(_save(project, []))
+    gateway = gateway or get_gateway()
+    if project.discover == "org":
+        found = _from_owner(project, gateway)
+    else:
+        found = _from_gitmodules(project, gateway)
     return tuple(_save(project, found))
 
 

@@ -18,7 +18,8 @@ def test_the_shipped_config_passes(capsys):
     )
     assert "loop: Loop" in out
     assert "nocturne: Nocturne" in out
-    assert "OK: 3 projects, 2 connections" in out
+    assert "rockit: Rockit, root Nascence-Biomed/rockit, 0 strategies (none)" in out
+    assert "OK: 4 projects, 2 connections" in out
 
 
 def test_a_bad_file_fails_and_lists_every_problem(tmp_path):
@@ -105,4 +106,4 @@ def test_the_command_line_exits_non_zero_on_a_bad_file(tmp_path):
         check=False,
     )
     assert good.returncode == 0, good.stderr
-    assert "OK: 3 projects" in good.stdout
+    assert "OK: 4 projects" in good.stdout

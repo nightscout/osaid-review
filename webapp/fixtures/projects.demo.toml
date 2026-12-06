@@ -303,3 +303,12 @@ label = "What to check"
 type = "choice"
 default = "recorded"
 choices = [{ value = "recorded", label = "Recorded requests" }, { value = "fresh", label = "A fresh capture" }]
+
+# ------------------------------------------------------------------ Rockit
+[projects.rockit]
+name = "Rockit"
+access = [{ permission = "write" }]   # on root: a suggestion, as Loop's and Nocturne's
+root = "Nascence-Biomed/rockit"
+base_branch = "main"
+discover = "org"                    # every repository of Nascence-Biomed
+# No strategies yet.

@@ -8,7 +8,8 @@ not stop the others.
 - installations: every installation of each connection's GitHub App, in one listing per App (and
   the repositories of an installation on selected ones). Where App A is installed decides which
   token reads a repository and how access is checked (github.live.token_for).
-- discovery: each project's `.gitmodules`, for the repositories it includes (pulls.discovery).
+- discovery: each project's found repositories: those its root's `.gitmodules` includes, or
+  every repository of its root's owner (pulls.discovery).
 - home_reads_public: whether App A's home installation reads a public repository it is not
   installed on (plan 7.1, "Verify first"), probed on the projects' own repositories.
 - sessions: expired sessions deleted (Django's clearsessions).
@@ -31,6 +32,7 @@ from github import GitHubError, apps, get_gateway
 from osaid_review.localmode import LIVE_READ, OFFLINE
 from pulls import discovery
 from registry import get_registry
+from registry.model import DISCOVERING_MODES
 
 from . import state
 from .models import Run
@@ -84,7 +86,7 @@ def discover() -> str:
     gateway = get_gateway()
     found = []
     for project in get_registry().projects:
-        if project.discover != "gitmodules":
+        if project.discover not in DISCOVERING_MODES:
             continue
         repos = discovery.refresh(project, gateway)
         found.append(f"{project.key}: {len(repos)}")

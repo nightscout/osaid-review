@@ -53,6 +53,7 @@ TIMEOUT = (5, 15)
 MAX_REDIRECTS = 3
 PULLS_PER_PAGE = 100
 MAX_PULL_PAGES = 5
+MAX_OWNER_REPO_PAGES = 10  # an organisation's repositories, PULLS_PER_PAGE a page
 CHUNK = 64 * 1024
 
 _NAME = re.compile(r"[\w.-]+", re.ASCII)

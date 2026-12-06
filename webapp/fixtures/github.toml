@@ -1,8 +1,8 @@
 # Invented GitHub data for local mode (no network). Repository names are the real ones from
-# config/projects.toml so discovery and fork resolution behave as they will for real (all
-# public); every person, title and pull request body is made up, and so is example-org/private-kit,
-# the one private repository, which exists to exercise the private-repository paths. Bodies
-# describe interface behaviour only.
+# config/projects.toml so discovery and fork resolution behave as they will for real (public,
+# except Rockit's, as its organisation's are); every person, title and pull request body is made
+# up, and so is example-org/private-kit, a private repository which exists to exercise the
+# private-repository paths. Bodies describe interface behaviour only.
 #
 # Repositories: `id` is GitHub's numeric repository id, invented here (each one different).
 # `former_names` would make a repository answer to the names it had before a rename or a
@@ -15,7 +15,7 @@
 
 # The organisations osaid-review is installed in. A team rule in any other organisation
 # cannot be checked.
-installed_orgs = ["nightscout"]
+installed_orgs = ["nightscout", "Nascence-Biomed"]
 
 # Public repositories with nothing special about them (default branch main), and their ids
 public_repos = [
@@ -161,6 +161,24 @@ dev = """
 full_name = "nightscout/nocturne"
 id = 1000033
 default_branch = "main"
+
+# Rockit lists every repository of its organisation (discover = "org"). Private, with the app
+# installed there (installed_orgs); the last is archived, so it is left out.
+[[repos]]
+full_name = "Nascence-Biomed/rockit"
+id = 1000050
+private = true
+
+[[repos]]
+full_name = "Nascence-Biomed/rockit-interfaces"
+id = 1000051
+private = true
+
+[[repos]]
+full_name = "Nascence-Biomed/example-archived"
+id = 1000052
+private = true
+archived = true
 
 # Trio's copy of a library that Loop's copy was forked from: the nearest listed ancestor wins
 [[repos]]

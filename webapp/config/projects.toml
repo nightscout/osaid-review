@@ -415,3 +415,14 @@ root = "nightscout/nocturne"
 base_branch = "main"                # verified: its default branch is main
 discover = "none"                   # its .gitmodules names only a vendored UI library
 # No strategies yet.
+
+# ------------------------------------------------------------------ Rockit
+[projects.rockit]
+name = "Rockit"
+access = [{ permission = "write" }]   # on root: a suggestion, as Loop's and Nocturne's
+root = "Nascence-Biomed/rockit"
+base_branch = "main"                # verified: its default branch is main
+discover = "org"                    # every repository of Nascence-Biomed, so a new one is included
+                                    # at the next housekeeping run. Most are private: they are read
+                                    # only where App A is installed in the organisation.
+# No strategies yet.

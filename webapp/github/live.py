@@ -21,6 +21,7 @@ from .client import (  # noqa: F401  (re-exported: other modules import these fr
     _NAME,
     API_HOST,
     API_URL,
+    MAX_OWNER_REPO_PAGES,
     MAX_PULL_PAGES,
     PULLS_PER_PAGE,
     DownloadTooLarge,
@@ -157,6 +158,14 @@ class LiveGateway(PullReadsMixin):
         installed = app.token_for_repo(name)
         if installed:
             return installed
+        return self._public_token()
+
+    def _public_token(self) -> str | None:
+        """What reads the public repositories App A is not installed on: its home installation,
+        if housekeeping found that it reads them; else GITHUB_READ_TOKEN, if set; else None."""
+        from . import apps
+
+        app = apps.default_app()
         if app.home_reads_public():
             return app.home_token()
         return getattr(settings, "GITHUB_READ_TOKEN", "") or None
@@ -201,6 +210,7 @@ class LiveGateway(PullReadsMixin):
                 html_url=data["html_url"],
                 owner=data["owner"]["login"],
                 github_id=github_id(data.get("id")),
+                archived=bool(data.get("archived", False)),
             )
         except (KeyError, TypeError, AttributeError):
             raise GitHubUnavailable("GitHub sent a repository in an unexpected shape") from None
@@ -270,6 +280,42 @@ class LiveGateway(PullReadsMixin):
             return base64.b64decode(data.get("content") or "").decode("utf-8", errors="replace")
         except (binascii.Error, ValueError):
             raise GitHubUnavailable("GitHub sent a file that could not be decoded") from None
+
+    def list_owner_repos(self, owner: str) -> list[RepoInfo]:
+        """Every repository of the organisation (or, when there is no such organisation, the
+        user) `owner`, up to MAX_OWNER_REPO_PAGES pages. Read with App A's installation in the
+        organisation; where it has none, with what reads public repositories (`_public_token`),
+        so only the public ones are listed. NotFound when nothing can read it."""
+        if not isinstance(owner, str) or not _LOGIN.fullmatch(owner):
+            raise NotFound("not a valid owner")
+        token = self.token_for(owner)
+        if not token and self._app_mode():
+            token = self._public_token()
+            if not token:
+                raise NotFound(owner)
+        for kind in ("orgs", "users"):
+            pages, _ = self._get_pages(
+                f"/{kind}/{owner}/repos",
+                token,
+                params={"type": "all", "per_page": PULLS_PER_PAGE},
+                max_pages=MAX_OWNER_REPO_PAGES,
+            )
+            status = pages[0].status_code
+            if status == 404:
+                continue
+            if status != 200:
+                self._raise_for_trouble(pages[0])
+                raise GitHubUnavailable(f"GitHub answered {status}")
+            repos: dict[str, RepoInfo] = {}
+            for page in pages:
+                rows = self._json(page)
+                if not isinstance(rows, list):
+                    raise GitHubUnavailable("GitHub sent repositories in an unexpected shape")
+                for row in rows:
+                    info = self._repo_info(row)
+                    repos.setdefault(info.full_name.lower(), info)  # a page can repeat one
+            return list(repos.values())
+        raise NotFound(owner)
 
     def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage:
         """The open pull requests, most recently updated first, following `Link: rel="next"`
