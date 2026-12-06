@@ -23,7 +23,7 @@ tour of every screen and state: [docs/local-development.md](docs/local-developme
 account the GitHub CLI is signed in to, and starting a test there starts a real run on real
 machines, as that account: the confirm page says so, and the pages have no strip. Only the
 invented data of `run_local_testdata.sh` has fake runs. You are signed in as that account, and
-GitHub says which projects you may start tests in, by the same rules as the deployed tool. Every
+GitHub says which projects you may start tests in and which you are part of, by the same rules as the deployed tool. Every
 GitHub read goes through one gateway (`webapp/github/`), which asks `gh auth token` for the
 session's token itself, so a later `gh auth login` or `gh auth switch` is picked up without a
 restart. It keeps its data in `data/live-read/`.

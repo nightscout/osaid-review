@@ -74,7 +74,10 @@ def test_every_run_newest_first_with_the_columns_of_the_design(client, me, djang
         "Verdict",
     ]
     assert f">{done.title}</a>" in html
-    assert '<span class="muted mono"><span title="nightscout/Trio">Trio</span> #9001</span>' in html
+    assert (
+        '<span class="muted mono"><span title="nightscout/Trio">nightscout/Trio</span> #9001</span>'
+        in html
+    )
     assert "Trio · Simulator test" in html
     assert 'class="stamp stamp-works"' in html  # the verdict of the finished one
     assert html.count("stamp-none") == 3  # failed, cancelled and could-not-start: no verdict

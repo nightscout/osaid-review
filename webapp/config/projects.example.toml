@@ -27,6 +27,9 @@ discover = "gitmodules"             # "gitmodules": also the github.com reposito
                                     # owner (an organisation or a user), archived ones left out,
                                     # so a new repository there is included at the next
                                     # housekeeping run. "none": only root and extra_repos.
+                                    # A submodule with `branch =` in .gitmodules is followed on
+                                    # that branch: the lists show its pull requests into it, and
+                                    # the others behind "Show all branches".
 extra_repos = ["example-org/library"]   # more repositories that belong to it (default [])
 forks = true                        # true (default): a fork of any of its repositories counts as
                                     # the project. false: pull requests in forks are not offered.

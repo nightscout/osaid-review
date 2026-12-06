@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
 from accounts.access import Decision
-from registry import repo_names
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
 
@@ -48,13 +47,52 @@ def matches_search(pr: PullRequest, query: str) -> bool:
     return all(word in haystack for word in words)
 
 
-def your_projects(registry: Registry, decisions: dict[str, Decision]) -> list[Project]:
-    """Your projects (the home page, and the API's scope=yours): those with a test set up whose
-    access rule you pass, as the session last knew it."""
+def in_branches(entry: RepoEntry, pr: PullRequest) -> bool:
+    """Whether a pull request is into a branch its project follows the repository on: any, for
+    a repository that follows none (the root, an extra repository, a submodule with no
+    `branch =`)."""
+    return not entry.branches or pr.base_ref in entry.branches
+
+
+def reviewing(registry: Registry, listings: Listings, login: str) -> set[str]:
+    """The keys of the projects with an open pull request, among those they show (its repository
+    listed, into a branch followed), that GitHub has asked `login` to review. As saved by the
+    last read of each repository."""
+    wanted = login.lower()
+    if not wanted:
+        return set()
+    asked = PullRequest.objects.filter(state="open").exclude(requested_reviewers=[])
+    asked = asked.select_related("repository")
+    pulls = [
+        pr for pr in asked if wanted in (name.lower() for name in pr.requested_reviewers or [])
+    ]
+    keys: set[str] = set()
+    for project in registry.projects:
+        entries = {e.repo.lower(): e for e in repos_of(project, listings)}
+        for pr in pulls:
+            entry = entries.get(listings.current(pr.repo).lower())
+            if entry is not None and in_branches(entry, pr):
+                keys.add(project.key)
+                break
+    return keys
+
+
+def your_projects(
+    registry: Registry,
+    decisions: dict[str, Decision],
+    login: str = "",
+    listings: Listings | None = None,
+) -> list[Project]:
+    """Your projects (the home page, and the API's scope=yours): those you are part of, as the
+    session last knew it: you are in one of their access teams or have write access to their
+    root (`Decision.involved`), or GitHub has asked you to review a pull request of theirs. A
+    project needs no test set up: where there is none, or you may not start one, its pull
+    requests show as View only."""
+    asked = reviewing(registry, listings or Listings.load(registry), login)
     return [
         p
         for p in registry.projects
-        if p.strategies and decisions.get(p.key) is not None and decisions[p.key].allowed
+        if p.key in asked or (decisions.get(p.key) is not None and decisions[p.key].involved)
     ]
 
 
@@ -66,6 +104,7 @@ class Filters:
     mine: bool = False
     needs: bool = False
     hide_drafts: bool = False
+    all_branches: bool = False  # also the pull requests into a branch the project does not follow
     sort: str = DEFAULT_SORT
     q: str = ""  # the search box: words that must each appear in the pull request's details
 
@@ -78,13 +117,16 @@ class Filters:
             mine=query.get("mine") == "1",
             needs=query.get("needs") == "1",
             hide_drafts=query.get("hide_drafts") == "1",
+            all_branches=query.get("branches") == "all",
             sort=sort if sort in SORTS else DEFAULT_SORT,
         )
 
     @property
     def active(self) -> bool:
         """Whether anything narrows the list (the order does not)."""
-        return bool(self.q or self.repo or self.mine or self.needs or self.hide_drafts)
+        return bool(
+            self.q or self.repo or self.mine or self.needs or self.hide_drafts or self.all_branches
+        )
 
     def keeps(self, pr: PullRequest, login: str) -> bool:
         """The filters that look at the pull request alone; "needs a test" is decided on the row."""
@@ -187,16 +229,6 @@ def make_row(
     return Row(pr, tuple(cells), text.ago(pr.updated_at), fork=fork)
 
 
-def repo_clash(rows: Iterable[Row], *more: Iterable[str]) -> frozenset[str]:
-    """The repository names that two repositories shown on a page share, from its rows and any
-    other repositories it lists (the Repository filter). A fork is shown as "whose fork", not by
-    a name, so it takes no part."""
-    names = [row.pr.repo for row in rows if not row.fork]
-    for extra in more:
-        names.extend(extra)
-    return repo_names.clashing(names)
-
-
 def with_needs(rows: Iterable[Row]) -> list[Row]:
     """The rows, each marked when it needs a test: a project it belongs to has a strategy, it is
     open and not a draft, and no test was started at its head commit. A test that could not
@@ -217,7 +249,12 @@ def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
     """The project's repositories, each by its name now (the config may name one by a name it had
     before a rename)."""
     entries: dict[str, RepoEntry] = {}
-    for entry in project_repos(project, listings.discovered.get(project.key, ())):
+    found = project_repos(
+        project,
+        listings.discovered.get(project.key, ()),
+        listings.branches.get(project.key, {}),
+    )
+    for entry in found:
         name = listings.current(entry.repo)
         entries.setdefault(name.lower(), replace(entry, repo=name))
     return sorted(entries.values(), key=lambda e: (e.role != "root", e.repo.lower()))
@@ -258,7 +295,8 @@ def build_rows(
     pulls: dict[str, list[PullRequest]],
 ) -> list[Row]:
     """One row per open pull request of the projects' repositories, with a cell for each project
-    that lists it, narrowed and ordered as `filters` say."""
+    that lists it, narrowed and ordered as `filters` say. A project's cell is there for a pull
+    request into a branch it follows the repository on, or any when `filters.all_branches`."""
     registry = listings.registry
     found: dict[int, PullRequest] = {}
     members_of: dict[int, list[Member]] = {}
@@ -269,7 +307,7 @@ def build_rows(
                 continue
             members = [m for m in listings.listing(entry.repo) if m.project == project.key]
             for pr in pulls.get(entry.repo.lower(), []):
-                if filters.keeps(pr, login):
+                if filters.keeps(pr, login) and (filters.all_branches or in_branches(entry, pr)):
                     found[pr.pk] = pr
                     members_of.setdefault(pr.pk, []).extend(members)
     rows = with_needs(

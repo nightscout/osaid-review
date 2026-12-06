@@ -26,13 +26,14 @@
         <label class="chip-toggle"><input type="checkbox" name="needs" value="1"{% if filters.needs %} checked{% endif %}>Needs a test</label>
         <label class="chip-toggle"><input type="checkbox" name="mine" value="1"{% if filters.mine %} checked{% endif %}>Mine</label>
         <label class="chip-toggle"><input type="checkbox" name="hide_drafts" value="1"{% if filters.hide_drafts %} checked{% endif %}>Hide drafts</label>
+        <label class="chip-toggle" title="A project's submodule follows one branch of its repository; its pull requests into other branches are left out unless this is on"><input type="checkbox" name="branches" value="all"{% if filters.all_branches %} checked{% endif %}>Show all branches</label>
       </div>
       <div class="toolbar-end">
         <label class="tool-select"><span>Repository</span>
           <select name="repo">
             <option value="">All</option>
 {% for repo in repo_options %}
-            <option value="{{ repo }}" title="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo|repo_name:repo_clash }}</option>
+            <option value="{{ repo }}" title="{{ repo }}"{% if repo == filters.repo %} selected{% endif %}>{{ repo }}</option>
 {% endfor %}
           </select>
         </label>

@@ -157,7 +157,8 @@ def test_repositories_are_made_from_every_name_the_old_tables_hold():
         )
         assert app.chain == ["example-org/upstream"] and app.readable
         assert app.memberships == [{"project": "trio", "role": "other"}]
-        assert (app.etag, app.fetched_at, app.refreshed_at) == ('"new"', now, now)
+        # the saved ETags go (0008), so that every list is read again for who is asked to review
+        assert (app.etag, app.fetched_at, app.refreshed_at) == ("", now, now)
         never = rows["example-org/never-read"]
         assert (never.resolved_at, never.fetched_at, never.last_error_at) == (None, None, now)
         assert rows["example-org/lonely"].resolved_at is None

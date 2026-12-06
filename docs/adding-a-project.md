@@ -13,6 +13,7 @@ name = "Example"                          # shown to people
 root = "example-org/example"              # the main repository
 base_branch = "main"                      # the branch its pull requests are listed against
 discover = "gitmodules"                   # also list the github.com repositories in root's .gitmodules
+                                          # (a submodule with `branch =` shows only pull requests into it)
 extra_repos = ["example-org/library"]     # more repositories that belong to it
 access = [{ team = "example-org/maintainers" }]
 forks = true                              # a fork of any of these counts as this project

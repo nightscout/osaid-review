@@ -107,8 +107,9 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
 @require_http_methods(["GET", "HEAD", "POST"])
 def mine(request: HttpRequest) -> HttpResponse:
     """Your projects, the home page (`/`): the open pull requests of every repository of each
-    project you may start tests in (its access rule, as decided at sign-in and kept in the
-    session), and of nothing else."""
+    project you are part of, and of nothing else: you are in one of its access teams or have
+    write access to its root (as decided at sign-in and kept in the session), or GitHub has
+    asked you to review one of its pull requests (listing.your_projects)."""
     registry = get_registry()
     try:
         decisions = project_decisions(request)
@@ -121,17 +122,19 @@ def mine(request: HttpRequest) -> HttpResponse:
                 "notice": f"{UNREACHABLE} Your projects are not listed.",
             },
         )
-    yours = listing.your_projects(registry, decisions)
+    yours = listing.your_projects(registry, decisions, _login(request))
     return _list_page(
         request,
         yours,
         tested=yours,
         current="mine",
-        only_tested=True,
+        only_tested=False,
         empty=(
-            "No open pull requests in the projects you may start tests in."
+            "No open pull requests in your projects."
             if yours
-            else "You may not start tests in any project."
+            else "You are not part of any project: you have no write access to one's "
+            "repository, are in none of their teams and have not been asked to review "
+            "a pull request of one."
         ),
     )
 
@@ -195,7 +198,6 @@ def _list_page(
             "page": page,
             "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
-            "repo_clash": listing.repo_clash(rows, everything),
             "notice": _notice(repos),
             "updated": _refreshed_note(request) or _updated(repos),
             "empty": empty,
@@ -223,7 +225,7 @@ def _outside(resolution: Resolution, gateway) -> OpenError:
                 return OpenError(
                     "forks_off",
                     f"This is {repo_names.fork_phrase(resolution.repo, resolution.parent)} of "
-                    f"{repo_names.short_name(resolution.parent)}. Pull requests in forks of "
+                    f"{resolution.parent}. Pull requests in forks of "
                     f"{project.name} are not offered for testing here.",
                 )
     return OpenError("outside", "")
@@ -335,7 +337,6 @@ def search(request: HttpRequest) -> HttpResponse:
     context.update(
         searched=True,
         rows=rows,
-        repo_clash=listing.repo_clash(rows),
         match_count=f"{MAX_RESULTS}+" if len(found) > MAX_RESULTS else str(len(found)),
     )
     return render(request, "pulls/search.html", context)

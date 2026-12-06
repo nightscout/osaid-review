@@ -19,6 +19,7 @@ from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
 from pulls import discovery
 from pulls import listing as pull_listing
+from pulls.membership import Listings
 from pulls.models import PullRequest
 from registry import get_registry
 from runs import listing
@@ -60,6 +61,21 @@ def project_repos(projects) -> set[str]:
     return {entry.repo.lower() for p in projects for entry in discovery.project_repos(p)}
 
 
+def project_scope(projects, all_branches: bool) -> Q:
+    """The saved pull requests the projects show: those of their repositories, and for a
+    repository a project follows on a branch (a submodule's `branch =`), only into that branch
+    unless `all_branches`."""
+    listings = Listings.load(get_registry())
+    scope = Q(pk__in=[])
+    for project in projects:
+        for entry in pull_listing.repos_of(project, listings):
+            part = Q(repo_lower=entry.repo.lower())
+            if entry.branches and not all_branches:
+                part &= Q(base_ref__in=entry.branches)
+            scope |= part
+    return scope
+
+
 # ---------------------------------------------------------------- pull requests
 
 
@@ -77,20 +93,25 @@ def visible_pulls() -> QuerySet[PullRequest]:
 
 def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullRequest]:
     """Filters: `project`, `scope` (all or yours), `repo`, `number`, `state` (open, the
-    default; closed; all), `author`, `draft`. Newest update first."""
+    default; closed; all), `author`, `draft`, `all_branches`. Newest update first. A project's
+    submodule that follows a branch shows only the pull requests into it, unless `all_branches`
+    (as the lists' "Show all branches"; it matters only with `project` or `scope=yours`)."""
     found = visible_pulls()
     registry = get_registry()
+    all_branches = bool(flag(params, "all_branches"))
     key = params.get("project", "")
     if key:
         try:
             project = registry.project(key)
         except KeyError:
             raise ValidationError({"project": "No such project."}) from None
-        found = found.filter(repo_lower__in=project_repos([project]))
+        found = found.filter(project_scope([project], all_branches))
     scope = params.get("scope", "all") or "all"
     if scope == "yours":
-        yours = pull_listing.your_projects(registry, decisions(request))
-        found = found.filter(repo_lower__in=project_repos(yours))
+        yours = pull_listing.your_projects(
+            registry, decisions(request), request.user.get_username()
+        )
+        found = found.filter(project_scope(yours, all_branches))
     elif scope != "all":
         raise ValidationError({"scope": "all or yours."})
     if params.get("repo"):

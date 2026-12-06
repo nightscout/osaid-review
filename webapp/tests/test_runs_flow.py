@@ -161,10 +161,10 @@ def test_the_confirm_page_restates_everything_and_starts_nothing(local_client):
         "Start this test?",
         "Trio · Simulator test",
         "Self-hosted macOS workers, through jwoglom/trio-test-harness",
-        '<span title="jwoglom/TandemKit">TandemKit</span> #9004',
+        '<span title="jwoglom/TandemKit">jwoglom/TandemKit</span> #9004',
         "Settings screen: show time of last pump contact",
         "<dd>example-dev</dd>",
-        '<span title="jwoglom/TandemKit">TandemKit</span> · last-contact-row',
+        '<span title="jwoglom/TandemKit">jwoglom/TandemKit</span> · last-contact-row',
         "Commit now",
         "Pump: Emulated Tandem pump",
         "Pump setup: Agent pairs it",
@@ -291,7 +291,7 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
 
     page = body(local_client.get(response["Location"]))
     for expected in (
-        'Simulator test of <span title="jwoglom/TandemKit">TandemKit</span> '
+        'Simulator test of <span title="jwoglom/TandemKit">jwoglom/TandemKit</span> '
         '<span class="muted mono">#9004</span></h1>',
         'href="https://github.com/jwoglom/TandemKit/pull/9004"',
         ">Queued<",
@@ -595,7 +595,7 @@ def test_a_run_from_before_limit_hours_still_has_its_page_and_the_form_still_cou
     run.strategy_snapshot = {**old, "max_per_user_per_day": 6}
     run.save()
     page = body(local_client.get(response["Location"]))
-    assert 'Simulator test of <span title="jwoglom/TandemKit">TandemKit</span>' in page
+    assert 'Simulator test of <span title="jwoglom/TandemKit">jwoglom/TandemKit</span>' in page
     assert "<span>GitHub Actions</span>" in page
     # the form counts by the registry's runner, not by the old snapshot
     assert "You have 5 of 6 Simulator tests left (6 every 6 hours)" in body(local_client.get(FORM))

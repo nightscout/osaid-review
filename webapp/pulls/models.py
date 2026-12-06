@@ -108,6 +108,10 @@ class ProjectRepo(models.Model):
     )
     role = models.CharField(max_length=8)  # root | other
     source = models.CharField(max_length=16, default="config")
+    # The branches the root's .gitmodules has the project's submodule follow in this repository
+    # (`branch =`): its pull requests into other branches are not the project's unless asked
+    # for. Empty: any branch (the root, the extra repositories, a submodule with no branch)
+    branches = models.JSONField(default=list, blank=True)
     discovered_at = models.DateTimeField()
 
     class Meta:
@@ -140,6 +144,9 @@ class PullRequest(models.Model):
     is_fork = models.BooleanField(default=False)
     base_ref = models.CharField(max_length=500)
     labels = models.JSONField(default=list)
+    # Logins GitHub lists as asked to review (a team is not a login: its members are the access
+    # rule's business)
+    requested_reviewers = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField()
     html_url = models.CharField(max_length=500, blank=True, default="")
     state = models.CharField(max_length=16, default="open")  # open | closed

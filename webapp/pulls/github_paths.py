@@ -125,7 +125,11 @@ def pull(request: HttpRequest, owner: str, repo: str, number: str, rest: str = "
 # GitHub's list search (?q=is:pr is:open author:@me draft:false sort:updated-asc): the words the
 # app's list filters can say. Any other word is left out: the list shows open pull requests.
 def _filters_from(query: QueryDict, login: str) -> dict[str, str]:
-    kept = {key: query[key] for key in ("mine", "needs", "hide_drafts", "sort") if key in query}
+    kept = {
+        key: query[key]
+        for key in ("mine", "needs", "hide_drafts", "branches", "sort")
+        if key in query
+    }
     for word in query.get("q", "").split():
         key, _, value = word.lower().partition(":")
         if key == "author" and value in ("@me", login.lower()) and login:
