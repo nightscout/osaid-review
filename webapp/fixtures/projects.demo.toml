@@ -312,3 +312,12 @@ root = "Nascence-Biomed/rockit"
 base_branch = "main"
 discover = "org"                    # every repository of Nascence-Biomed
 # No strategies yet.
+
+# ------------------------------------------------------------------ UnifiedAID
+[projects.unifiedaid]
+name = "UnifiedAID"
+access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+root = "open-source-aid/guidelines"
+base_branch = "main"
+discover = "org"                    # every repository of open-source-aid
+# No strategies yet.

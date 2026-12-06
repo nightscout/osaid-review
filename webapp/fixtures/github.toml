@@ -1,7 +1,7 @@
 # Invented GitHub data for local mode (no network). Repository names are the real ones from
 # config/projects.toml so discovery and fork resolution behave as they will for real (public,
-# except Rockit's, as its organisation's are); every person, title and pull request body is made
-# up, and so is example-org/private-kit, a private repository which exists to exercise the
+# except Rockit's, as its organisation's are, and one of UnifiedAID's); every person, title and
+# pull request body is made up, and so is example-org/private-kit, a private repository which exists to exercise the
 # private-repository paths. Bodies describe interface behaviour only.
 #
 # Repositories: `id` is GitHub's numeric repository id, invented here (each one different).
@@ -179,6 +179,24 @@ full_name = "Nascence-Biomed/example-archived"
 id = 1000052
 private = true
 archived = true
+
+# UnifiedAID lists every repository of its organisation too (discover = "org"). The app is not
+# installed there (it is not in installed_orgs), so the public ones are listed and the private
+# one (an invented name) answers 404 and is left out.
+[[repos]]
+full_name = "open-source-aid/guidelines"
+id = 1000060
+default_branch = "main"
+
+[[repos]]
+full_name = "open-source-aid/adapter-trio"
+id = 1000061
+default_branch = "main"
+
+[[repos]]
+full_name = "open-source-aid/example-private"
+id = 1000062
+private = true
 
 # Trio's copy of a library that Loop's copy was forked from: the nearest listed ancestor wins
 [[repos]]

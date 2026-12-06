@@ -426,3 +426,15 @@ discover = "org"                    # every repository of Nascence-Biomed, so a 
                                     # at the next housekeeping run. Most are private: they are read
                                     # only where App A is installed in the organisation.
 # No strategies yet.
+
+# ------------------------------------------------------------------ UnifiedAID
+[projects.unifiedaid]
+name = "UnifiedAID"
+access = [{ permission = "write" }]   # on root: a suggestion, as the others'
+root = "open-source-aid/guidelines"  # the unified driver guideline the other repositories follow;
+                                    # the organisation has no single main repository
+base_branch = "main"                # verified: its default branch is main
+discover = "org"                    # every repository of open-source-aid, so a new one is included
+                                    # at the next housekeeping run. Its private ones are read only
+                                    # where App A is installed in the organisation.
+# No strategies yet.

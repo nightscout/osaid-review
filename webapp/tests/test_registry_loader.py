@@ -172,13 +172,13 @@ def test_strategy_and_choice_scoping():
 
 def test_the_shipped_config_and_the_documented_example_are_valid():
     shipped = load_path(ROOT / "config" / "projects.toml")
-    assert shipped.project_keys == ("trio", "loop", "nocturne", "rockit")
+    assert shipped.project_keys == ("trio", "loop", "nocturne", "rockit", "unifiedaid")
     assert load_path(ROOT / "config" / "projects.example.toml").projects
 
 
 def test_the_registry_is_loaded_when_the_app_starts_and_cached():
     assert get_registry() is get_registry()
-    assert get_registry().project_keys == ("trio", "loop", "nocturne", "rockit")
+    assert get_registry().project_keys == ("trio", "loop", "nocturne", "rockit", "unifiedaid")
 
 
 def test_the_registry_can_be_swapped_and_comes_back(use_registry):
@@ -188,7 +188,7 @@ def test_the_registry_can_be_swapped_and_comes_back(use_registry):
     use_registry(ROOT / "config" / "projects.example.toml")
     assert get_registry().project_keys != ("demo",)
     # (the fixture restores `before` after the test)
-    assert before.project_keys == ("trio", "loop", "nocturne", "rockit")
+    assert before.project_keys == ("trio", "loop", "nocturne", "rockit", "unifiedaid")
 
 
 # ---------------------------------------------------------------- rejections

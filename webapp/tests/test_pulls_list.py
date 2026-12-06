@@ -455,8 +455,9 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
     spy.reset()
     page(local_client)
     listed = read("list_open_pulls")
-    assert len(listed) == 32 and "nightscout/nocturne" in set(listed)
+    assert len(listed) == 34 and "nightscout/nocturne" in set(listed)
     assert {"Nascence-Biomed/rockit", "Nascence-Biomed/rockit-interfaces"} <= set(listed)
+    assert {"open-source-aid/guidelines", "open-source-aid/adapter-trio"} <= set(listed)
     with_open = {p.repo for p in spy.inner.pulls if p.state == "open"}
     assert set(read("row_facts")) == {r for r in listed if r in with_open} - {TRIO, NOCTURNE}
     assert 0 < spy.count("row_facts") < 30

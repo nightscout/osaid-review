@@ -135,6 +135,8 @@ Each is one branch in the code, so either answer needs a setting at most:
   (`loopandlearn/*`, `LoopKit/*`). If not, set `GITHUB_READ_TOKEN` (public read only).
 - Rockit's repositories (the Nascence-Biomed organisation) are almost all private: they are
   listed, and their pull requests read, only once App A is installed in that organisation.
+- UnifiedAID's repositories (the open-source-aid organisation) are mostly public, but several
+  drivers are private: those are listed only once App A is installed there too.
 - What the forks query returns with a user token (private forks only where the App is installed).
 - Whether `/collaborators/{login}/permission` needs more than Metadata read.
 - The real OAuth round trip (`LOCAL_REAL_SIGNIN=1` on `http://localhost:8000`, not `127.0.0.1`).
