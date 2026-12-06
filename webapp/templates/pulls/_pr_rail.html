@@ -1,4 +1,4 @@
-{# The side rail, the same on the Overview, Agentic review and Agentic tests tabs: the reviews people left, the agentic review of the head, its CI checks and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab_states`, `agentic_review`, the template's `runs`, and pr_views.rail_context's `rail` and `reviews`. #}
+{# The side rail, the same on the Overview, Agentic review and Agentic tests tabs: the reviews people left, the agentic review of the head (with a button to start one, except on its own tab, which has the button), its CI checks and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab_states`, `agentic_review`, `tab`, the template's `runs`, and pr_views.rail_context's `rail`, `reviews` and `review_offer`. #}
 {% load run_tags repo_tags %}
     <aside class="pr-rail stack" aria-label="Reviews, agentic reviews, CI checks and agentic tests">
 {% if reviews %}
@@ -7,9 +7,9 @@
 {% include "pulls/_reviews.html" %}
       </section>
 {% endif %}
-{% with review=agentic_review state=tab_states.review %}
+{% with review=agentic_review state=tab_states.review ask=review_offer %}
       <section class="rail-box{% if review.record %} rv-tier-{{ review.record.tier }}{% endif %}" aria-labelledby="agentic-reviews-title">
-        <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic reviews</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
+        <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic review</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% if review and review.record %}
         <a class="rail-rv" href="{{ tab_urls.review }}">
           <span class="rail-rv-tier"><span class="rv-gauge rv-gauge-mini" aria-hidden="true">{% for step in review.tier_steps %}<span class="rv-seg{% if step.reached %} is-reached{% endif %}"></span>{% endfor %}</span>{{ review.record.tier|capfirst }} tier</span>
@@ -17,11 +17,42 @@
         </a>
         <p class="rail-rv-meta">Reviewed {{ review.finished_at|ago }}. Human review pending.</p>
 {% elif review and review.is_pending %}
-        <p class="rail-review"><span class="ci ci-{{ state.glyph }}">{{ state.word }}</span></p>
+        <p class="rail-review"><span class="ci ci-{{ state.glyph }}">Reviewing this commit</span></p>
+{% with steps=review.recent_steps %}{% if steps %}
+        <p class="rail-rv-meta">{{ steps|last }}</p>
+{% endif %}{% endwith %}
 {% elif review and review.status == "failed" %}
         <p class="rail-review"><span class="ci ci-failure">The review failed</span></p>
+{% if review.error %}
+        <p class="rail-rv-meta">{{ review.error|truncatechars:160 }}</p>
+{% endif %}
+{% elif review and review.status == "skipped" %}
+        <p class="rail-review"><span class="ci ci-none">Not reviewed</span></p>
+{% if review.error %}
+        <p class="rail-rv-meta">{{ review.error|truncatechars:160 }}</p>
+{% endif %}
 {% else %}
-        <p class="muted">Not reviewed yet.</p>
+        <p class="rail-review"><span class="ci ci-none">Not reviewed yet</span></p>
+{% endif %}
+{% if ask.earlier %}
+        <p class="rail-rv-meta">Last reviewed at {% commit_link ask.earlier.head_sha pr cls="sha" %}: {{ ask.earlier.record.tier|capfirst }} tier, {{ ask.earlier.headline|lower }}.</p>
+{% endif %}
+{% if tab != "review" %}
+        <div class="rail-rv-actions">
+{% if ask.button %}
+          <form method="post" action="{{ pr.path }}review/">
+            {% csrf_token %}
+            <input type="hidden" name="project" value="{{ ask.project_key }}">
+            <button type="submit" class="btn btn-s"{% if ask.blocked %} disabled{% endif %}>Run agentic review</button>
+          </form>
+{% endif %}
+          <a href="{{ tab_urls.review }}">{% if review.record %}Open the review{% elif review.is_pending %}Follow it on the Agentic review tab{% else %}What it will check{% endif %}</a>
+        </div>
+{% if ask.blocked %}
+        <p class="rail-rv-meta">{{ ask.blocked }}</p>
+{% elif ask.refused %}
+        <p class="rail-rv-meta">{{ ask.refused }}</p>
+{% endif %}
 {% endif %}
       </section>
 {% endwith %}

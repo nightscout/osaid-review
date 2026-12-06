@@ -118,7 +118,6 @@
 {% else %}
       <section class="stack-s" aria-labelledby="review-title">
         <h2 class="m-h2" id="review-title">Agentic review of {% commit_link pr.head_sha pr %}</h2>
-        <p class="muted">An automated review that follows os-aid-review-kit: the changed files tiered by the kit's preset, its static checks, and a model's fresh-context review. It never runs the pull request's code. <strong>It is advice, not an approval: a human review is still pending.</strong></p>
 {% if review and review.is_pending %}
         <section class="run-card autofill-wait" aria-labelledby="review-wait">
           <div class="run-card-head">
@@ -141,6 +140,9 @@
         <p class="muted">Not reviewed yet.</p>
 {% endif %}
       </section>
+{% if plan %}
+{% include "pulls/_review_plan.html" %}
+{% endif %}
 {% endif %}
 
 {% if not review or not review.is_pending and review.status in "failed skipped" %}

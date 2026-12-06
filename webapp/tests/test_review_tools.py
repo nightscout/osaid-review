@@ -315,7 +315,7 @@ def test_the_overview_has_an_agentic_reviews_card_under_the_reviews(local_client
     html = body(local_client.get(PR + "?project=trio"))
     rail = html.split('<aside class="pr-rail')[1].split("</aside>")[0]
     card = rail.split('id="agentic-reviews-title"')[1].split("</section>")[0]
-    assert "Agentic reviews</a>" in card and "Not reviewed yet." in card
+    assert "Agentic review</a>" in card and "Not reviewed yet" in card
     assert rail.index("agentic-reviews-title") < rail.index("checks-title")
     if 'id="reviews-title"' in rail:
         assert rail.index("reviews-title") < rail.index("agentic-reviews-title")

@@ -60,9 +60,27 @@ request: **CI checks**, **Agentic review** and **Agentic tests**, each with a gl
 | – grey | stopped | | | cancelled |
 | ⓘ grey | none yet | none on the head, or unreadable | none for the head (or auto-run skipped it) | none |
 
-The Overview's rail has an **Agentic reviews** card under Reviews: the head's review, its tier and
-its counts of important, nit and pre-existing findings. The Agentic review tab has the same rail as
-the other tabs (the head's CI checks).
+The rail on the Overview, Agentic review and Agentic tests tabs has an **Agentic review** card under
+Reviews, for the head commit: its tier and counts of important, nit and pre-existing findings once
+reviewed; the latest step while it runs; the reason when it failed or was skipped; and, when the
+head has none, the last review of an earlier commit. On the Overview and Agentic tests tabs the
+card has the **Run agentic review** button (where the person may ask: see below, and greyed out
+when their reviews for the day are used up, with when the next is available) and a link to the tab.
+On the Agentic review tab the page has the button, so the card does not.
+
+Until the head has a review to show, the Agentic review tab says what a review of this commit will
+do (`reviews/plan.py`), from what the page already reads and what this server has, without running
+anything:
+
+1. The changed files and their tiers by the project's preset, counted and listed by tier (with a
+   note that the repository's own `.review/tiers.toml` takes the preset's place when the head has
+   one the pull request leaves alone: the page cannot see that without the code).
+2. Each static check, and whether it will run here: its tool installed (Trivy's database too), and
+   for lint, which linter each changed language needs and which of them are installed. Then the
+   tests entry with the head's CI as it is now.
+3. The model, or the offline stand-in, or that review is off on this server, and what the model is
+   asked to look for.
+4. What comes out: the summary and the findings, labelled important, nit or pre-existing.
 
 ## The pull request is untrusted
 
