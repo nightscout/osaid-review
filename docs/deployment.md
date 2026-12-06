@@ -26,7 +26,16 @@ The app serves on the container's own address, `https://<…>.functions.fnc.fr-p
 `https://review.osaidprojects.org` as well.
 
 The image (`deploy/Dockerfile`) holds the app, its collected static files (served by whitenoise)
-and a pinned release of the `claude` command, checked against the SHA-256 Anthropic publishes. Its
+and a pinned release of the `claude` command, checked against the SHA-256 Anthropic publishes. It
+also holds the static tools agentic review runs, in `/opt/review-tools`
+([docs/agentic-review.md](agentic-review.md#the-tools)):
+- Semgrep, in a virtualenv of its own;
+- pinned and checked releases of TruffleHog and Trivy;
+- Trivy's vulnerability database, downloaded while the image is built, so it is as fresh as the
+  last deploy;
+- git.
+
+These add about 2.5 GB to the image, most of it the database. Its
 entrypoint (`deploy/entrypoint.sh`) runs gunicorn, or with `migrate` the migrations and
 `createcachetable`. Gunicorn writes no access log: a `/media/` address carries GitHub's signed
 URL in its query string.

@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
-# The deployed image: gunicorn serving the Django app on 8080, the claude command for Autofill,
-# and an entrypoint that also runs the one-off migrate job (deploy/entrypoint.sh).
+# The deployed image: gunicorn serving the Django app on 8080, the claude command for Autofill and
+# agentic review, the static tools agentic review runs, and an entrypoint that also runs the
+# one-off migrate job (deploy/entrypoint.sh).
 # Build from the repository's top: docker build -f deploy/Dockerfile .
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
@@ -48,6 +49,14 @@ if digest.hexdigest() != expected:
 os.chmod("/claude", 0o755)
 PY
 
+# --- review tools: the static tools agentic review runs (webapp/reviews/checks.py) ---------
+# Semgrep (its own virtualenv, hash-pinned wheels), TruffleHog and Trivy (release archives checked
+# against the SHA-256s pinned in install.py), and Trivy's vulnerability database, downloaded here
+# so that a review never downloads it: it is as fresh as the image (each deploy builds a new one).
+FROM ${PYTHON_IMAGE} AS tools
+COPY deploy/tools/install.py deploy/tools/semgrep-requirements.txt /src/deploy/tools/
+RUN python /src/deploy/tools/install.py /opt/review-tools
+
 # --- runtime ----------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS runtime
 
@@ -59,7 +68,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     GIT_SHA=${GIT_SHA} \
     DJANGO_SETTINGS_MODULE=osaid_review.settings \
     DATA_DIR=/data \
-    DISABLE_AUTOUPDATER=1
+    DISABLE_AUTOUPDATER=1 \
+    REVIEW_TOOLS_DIR=/opt/review-tools
+
+# git: the kit's lintgate builds its two-commit repository with it (webapp/reviews/checks.py)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
 
 # A home for the claude command's own files (~/.claude); /data for autofill work folders. Both
 # live only as long as the instance: reports go to the bucket, everything else to the database.
@@ -69,13 +84,15 @@ RUN useradd --system --uid 10001 --create-home --home-dir /home/app --shell /usr
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
 COPY --from=claude /claude /usr/local/bin/claude
+# Root-owned and read-only to the app user, Trivy's database included (reviews read it in place)
+COPY --from=tools /opt/review-tools /opt/review-tools
 # Code and static files stay root-owned: the app user can read but not modify them
 COPY --from=build /src/staticfiles ./staticfiles
 COPY manage.py ./
 COPY webapp ./webapp
 # The review kit's parts that agentic review reads (webapp/reviews/kit.py): its review and lint
-# scripts, tier presets, rules and tool configuration. The image installs none of the static tools
-# (git, semgrep, trufflehog, trivy, the linters): each is "not run" in a review until it is added.
+# scripts, tier presets, rules and tool configuration. The linters lintgate would run (ruff, biome,
+# ktlint, detekt, swiftlint) are not installed: a review says which were "not run".
 COPY os-aid-review-kit/kit/review.py os-aid-review-kit/kit/lintgate.py ./os-aid-review-kit/kit/
 COPY os-aid-review-kit/templates ./os-aid-review-kit/templates
 COPY deploy/gunicorn.conf.py deploy/entrypoint.sh ./deploy/
@@ -83,7 +100,7 @@ COPY deploy/gunicorn.conf.py deploy/entrypoint.sh ./deploy/
 # every module again in memory
 RUN python -m compileall -q -j 0 \
         "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')" /opt/venv \
-        manage.py webapp
+        /opt/review-tools/semgrep manage.py webapp
 
 USER app
 EXPOSE 8080

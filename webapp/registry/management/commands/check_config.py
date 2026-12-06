@@ -36,3 +36,11 @@ class Command(BaseCommand):
         self.stdout.write(
             f"OK: {len(registry.projects)} projects, {len(registry.connections)} connections"
         )
+        from reviews import tools  # a warning, not a failure: CI checks the file, not a server
+
+        lacking = tools.missing()
+        if lacking:
+            self.stderr.write(
+                f"Warning: on this computer agentic review would report these as not run: "
+                f"{', '.join(lacking)} (python deploy/tools/install.py installs them)."
+            )

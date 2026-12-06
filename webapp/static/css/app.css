@@ -378,6 +378,8 @@ details.passed > .run-steps { margin-top: 10px; }
 .ci-running { color: var(--run); } .ci-running::before { content: "\25d0"; }
 .ci-queued, .ci-skipped { color: var(--muted); } .ci-queued::before { content: "\25cc"; } .ci-skipped::before { content: "\2013"; }
 .ci-waiting { color: var(--warn); } .ci-waiting::before { content: "!"; font: 800 12px/1 var(--sans); }
+/* None yet: an "i" in a ring, drawn rather than taken from a font that may lack the circled letter */
+.ci-none { color: var(--muted); } .ci-none::before { content: "i"; box-sizing: border-box; width: 13px; height: 13px; border: 1.3px solid currentColor; border-radius: 50%; font: 700 9px/10.5px var(--sans); }
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .check-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 6px; font-size: 14px; line-height: 1.4; }
 .check-row > .ci { padding-top: 1px; }
@@ -548,6 +550,7 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 /* Tabs: GitHub's four, then the app's own after a divider */
 .tab-sep { width: 1px; height: 18px; align-self: center; background: var(--line-strong); }
 .tab-ci::before { margin-right: 0; }
+.pr-tabs .tab-ci { display: inline-flex; align-items: center; }
 .pr-diffstat { margin-left: auto; font: 600 13px/1 var(--mono); }
 .pr-diffstat + .pr-github { margin-left: 0; }
 .pr-diffstat .add, .file-counts .add { color: var(--ok); } .pr-diffstat .del, .file-counts .del { color: var(--bad); }

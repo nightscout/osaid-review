@@ -34,7 +34,7 @@ from github import GitHubUnavailable, NotFound, get_gateway
 from registry import get_registry
 from tasks import runner as tasks
 
-from . import checks, kit, prompt
+from . import checks, ci, kit, prompt
 from .models import AgenticReview
 
 logger = logging.getLogger(__name__)
@@ -216,7 +216,12 @@ def _session(review: AgenticReview, trace: tasks.RowTrace) -> None:
         ]
     ran = ", ".join(f"{c['name'].split(' ')[0]} {c['result']}" for c in found_checks[:4])
     trace.add({"kind": "prep", "text": f"Static checks: {ran}"})
+    # the tests: never run here, but what the pull request's own CI says at this commit
+    tests = ci.entry(gateway, review.repo, review.head_sha, timezone.now())
+    found_checks.append(tests)
+    trace.add({"kind": "prep", "text": f"CI checks at the head: {tests['result']}"})
     prompt.write_context(work, detail, files, tiered, found_checks, code, project.name)
+    (work / "context" / "ci.md").write_text(ci.markdown(tests), encoding="utf-8")
     try:
         instructions = kit.review_instructions()
     except kit.KitMissing as error:

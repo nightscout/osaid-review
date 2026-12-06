@@ -21,6 +21,9 @@ reads configuration from it that could make a tool run something:
   the repository's .trivyignore or trivy.yaml), offline (`--skip-db-update --offline-scan`) and
   only with a database already in REVIEW_TRIVY_CACHE_DIR; results only for changed files.
 
+The tools are found by reviews.tools: in REVIEW_TOOLS_DIR (deploy/tools/install.py's pinned
+versions), else on PATH.
+
 Each tool gets REVIEW_TOOL_SECONDS, an environment of PATH, HOME (in the work folder) and the locale
 only, and no tokens.
 """
@@ -40,7 +43,7 @@ from django.conf import settings
 
 from github.gateway import FileChange
 
-from . import kit
+from . import kit, tools
 
 PASS, FAIL, NOT_RUN = "pass", "fail", "not run"
 FOUND_MAX = 50
@@ -171,7 +174,7 @@ def _lintgate_languages(code: Path, changed: list[str]) -> tuple[list[str], list
                 continue  # not configured here: lintgate skips it
             if name == "ktlint" and not _ktlint_set_up(code):
                 continue
-            if not any(shutil.which(alt) for alt in (name, *gate.ALTERNATIVE_NAMES.get(name, ()))):
+            if not any(tools.find(alt) for alt in (name, *gate.ALTERNATIVE_NAMES.get(name, ()))):
                 absent.append(name)
         if absent:
             missing.append(f"{language} ({', '.join(absent)} not installed)")
@@ -220,7 +223,7 @@ def _write(root: Path, path: str, text: str) -> None:
 
 def lint(work: Path, code: Path, files: list[FileChange], tiers_file: Path) -> dict[str, Any]:
     name = "lint (new findings)"
-    if shutil.which("git") is None:
+    if tools.find("git") is None:
         return _check(name, NOT_RUN, "git is not installed, which the kit's lintgate needs")
     gate = kit.lintgate_module()
     changed = [c for c in files if c.status != "removed" and gate.language_of(c.path)]
@@ -331,7 +334,7 @@ def _left(unpatched: list[str]) -> str:
 
 def semgrep(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any]:
     name = "semgrep (kit rules)"
-    program = shutil.which("semgrep")
+    program = tools.find("semgrep")
     if program is None:
         return _check(name, NOT_RUN, "semgrep is not installed")
     live = _live(code, files)
@@ -383,7 +386,7 @@ def _relative(path: str, code: Path) -> str:
 
 def trufflehog(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any]:
     name = "secrets (trufflehog)"
-    program = shutil.which("trufflehog")
+    program = tools.find("trufflehog")
     if program is None:
         return _check(name, NOT_RUN, "trufflehog is not installed")
     live = _live(code, files)
@@ -431,16 +434,16 @@ def trufflehog(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any
 
 def trivy(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any]:
     name = "vulnerabilities (trivy)"
-    program = shutil.which("trivy")
+    program = tools.find("trivy")
     if program is None:
         return _check(name, NOT_RUN, "trivy is not installed")
-    cache = settings.REVIEW_TRIVY_CACHE_DIR
-    if not cache or not (Path(cache) / "db" / "trivy.db").is_file():
+    cache = tools.trivy_cache()
+    if not (cache / "db" / "trivy.db").is_file():
         return _check(
             name,
             NOT_RUN,
-            "no offline vulnerability database (REVIEW_TRIVY_CACHE_DIR); none is downloaded "
-            "during a review",
+            "no vulnerability database in REVIEW_TRIVY_CACHE_DIR (deploy/tools/install.py puts "
+            "one there); none is downloaded during a review",
         )
     changed = set(_live(code, files))
     if not changed:
@@ -453,6 +456,8 @@ def trivy(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any]:
         "--quiet",
         "--cache-dir",
         str(cache),
+        "--cache-backend",
+        "memory",  # nothing written beside the database, which may be read-only
         "--skip-db-update",
         "--skip-java-db-update",
         "--skip-check-update",
@@ -510,17 +515,14 @@ def trivy(work: Path, code: Path, files: list[FileChange]) -> dict[str, Any]:
 
 
 def run_all(work: Path, code: Path, files: list[FileChange], tiers_file: Path) -> list[dict]:
-    results = [
+    """The static checks. The tests entry is the pull request's own CI (reviews.ci): no test is
+    run here, since that would run the pull request's code."""
+    return [
         lint(work, code, files, tiers_file),
         trufflehog(work, code, files),
         semgrep(work, code, files),
         trivy(work, code, files),
     ]
-    # said in the record, as the kit says it: no tests run here (they would run the code)
-    results.append(
-        _check("tests", "not configured", "agentic review never runs the pull request's code")
-    )
-    return results
 
 
 def blob_of(path: Path) -> str:

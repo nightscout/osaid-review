@@ -60,6 +60,8 @@ ANSWER = {
 def _quiet(settings, tmp_path, monkeypatch):
     settings.DATA_DIR = tmp_path / "data"
     settings.AUTOFILL_BACKEND = "auto"
+    # an empty tools folder, so a test finds only the tools it says are there (never .tools/)
+    settings.REVIEW_TOOLS_DIR = tmp_path / "tools"
     settings.REVIEW_TRIVY_CACHE_DIR = ""
     monkeypatch.setattr(prompt.StandIn, "step_seconds", 0)
 
@@ -275,7 +277,6 @@ def test_every_tool_that_is_not_installed_is_not_run_and_never_a_pass(tmp_path, 
         ("secrets (trufflehog)", "not run"),
         ("semgrep (kit rules)", "not run"),
         ("vulnerabilities (trivy)", "not run"),
-        ("tests", "not configured"),
     ]
     assert "git is not installed" in found[0]["detail"]
     assert "trufflehog is not installed" in found[1]["detail"]

@@ -68,7 +68,9 @@ def system_prompt(project_name: str, kit_instructions: str) -> str:
 def first_message(repo: str, number: int, head_sha: str) -> str:
     return (
         f"Review pull request {repo}#{number} at commit {head_sha}. Start with context/pr.md, "
-        "context/tiers.md and context/checks.md, then context/pr.diff, and read the code under "
+        "context/tiers.md, context/checks.md and context/ci.md (what the project's own CI said "
+        "at this commit; mention a failing check where the change could be why), then "
+        "context/pr.diff, and read the code under "
         "code/ wherever the diff needs it. context/REVIEW.md, where it exists, is the "
         "repository's own review checklist."
     )

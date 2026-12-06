@@ -162,7 +162,9 @@ def test_the_tab_links_the_persons_latest_autofill_of_each_test(local_client):
 def test_manual_is_the_strategys_form_under_the_pull_requests_heading(local_client):
     html = body(local_client.get(MANUAL))
     assert '<h1 class="m-h1 pr-pin-title">Settings screen: show time of last pump contact' in html
-    assert 'aria-current="page">Agentic testing' in html  # the tab it belongs to
+    tabs = html.split('<nav class="pr-tabs"')[1].split("</nav>")[0]
+    here = re.search(r'<a [^>]*aria-current="page"[^>]*>(.*?)</a>', tabs).group(1)
+    assert here.endswith("Agentic tests")  # the tab it belongs to
     card = form_card(html)
     assert '<p class="run-card-title">Trio · Simulator test</p>' in card
     assert 'name="f_agent_instructions"' in card and "Review and start" in card

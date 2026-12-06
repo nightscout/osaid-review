@@ -1,4 +1,4 @@
-{# The pull request's heading, pinned under the nav band, with the tab bar. Takes the context of pulls.pr_views.base_context and `runs` (its tests). #}
+{# The pull request's heading, pinned under the nav band, with the tab bar: GitHub's three tabs, then after a divider the results about the pull request, each with its state's glyph (pulls.tabstates). Takes the context of pulls.pr_views.base_context and `runs` (its tests). #}
 {% load repo_tags %}
   <p class="muted"><a href="{{ back_url }}">&larr; Pull requests</a></p>
   <div class="pr-pin" data-pin>
@@ -19,8 +19,8 @@
     <div class="pr-tabbar">
     <nav class="pr-tabs" aria-label="This pull request">
 {% for item in tabs %}
-{% if item.key == "testing" %}      <span class="tab-sep" aria-hidden="true"></span>
-{% endif %}      <a href="{{ item.url }}"{% if item.key == tab %} class="here" aria-current="page"{% endif %}>{{ item.label }}{% if item.key == "commits" and detail %} <span class="tab-count">{{ detail.commits }}</span>{% elif item.key == "checks" and head_checks.state %} <span class="ci ci-{{ head_checks.state }} tab-ci"><span class="sr-only">{{ head_checks.label }}</span></span>{% elif item.key == "files" and detail %} <span class="tab-count">{{ detail.changed_files }}</span>{% elif item.key == "testing" and runs %} <span class="tab-count">{{ runs|length }}</span>{% endif %}</a>
+{% if item.key == first_result_tab %}      <span class="tab-sep" aria-hidden="true"></span>
+{% endif %}      <a href="{{ item.url }}"{% if item.key == tab %} class="here" aria-current="page"{% endif %}{% if item.state %} title="{{ item.state.word }}"{% endif %}>{% if item.state %}<span class="ci ci-{{ item.state.glyph }} tab-ci" data-tab-state="{{ item.state.glyph }}"><span class="sr-only">{{ item.state.word }}: </span></span>{% endif %}{{ item.label }}{% if item.key == "commits" and detail %} <span class="tab-count">{{ detail.commits }}</span>{% elif item.key == "files" and detail %} <span class="tab-count">{{ detail.changed_files }}</span>{% elif item.key == "testing" and runs %} <span class="tab-count">{{ runs|length }}</span>{% endif %}</a>
 {% endfor %}
     </nav>
 {% if detail %}    <span class="pr-diffstat"><span class="add">+{{ detail.additions }}</span> <span class="del">−{{ detail.deletions }}</span></span>

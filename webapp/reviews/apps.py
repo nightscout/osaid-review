@@ -7,7 +7,7 @@ class ReviewsConfig(AppConfig):
     def ready(self) -> None:
         from tasks.runner import TaskType, register
 
-        from . import runner
+        from . import runner, system_checks  # noqa: F401  (registers the tools' warning)
         from .models import AgenticReview
 
         register(

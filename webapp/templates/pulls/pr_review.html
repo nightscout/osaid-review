@@ -4,6 +4,7 @@
 {% block extra_head %}{% if review.is_pending %}  <meta http-equiv="refresh" content="5">
 {% endif %}{% endblock %}
 {% block content %}
+{% runs_of pr as runs %}
 {% include "pulls/_sprite.html" %}
 {% include "pulls/_pr_head.html" %}
 
@@ -79,7 +80,7 @@
               <tr>
                 <td>{{ check.name }}</td>
                 <td>{{ check.result }}</td>
-                <td>{{ check.detail }}{% for found in check.found %}<span class="cell-sub mono">{{ found.path }}:{{ found.line }} {{ found.rule }}</span>{% endfor %}</td>
+                <td>{{ check.detail }}{% for found in check.found %}<span class="cell-sub mono">{{ found.path }}:{{ found.line }} {{ found.rule }}</span>{% endfor %}{% for item in check.ci %}<span class="cell-sub">{{ item.outcome }}: {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }} ↗</a>{% else %}{{ item.name }}{% endif %}</span>{% endfor %}</td>
               </tr>
 {% endfor %}
             </tbody>

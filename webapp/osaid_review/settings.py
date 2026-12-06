@@ -329,9 +329,14 @@ CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")
 # Agentic review (reviews/, docs/agentic-review.md): an automated review of a pull request's head
 # commit that follows the os-aid-review-kit copy in REVIEW_KIT_DIR (its tier presets, its static
 # checks with its own rules, its review instructions and its record shape), with the same backend
-# and model as Autofill. Each static tool runs only where it is installed, for at most
-# REVIEW_TOOL_SECONDS. Trivy runs only with an offline vulnerability database in
-# REVIEW_TRIVY_CACHE_DIR (it is never downloaded during a review); empty: Trivy is "not run".
+# and model as Autofill. Its static tools (Semgrep, TruffleHog, Trivy) are in REVIEW_TOOLS_DIR,
+# where deploy/tools/install.py puts them at pinned versions (/opt/review-tools in the image,
+# .tools/ here locally), else on PATH; each runs for at most REVIEW_TOOL_SECONDS. Trivy reads the
+# vulnerability database in REVIEW_TRIVY_CACHE_DIR (default: the tools folder's trivy-cache/), which
+# install.py downloads once; a review never downloads it.
 REVIEW_KIT_DIR = Path(env.str("REVIEW_KIT_DIR", default=str(REPO_DIR / "os-aid-review-kit")))
+REVIEW_TOOLS_DIR = Path(env.str("REVIEW_TOOLS_DIR", default=str(REPO_DIR / ".tools")))
 REVIEW_TOOL_SECONDS = env.int("REVIEW_TOOL_SECONDS", default=180)
-REVIEW_TRIVY_CACHE_DIR = env.str("REVIEW_TRIVY_CACHE_DIR", default="")
+REVIEW_TRIVY_CACHE_DIR = env.str(
+    "REVIEW_TRIVY_CACHE_DIR", default=str(REVIEW_TOOLS_DIR / "trivy-cache")
+)

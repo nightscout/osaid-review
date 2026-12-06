@@ -3,6 +3,7 @@
 .git
 .github
 .venv
+.tools
 .env
 data
 staticfiles
