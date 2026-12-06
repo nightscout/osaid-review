@@ -55,7 +55,8 @@ def whoami(request):
 def github_says(mocked, login=ME):
     """GitHub's answers about `login` for the shipped projects' rules: in Trio's team, read on
     Loop's root (asked as the person, because GitHub will not tell them about a collaborator),
-    write on Nocturne's, and nothing on Rockit's (a private repository they cannot see)."""
+    write on Nocturne's, nothing on Rockit's (a private repository they cannot see), and read on
+    UnifiedAID's (public, and they are not a collaborator)."""
     mocked.add_callback(responses.GET, f"{API}/user", callback=whoami)
     mocked.get(
         f"{API}/orgs/nightscout/teams/trio-codeowners/memberships/{login}",
@@ -80,6 +81,15 @@ def github_says(mocked, login=ME):
             json={"message": "Not Found"},
             status=404,
         )
+    mocked.get(
+        f"{API}/repos/open-source-aid/guidelines/collaborators/{login}/permission",
+        json={"message": "Must have push access to view collaborator permission."},
+        status=403,
+    )
+    mocked.get(
+        f"{API}/repos/open-source-aid/guidelines",
+        json={"full_name": "open-source-aid/guidelines", "permissions": {"pull": True}},
+    )
 
 
 @pytest.fixture
@@ -128,7 +138,12 @@ def test_someone_github_lets_in_nowhere_is_refused_and_stays_signed_in(
         json={"message": "Not Found"},
         status=404,
     )
-    for repo in ("LoopKit/LoopWorkspace", "nightscout/nocturne", "Nascence-Biomed/rockit"):
+    for repo in (
+        "LoopKit/LoopWorkspace",
+        "nightscout/nocturne",
+        "Nascence-Biomed/rockit",
+        "open-source-aid/guidelines",
+    ):
         mocked.get(f"{API}/repos/{repo}/collaborators/{ME}/permission", status=403, json={})
         mocked.get(f"{API}/repos/{repo}", json={"permissions": {"pull": True}})
     page = local_client.get("/runs/")

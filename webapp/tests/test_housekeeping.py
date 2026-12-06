@@ -59,11 +59,15 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
     steps = {s["step"]: s for s in record.steps}
     assert list(steps) == ["installations", "discovery", "home_reads_public", "sessions"]
     assert steps["installations"]["detail"].startswith("skipped")
-    assert steps["discovery"]["detail"] == "trio: 16; loop: 12; rockit: 1"
+    assert steps["discovery"]["detail"] == "trio: 16; loop: 12; rockit: 1; unifiedaid: 1"
     assert ProjectRepo.objects.filter(source="gitmodules").count() == 16 + 12
-    # Rockit's organisation, less its root and an archived repository
+    # Rockit's organisation, less its root and an archived repository; UnifiedAID's, less its root
+    # and a private repository in an organisation the app is not installed in
     found = ProjectRepo.objects.filter(source="org").values_list("repository__full_name")
-    assert [name for (name,) in found] == ["Nascence-Biomed/rockit-interfaces"]
+    assert sorted(name for (name,) in found) == [
+        "Nascence-Biomed/rockit-interfaces",
+        "open-source-aid/adapter-trio",
+    ]
     assert Run.objects.get() == record and record.finished_at is not None
 
 
