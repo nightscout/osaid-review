@@ -17,11 +17,12 @@ Hygiene:
   repository.
 """
 
+import io
 import logging
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
@@ -336,24 +337,32 @@ class GitHubClient:
     def _download(self, path: str, token: str, max_bytes: int) -> bytes | None:
         """A file served by `_open_download`, whole. At most `max_bytes` are read: more raises
         DownloadTooLarge. None when GitHub says it is gone."""
+        out = io.BytesIO()
+        return out.getvalue() if self._download_to(path, token, max_bytes, out) else None
+
+    def _download_to(self, path: str, token: str, max_bytes: int, out: BinaryIO) -> bool:
+        """A file served by `_open_download`, written to `out` as it arrives. At most `max_bytes`
+        are read: more raises DownloadTooLarge. False when GitHub says it is gone (nothing is
+        written then)."""
         response = self._open_download(path, token)
         if response is None:
-            return None
+            return False
         try:
             declared = response.headers.get("Content-Length", "")
             if declared.isdigit() and int(declared) > max_bytes:
                 raise DownloadTooLarge("download is larger than the limit")
-            out = bytearray()
+            read = 0
             try:
                 for chunk in response.iter_content(CHUNK):
-                    out += chunk
-                    if len(out) > max_bytes:
+                    read += len(chunk)
+                    if read > max_bytes:
                         raise DownloadTooLarge("download is larger than the limit")
+                    out.write(chunk)
             except requests.RequestException as exc:
                 raise GitHubUnavailable(
                     f"the download was interrupted ({type(exc).__name__})"
                 ) from None
-            return bytes(out)
+            return True
         finally:
             response.close()
 

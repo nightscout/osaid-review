@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from . import people
 from .fixture_hand import build_hand_record
@@ -304,7 +304,7 @@ class FixturePullReads:
 
     # ---- code
 
-    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int, out: BinaryIO) -> None:
         """The invented repositories have no files. Offline nothing asks: an autofill there is the
         stand-in's, which reads no code."""
         self._down()

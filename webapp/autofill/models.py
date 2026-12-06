@@ -165,12 +165,13 @@ class Autofill(models.Model):
         return ", ".join(parts)
 
     def recent_steps(self, count: int = 6) -> list[str]:
-        """The last things the agent did, oldest first, as lines: "Read context/pr.diff"."""
+        """The last things done, oldest first, as lines: the preparation ("Downloaded the code
+        (38.6 MB)"), then the agent's ("Read context/pr.diff")."""
         lines = [
             str(event.get("text", ""))
             for event in self.trace or ()
             if isinstance(event, dict)
-            and event.get("kind") in ("tool", "text")
+            and event.get("kind") in ("prep", "tool", "text")
             and event.get("text")
         ]
         return lines[-count:]

@@ -145,8 +145,8 @@ class CompositeGateway:
     def fetch_media(self, url, byte_range=None):
         return self._data.fetch_media(url, byte_range)
 
-    def download_tarball(self, full_name, sha, max_bytes):
-        return self._data.download_tarball(full_name, sha, max_bytes)
+    def download_tarball(self, full_name, sha, max_bytes, out):
+        return self._data.download_tarball(full_name, sha, max_bytes, out)
 
     def repo_permission(self, full_name, login, user_token):
         return self._identity.repo_permission(full_name, login, user_token)
