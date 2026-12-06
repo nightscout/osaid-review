@@ -12,7 +12,7 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import BinaryIO, Protocol
 from urllib.parse import urlsplit
 
 # GitHub's own words are normalised to these: "pull" is read, "push" is write.
@@ -487,8 +487,9 @@ class PullReads(Protocol):
         MEDIA_TYPES, a file larger than the proxy's limit or a missing file."""
         ...
 
-    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
-        """The repository's files at commit `sha`, as GitHub's gzipped tarball, read whole. Raises
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int, out: BinaryIO) -> None:
+        """The repository's files at commit `sha`, as GitHub's gzipped tarball, written to `out`
+        as it arrives (nothing is written before the download is known to exist). Raises
         NotFound (no such repository or commit, or one osaid-review cannot read), the client's
         DownloadTooLarge past `max_bytes`, or GitHubUnavailable."""
         ...

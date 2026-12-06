@@ -5,6 +5,7 @@ mocked, or the offline stand-in)."""
 import json
 import re
 import sys
+import threading
 from datetime import timedelta
 from pathlib import Path
 
@@ -374,9 +375,9 @@ def code_gateway(use_gateway):
     gateway = hand_gateway()
     gateway.asked = []
 
-    def download(full_name, sha, max_bytes):
+    def download(full_name, sha, max_bytes, out):
         gateway.asked.append((full_name, sha, max_bytes))
-        return tarball(CODE)
+        out.write(tarball(CODE))
 
     gateway.download_tarball = download
     return use_gateway(gateway)
@@ -562,11 +563,11 @@ def test_the_code_comes_from_the_pull_requests_own_repository_when_the_head_one_
 ):
     asked = []
 
-    def download(full_name, sha, max_bytes):
+    def download(full_name, sha, max_bytes, out):
         asked.append(full_name)
         if full_name == "example-dev/TandemKit":
             raise NotFound(full_name)
-        return tarball(CODE)
+        out.write(tarball(CODE))
 
     code_gateway.download_tarball = download
     autofill = make_autofill(backend="claude")
@@ -580,14 +581,77 @@ def test_the_code_comes_from_the_pull_requests_own_repository_when_the_head_one_
     assert asked == ["example-dev/TandemKit", TANDEM]
 
 
+def test_the_code_downloads_while_the_pull_request_is_read_and_the_page_says_so(
+    code_gateway, claude
+):
+    files_read = threading.Event()
+    reading_files = code_gateway.pull_files
+
+    def pull_files(full_name, number):
+        files_read.set()
+        return reading_files(full_name, number)
+
+    def download(full_name, sha, max_bytes, out):
+        # still downloading when the files are read: the two overlap
+        assert files_read.wait(5), "the pull request was read only after the download"
+        out.write(tarball(CODE))
+
+    code_gateway.pull_files = pull_files
+    code_gateway.download_tarball = download
+    autofill = make_autofill(backend="claude")
+    work = runner.work_dir(autofill.pk)
+    claude.lines = [line.replace(RECORDED_WORK, str(work)) for line in claude.lines]
+    runner.run_autofill(autofill.pk)
+    autofill.refresh_from_db()
+    assert autofill.status == SUCCEEDED, autofill.error
+    prep = [e["text"] for e in autofill.trace if e["kind"] == "prep"]
+    assert prep[0] == "Reading the pull request and downloading its code"
+    assert re.fullmatch(r"Read the pull request and its \d+ changed files?", prep[1])
+    assert re.fullmatch(r"Downloaded the code \(\d+ kB\)", prep[2])
+    assert autofill.recent_steps(50)[:3] == prep  # on the waiting page, before the agent's
+
+
+def test_a_large_tarball_is_unpacked_as_it_arrives(code_gateway, tmp_path):
+    big = "".join(f"line {n}\n" for n in range(200_000))  # well past a pipe's buffer
+    data = tarball({"README.md": "hello", "Sources/big.txt": big})
+
+    def download(full_name, sha, max_bytes, out):
+        for at in range(0, len(data), 1000):
+            out.write(data[at : at + 1000])
+
+    code_gateway.download_tarball = download
+    fetched = context.write_code(tmp_path, code_gateway, repo=TANDEM, head_repo="", sha="a" * 40)
+    assert fetched.size == len(data) and fetched.removed == []
+    assert (tmp_path / "code" / "Sources" / "big.txt").read_text() == big
+    assert not (tmp_path / "unpack").exists()
+
+
+def test_an_unsafe_member_stops_a_download_still_under_way(code_gateway, tmp_path):
+    big = "".join(f"line {n}\n" for n in range(200_000))
+    data = tarball({"../outside.txt": "x", "big.txt": big}, top="")
+    written = []
+
+    def download(full_name, sha, max_bytes, out):
+        for at in range(0, len(data), 1000):
+            out.write(data[at : at + 1000])
+            written.append(at)
+
+    code_gateway.download_tarball = download
+    with pytest.raises(context.ContextError, match="could not be unpacked"):
+        context.write_code(tmp_path, code_gateway, repo=TANDEM, head_repo="", sha="a" * 40)
+    assert len(written) * 1000 < len(data)  # it stopped partway
+    assert not (tmp_path.parent / "outside.txt").exists()
+
+
 def test_code_too_large_or_unsafe_is_refused(code_gateway, tmp_path):
-    def too_large(full_name, sha, max_bytes):
+    def too_large(full_name, sha, max_bytes, out):
+        out.write(b"\x1f\x8b")  # it is noticed partway through
         raise DownloadTooLarge("big")
 
     code_gateway.download_tarball = too_large
     with pytest.raises(context.ContextError, match="too large to download"):
         context.write_code(tmp_path, code_gateway, repo=TANDEM, head_repo="", sha="a" * 40)
-    code_gateway.download_tarball = lambda *a: tarball({"../outside.txt": "x"}, top="")
+    code_gateway.download_tarball = lambda *a: a[-1].write(tarball({"../outside.txt": "x"}, top=""))
     with pytest.raises(context.ContextError, match="could not be unpacked"):
         context.write_code(tmp_path, code_gateway, repo=TANDEM, head_repo="", sha="a" * 40)
     assert not (tmp_path.parent / "outside.txt").exists()

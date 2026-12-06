@@ -10,6 +10,7 @@ our own; what the tools said goes to the log in the work folder.
 
 import logging
 import subprocess  # noqa: F401  (the tasks module's, the same module: tests patch its Popen here)
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,10 @@ def expire_if_stale(autofill: Autofill) -> None:
 RowTrace = tasks.RowTrace
 
 
+def _megabytes(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB" if size >= 100_000 else f"{max(1, round(size / 1000))} kB"
+
+
 def _finish(autofill_id: int, status: str, **fields: Any) -> None:
     tasks.finish(Autofill, autofill_id, status, **fields)
 
@@ -138,17 +143,15 @@ def _session(autofill: Autofill, trace: RowTrace) -> None:
     work = work_dir(autofill.pk)
     work.mkdir(parents=True, exist_ok=True)
     gateway = get_gateway()
+    trace.add(
+        {
+            "kind": "prep",
+            "text": "Reading the pull request"
+            + (" and downloading its code" if backend.needs_code else ""),
+        }
+    )
     try:
-        detail, files = context.write_context(
-            work,
-            gateway,
-            repo=autofill.repo,
-            number=autofill.number,
-            pull_id=autofill.pull_id,
-            project=project_name,
-            strategy=strategy,
-            role=autofill.role,
-        )
+        detail = gateway.get_pull_detail(autofill.repo, autofill.number)
     except GitHubUnavailable:
         raise backends.AutofillError(
             "GitHub could not be reached to read the pull request."
@@ -159,17 +162,63 @@ def _session(autofill: Autofill, trace: RowTrace) -> None:
     if head != autofill.head_sha:  # pushed to since it was asked for: fill from what is there now
         autofill.head_sha = head
         Autofill.objects.filter(pk=autofill.pk).update(head_sha=head)
-    if backend.needs_code:
-        try:
-            removed = context.write_code(
-                work, gateway, repo=autofill.repo, head_repo=detail.info.head_repo or "", sha=head
+    # The code (the slow part: tens of megabytes) downloads while the rest is read
+    downloads = ThreadPoolExecutor(max_workers=1, thread_name_prefix="autofill-code")
+    try:
+        code = (
+            downloads.submit(
+                context.write_code,
+                work,
+                gateway,
+                repo=autofill.repo,
+                head_repo=detail.info.head_repo or "",
+                sha=head,
             )
-        except context.ContextError as error:
-            raise backends.AutofillError(str(error)) from None
+            if backend.needs_code
+            else None
+        )
+        try:
+            detail, files = context.write_context(
+                work,
+                gateway,
+                repo=autofill.repo,
+                number=autofill.number,
+                pull_id=autofill.pull_id,
+                project=project_name,
+                strategy=strategy,
+                role=autofill.role,
+                detail=detail,
+            )
         except GitHubUnavailable:
-            raise backends.AutofillError("GitHub could not be reached to read the code.") from None
-        if removed:
-            logger.info("autofill %s: removed %s from the code", autofill.pk, ", ".join(removed))
+            raise backends.AutofillError(
+                "GitHub could not be reached to read the pull request."
+            ) from None
+        except NotFound:
+            raise backends.AutofillError("GitHub would not show this pull request.") from None
+        changed = len(files.files)
+        trace.add(
+            {
+                "kind": "prep",
+                "text": f"Read the pull request and its {changed} changed "
+                + ("file" if changed == 1 else "files"),
+            }
+        )
+        if code is not None:
+            try:
+                fetched = code.result()
+            except context.ContextError as error:
+                raise backends.AutofillError(str(error)) from None
+            except GitHubUnavailable:
+                raise backends.AutofillError(
+                    "GitHub could not be reached to read the code."
+                ) from None
+            trace.add({"kind": "prep", "text": f"Downloaded the code ({_megabytes(fetched.size)})"})
+            if fetched.removed:
+                logger.info(
+                    "autofill %s: removed %s from the code", autofill.pk, ", ".join(fetched.removed)
+                )
+    finally:
+        downloads.shutdown(wait=False, cancel_futures=True)
     form = answer.form_for(strategy, autofill.form_repo, autofill.role)
     instructions = prompt.instructions_field(form)
     job = backends.Job(

@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import io
 import json
 import logging
 import threading
@@ -938,7 +939,9 @@ def test_a_tarball_is_read_through_the_redirect_without_the_token(gw, mocked):
         f"{API}/repos/jwoglom/TandemKit/tarball/{sha}", status=302, headers={"Location": blob}
     )
     mocked.get(blob, body=b"\x1f\x8bdata")
-    assert gw.download_tarball("jwoglom/TandemKit", sha, 1000) == b"\x1f\x8bdata"
+    out = io.BytesIO()
+    assert gw.download_tarball("jwoglom/TandemKit", sha, 1000, out) is None
+    assert out.getvalue() == b"\x1f\x8bdata"
     assert mocked.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
     assert "Authorization" not in mocked.calls[1].request.headers
 
@@ -950,13 +953,15 @@ def test_a_tarball_past_the_cap_or_not_there_or_not_a_commit_is_refused(gw, mock
     blob = "https://codeload.github.com/nightscout/Trio/legacy.tar.gz/" + sha
     mocked.get(f"{API}/repos/nightscout/Trio/tarball/{sha}", status=302, headers={"Location": blob})
     mocked.get(blob, body=b"x" * 11)
+    out = io.BytesIO()
     with pytest.raises(DownloadTooLarge):
-        gw.download_tarball("nightscout/Trio", sha, 10)
+        gw.download_tarball("nightscout/Trio", sha, 10, out)
     mocked.get(f"{API}/repos/nightscout/Trio/tarball/{'d' * 40}", status=404)
     with pytest.raises(NotFound):
-        gw.download_tarball("nightscout/Trio", "d" * 40, 10)
+        gw.download_tarball("nightscout/Trio", "d" * 40, 10, out)
     with pytest.raises(NotFound):
-        gw.download_tarball("nightscout/Trio", "main", 10)
+        gw.download_tarball("nightscout/Trio", "main", 10, out)
+    assert len(out.getvalue()) <= 10  # never more than the cap
     assert len(mocked.calls) == 3  # a ref that is not a commit asks nothing
 
 

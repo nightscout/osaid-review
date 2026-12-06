@@ -9,7 +9,7 @@ import base64
 import binascii
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import quote
 
 from django.conf import settings
@@ -353,17 +353,17 @@ class LiveGateway(PullReadsMixin):
             pulls=list(pulls.values()), etag=first.headers.get("ETag"), complete=complete
         )
 
-    def download_tarball(self, full_name: str, sha: str, max_bytes: int) -> bytes:
-        """GitHub's tarball of the repository at a commit. The API redirects to its download
-        host, which `_download` follows without the token; at most `max_bytes` are read."""
+    def download_tarball(self, full_name: str, sha: str, max_bytes: int, out: BinaryIO) -> None:
+        """GitHub's tarball of the repository at a commit, written to `out` as it arrives. The
+        API redirects to its download host, which `_download` follows without the token; at most
+        `max_bytes` are read."""
         owner, repo = _split(full_name)
         if not isinstance(sha, str) or not _COMMIT.fullmatch(sha):
             raise NotFound("not a commit")
         token = self._read_token(full_name)
-        data = self._download(f"/repos/{owner}/{repo}/tarball/{sha}", token or "", max_bytes)
-        if data is None:
+        path = f"/repos/{owner}/{repo}/tarball/{sha}"
+        if not self._download_to(path, token or "", max_bytes, out):
             raise NotFound(f"{full_name}@{sha}")
-        return data
 
     def get_pull(self, full_name: str, number: int) -> PullInfo:
         owner, repo = _split(full_name)

@@ -4,19 +4,23 @@
     context/pr.diff           every file's changes, whole
     context/previous-runs.md  every earlier test of the pull request, and what it found
     context/facts.md          the strategy's facts file
-    code/                     the repository at the head commit, from GitHub's tarball
+    code/                     the repository at the head commit, from GitHub's tarball,
+                              unpacked as it downloads
 
 The pull request's own files that Claude Code could read as instructions or settings (`.claude/`
 folders, CLAUDE.md, CLAUDE.local.md, AGENTS.md) are deleted from code/ before the agent starts.
 Everything here is the author's text, which the agent is told is data.
 """
 
-import io
+import contextlib
 import logging
 import os
 import shutil
 import tarfile
+import threading
+from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from github import NotFound
 from github.client import DownloadTooLarge
@@ -30,6 +34,7 @@ logger = logging.getLogger(__name__)
 TARBALL_MAX_BYTES = 200 * 1024 * 1024
 EXTRACTED_MAX_BYTES = 1024 * 1024 * 1024
 EXTRACTED_MAX_FILES = 100_000
+CHUNK = 64 * 1024
 # Files Claude Code reads as instructions or settings, wherever they are (compared lower-case)
 UNSAFE_FILES = frozenset({"claude.md", "claude.local.md", "agents.md"})
 UNSAFE_FOLDERS = frozenset({".claude"})
@@ -156,12 +161,15 @@ def write_context(
     project: str,
     strategy: Strategy,
     role: str,
+    detail: PullDetail | None = None,
 ) -> tuple[PullDetail, FileList]:
-    """Writes context/ and returns the pull request as GitHub has it now, and its files. Raises
-    the gateway's GitHubUnavailable or NotFound."""
+    """Writes context/ and returns the pull request as GitHub has it now (`detail`, when the
+    caller has just read it), and its files. Raises the gateway's GitHubUnavailable or
+    NotFound."""
     folder = work / "context"
     folder.mkdir(parents=True, exist_ok=True)
-    detail = gateway.get_pull_detail(repo, number)
+    if detail is None:
+        detail = gateway.get_pull_detail(repo, number)
     commits = gateway.pull_commits(repo, number)
     files = gateway.pull_files(repo, number)
     (folder / "pr.md").write_text(
@@ -200,20 +208,24 @@ def scrub(code: Path) -> list[str]:
     return sorted(removed)
 
 
-def _extract(data: bytes, work: Path) -> Path:
-    """The tarball unpacked into work/code (its one top folder, GitHub's owner-repo-sha, becomes
-    code/). `filter="data"` refuses absolute paths, links out of the folder and device files."""
+def _unpack(stream: BinaryIO, work: Path) -> Path:
+    """The gzipped tarball read from `stream` as it arrives, unpacked into work/code (its one top
+    folder, GitHub's owner-repo-sha, becomes code/). `filter="data"` refuses absolute paths, links
+    out of the folder and device files."""
     staging = work / "unpack"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
+    count = size = 0
     try:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as archive:
-            members = archive.getmembers()
-            if len(members) > EXTRACTED_MAX_FILES:
-                raise ContextError("The repository has too many files to read.")
-            if sum(max(member.size, 0) for member in members) > EXTRACTED_MAX_BYTES:
-                raise ContextError("The repository is too large to read.")
-            archive.extractall(staging, filter="data")
+        with tarfile.open(fileobj=stream, mode="r|*") as archive:
+            for member in archive:
+                count += 1
+                size += max(member.size, 0)
+                if count > EXTRACTED_MAX_FILES:
+                    raise ContextError("The repository has too many files to read.")
+                if size > EXTRACTED_MAX_BYTES:
+                    raise ContextError("The repository is too large to read.")
+                archive.extract(member, staging, filter="data")
     except (tarfile.TarError, OSError) as error:
         logger.warning("autofill: the tarball did not unpack: %s", type(error).__name__)
         raise ContextError("GitHub's copy of the code could not be unpacked.") from None
@@ -226,19 +238,84 @@ def _extract(data: bytes, work: Path) -> Path:
     return code
 
 
-def write_code(work: Path, gateway: Gateway, *, repo: str, head_repo: str, sha: str) -> list[str]:
+class _Counted:
+    """The pipe's writing end, counting what goes through."""
+
+    def __init__(self, out: BinaryIO) -> None:
+        self.out = out
+        self.written = 0
+
+    def write(self, data: bytes) -> int:
+        self.out.write(data)
+        self.written += len(data)
+        return len(data)
+
+
+@dataclass(frozen=True)
+class Code:
+    """What write_code fetched: the tarball's size, and what scrubbing deleted."""
+
+    size: int
+    removed: list[str]
+
+
+def _fetch(gateway: Gateway, source: str, sha: str, work: Path) -> int:
+    """One repository's tarball, downloaded into a pipe that a thread unpacks as it arrives.
+    Returns the tarball's size. Raises the gateway's errors first (an unpacking that failed
+    because the download stopped says nothing more), then the unpacking's."""
+    read_end, write_end = os.pipe()
+    reader, writer = os.fdopen(read_end, "rb"), os.fdopen(write_end, "wb")
+    counted = _Counted(writer)
+    unpacked: dict[str, Exception] = {}
+
+    def unpack() -> None:
+        try:
+            _unpack(reader, work)
+            while reader.read(CHUNK):  # the gzip trailer and padding, so the download ends well
+                pass
+        except Exception as error:  # raised in the downloading thread, below
+            unpacked["error"] = error
+        finally:
+            reader.close()  # a download still writing then stops (BrokenPipeError)
+
+    thread = threading.Thread(target=unpack, name="autofill-unpack", daemon=True)
+    thread.start()
+    downloaded: Exception | None = None
+    try:
+        gateway.download_tarball(source, sha, TARBALL_MAX_BYTES, counted)
+    except BrokenPipeError as error:  # the unpacking stopped first: its error says why
+        downloaded = error
+    except Exception:
+        _close(writer)
+        thread.join()
+        raise
+    _close(writer)
+    thread.join()
+    if "error" in unpacked:
+        raise unpacked["error"]
+    if downloaded is not None:
+        raise ContextError("GitHub's copy of the code could not be unpacked.")
+    return counted.written
+
+
+def _close(writer: BinaryIO) -> None:
+    with contextlib.suppress(OSError):  # nothing reads any more
+        writer.close()
+
+
+def write_code(work: Path, gateway: Gateway, *, repo: str, head_repo: str, sha: str) -> Code:
     """Downloads the head commit (from the head repository when the pull request has one, else
-    from its own repository, which has every pull request's commits too), unpacks it into
-    work/code and scrubs it. Returns what was scrubbed."""
-    data = None
+    from its own repository, which has every pull request's commits too), unpacking it into
+    work/code as it arrives, and scrubs it."""
+    size = None
     for source in dict.fromkeys(name for name in (head_repo, repo) if name):
         try:
-            data = gateway.download_tarball(source, sha, TARBALL_MAX_BYTES)
+            size = _fetch(gateway, source, sha, work)
             break
         except NotFound:
             continue
         except DownloadTooLarge:
             raise ContextError("The repository is too large to download.") from None
-    if data is None:
+    if size is None:
         raise ContextError("GitHub would not give the code of the pull request's head commit.")
-    return scrub(_extract(data, work))
+    return Code(size=size, removed=scrub(work / "code"))
