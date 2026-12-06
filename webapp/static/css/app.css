@@ -96,7 +96,7 @@ ul.plain { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-di
 .app-nav .here { color: var(--night-ink); border-bottom-color: var(--night-accent); }
 .app-head :focus-visible { outline-color: var(--night-accent); }
 .app-user { margin-left: auto; display: flex; align-items: center; gap: 14px; color: var(--night-muted); font-size: var(--t-meta); }
-.app-user .linkbtn { color: var(--night-ink); }
+.app-user .linkbtn, .app-user .app-tokens { color: var(--night-ink); }
 .app-user form, .switcher { margin: 0; }
 
 /* Page and footer */
@@ -739,6 +739,7 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
   .app-name { order: 1; padding: 14px 0 10px; }
   .app-head .app-user { order: 2; margin-left: auto; min-width: 0; gap: 12px; }
   .app-user > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+  .app-user .app-tokens { white-space: nowrap; }
   .app-nav { order: 3; width: 100%; flex-wrap: nowrap; gap: 0 20px; overflow-x: auto; scrollbar-width: none; }
   .app-nav::-webkit-scrollbar { display: none; }
   .app-nav a { padding: 6px 0 7px; white-space: nowrap; font-size: 15px; }
@@ -746,6 +747,8 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
   .app-search input { width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
   .app-search-key { display: none; }
 }
+/* The narrowest phones: the login gives way (the footer says who is signed in) */
+@media (max-width: 420px) { .app-user > span { display: none; } }
 
 /* Home: a worklist of pull requests, one row each */
 .worklist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }

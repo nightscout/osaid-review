@@ -90,6 +90,13 @@ reads no code and invents an answer from the title), the `claude` command in liv
 installed, and deployed, the `claude` command only with `CLAUDE_CODE_OAUTH_TOKEN` set; otherwise
 off, with no Autofill button. `AUTOFILL_MODEL` defaults to `claude-opus-5-5`.
 
+## API
+
+Pull requests, runs, your autofills, the projects and your access, as JSON under `/api/v1/`, and
+the pages' buttons: autofill, the confirm step and the start of a test, stopping one, and a list's
+Refresh ([docs/api.md](docs/api.md)). It goes through the same code and checks as the pages, with
+the same gate, from a browser session or with a personal API token (`/tokens/`).
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and

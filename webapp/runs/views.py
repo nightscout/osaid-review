@@ -19,7 +19,6 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.pr_views import manual_url, render_test_form
@@ -28,39 +27,18 @@ from registry import repo_names
 from registry.describe import minutes_words
 from runs.pageforms import Bound
 
-from . import execution, listing, progress, results, sync
-from .models import AuditEvent, TestRun
-from .start import (
-    InvalidValues,
-    Prepared,
-    Refused,
-    audit,
-    check_limits,
-    command_for,
-    prepare,
-    start_run,
-)
+from . import execution, flow, listing, progress, results, sync
+from .flow import CANCEL_NO_ACCESS, CANCEL_UNCONFIRMED, UNCONFIRMED
+from .models import TestRun
+from .start import Prepared, Refused, command_for
+
+__all__ = ["CANCEL_NO_ACCESS", "CANCEL_UNCONFIRMED", "UNCONFIRMED"]  # the pages' sentences
 
 logger = logging.getLogger(__name__)
 
 # What the report of a run may do once it is opened: nothing. It is untrusted HTML, so it runs no
 # script, loads nothing but images inlined in it, and is treated as a page of its own.
 REPORT_CSP = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
-
-CANCEL_NO_ACCESS = (
-    "You no longer have access to start tests in this project, so you cannot stop this run."
-)
-CANCEL_UNCONFIRMED = (
-    "GitHub could not confirm your access just now, so this run was not stopped. "
-    "Try again in a moment."
-)
-
-# The start reads the pull request (and its repository) from GitHub there and then, and starts
-# nothing on a saved copy
-UNCONFIRMED = (
-    "GitHub could not confirm this pull request is still open, so nothing was started. "
-    "Try again in a moment."
-)
 
 
 def _unavailable(request: HttpRequest, message: str = "") -> HttpResponse:
@@ -74,45 +52,6 @@ def _selected(post) -> str:
 
 def _runner(post) -> str:
     return str(post.get("runner", ""))[:64]
-
-
-def _request_values(post) -> dict:
-    """What the person sent, as far as it can be stated without a valid form: for the audit
-    entry of a refusal."""
-    return {key[:64]: value[:200] for key, value in post.items() if key.startswith("f_")}
-
-
-def _audit_refusal(
-    request: HttpRequest, pr, post, detail: str, *, repo: str = "", number: int | None = None
-) -> None:
-    audit(
-        AuditEvent.START_REFUSED,
-        request.user.get_username(),
-        project_key=post.get("project", "")[:64],
-        strategy_key=post.get("strategy", "")[:64],
-        pr=pr,
-        inputs=_request_values(post),
-        detail=detail,
-        repo=repo,
-        number=number,
-    )
-
-
-def _warning(prepared: Prepared) -> tuple[str, str] | None:
-    """What the person must know before code from outside the team runs on someone's machines."""
-    pr = prepared.pr
-    reasons = []
-    if pr.is_fork or prepared.resolution.fork:
-        reasons.append("a fork")
-    if pr.first_time:
-        reasons.append("a first-time contributor")
-    if not reasons:
-        return None
-    return (
-        f"This pull request comes from {', by '.join(reasons)}.",
-        "The test builds and runs that person's code on the machines named below. "
-        "Read the changes on GitHub before you continue.",
-    )
 
 
 def _confirm_page(
@@ -131,7 +70,7 @@ def _confirm_page(
             "strategy": strategy,
             "runner": runner,
             "resolution": prepared.resolution,
-            "warning": _warning(prepared),
+            "warning": flow.warning(prepared),
             "options": form.options(),
             "instructions": form.instructions(),
             "carried": form.carried(),
@@ -215,82 +154,52 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRes
     if request.method != "POST":
         return HttpResponseRedirect(f"/pr/{owner}/{repo}/{int(number)}/testing/")
     post = request.POST
-    back = "back" in post
     try:
-        resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=not back)
-        if back:
+        if "back" in post:
+            resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), force=False)
             return _form_page(
                 request, pr, resolution, post, bound=Bound(_selected(post), post, show_errors=False)
             )
-        try:
-            prepared = prepare(request, resolution, pr, post)
-        except Refused as refused:
-            _audit_refusal(request, pr, post, refused.message)
-            return _refused_page(request, pr, resolution, post, refused)
-        except InvalidValues:
-            return _invalid_page(request, pr, resolution, post)
-        if not prepared.starts:
-            return _command_page(request, prepared)
-        try:
-            check_limits(request.user, prepared)
-        except Refused as refused:
-            if refused.duplicate is not None:
-                return _confirm_page(request, prepared, refusal=refused, status=refused.status)
-            return _refused_page(request, pr, resolution, post, refused)
+        outcome = flow.confirm(request, owner, repo, int(number), post)
     except GitHubUnavailable:
         return _unavailable(request)
-    return _confirm_page(request, prepared)
+    if outcome.kind == flow.COMMAND:
+        return _command_page(request, outcome.prepared)
+    if outcome.kind == flow.CONFIRM:
+        return _confirm_page(request, outcome.prepared)
+    return _not_started(request, outcome, post)
 
 
-def _unconfirmed(
-    request: HttpRequest, full_name: str, number: int, post, failed: lookup.Unconfirmed
-) -> HttpResponse:
-    """The start could not read the pull request or its repository from GitHub: it is refused,
-    on record, and the form is shown again with the reason. With nothing saved to show (a
-    request no page of this app sent), only the reason."""
-    pr, resolution = failed.saved, failed.resolution
-    _audit_refusal(request, pr, post, UNCONFIRMED, repo=full_name, number=number)
-    if pr is None or resolution is None or not resolution.members or not resolution.readable:
-        return _unavailable(request, UNCONFIRMED)
-    return _refused_page(request, pr, resolution, post, Refused(UNCONFIRMED, status=503))
+def _not_started(request: HttpRequest, outcome: flow.Outcome, post) -> HttpResponse:
+    """The page for a confirm or a start that was refused: the confirm page again for a duplicate
+    of an active run, otherwise the form with the reason."""
+    pr, resolution = outcome.pr, outcome.resolution
+    if outcome.kind == flow.INVALID:
+        return _invalid_page(request, pr, resolution, post)
+    if outcome.kind == flow.UNCONFIRMED_PULL:
+        # nothing saved to show (a request no page of this app sent): only the reason
+        if pr is None or resolution is None or not resolution.members or not resolution.readable:
+            return _unavailable(request, UNCONFIRMED)
+        return _refused_page(request, pr, resolution, post, Refused(UNCONFIRMED, status=503))
+    refused = outcome.refused
+    if refused.duplicate is not None and outcome.prepared is not None:
+        return _confirm_page(request, outcome.prepared, refusal=refused, status=refused.status)
+    return _refused_page(request, pr, resolution, post, refused)
 
 
 @require_POST
 def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
     """POST of the confirm page: check everything again, then start the run and open its page.
-    The pull request and its repository are read from GitHub now, never from a saved copy."""
+    The pull request and its repository are read from GitHub now, never from a saved copy
+    (runs.flow.start, which the API uses too)."""
     post = request.POST
     try:
-        try:
-            resolution, pr = lookup.find(owner, repo, int(number), get_gateway(), strict=True)
-        except lookup.Unconfirmed as failed:
-            return _unconfirmed(request, f"{owner}/{repo}", int(number), post, failed)
-        try:
-            prepared = prepare(request, resolution, pr, post, live=True)
-        except Refused as refused:
-            _audit_refusal(request, pr, post, refused.message)
-            return _refused_page(request, pr, resolution, post, refused)
-        except InvalidValues as invalid:
-            errors = "; ".join(
-                f"{name}: {' '.join(messages)}" for name, messages in invalid.form.errors.items()
-            )
-            _audit_refusal(request, pr, post, f"The values do not fit the form. {errors}")
-            return _invalid_page(request, pr, resolution, post)
-        if not prepared.starts:
-            refused = Refused(f"{prepared.runner.label} starts nothing here: it gives a command.")
-            _audit_refusal(request, pr, post, refused.message)
-            return _refused_page(request, pr, resolution, post, refused)
-        try:
-            check_limits(request.user, prepared)
-        except Refused as refused:
-            _audit_refusal(request, pr, post, refused.message)
-            if refused.duplicate is not None:
-                return _confirm_page(request, prepared, refusal=refused, status=refused.status)
-            return _refused_page(request, pr, resolution, post, refused)
+        outcome = flow.start(request, owner, repo, int(number), post)
     except GitHubUnavailable:
         return _unavailable(request)
-    run = start_run(request.user, prepared, post.get("outcome", ""))
-    return HttpResponseRedirect(run.path)
+    if outcome.kind == flow.STARTED:
+        return HttpResponseRedirect(outcome.run.path)
+    return _not_started(request, outcome, post)
 
 
 def _stopped_text(run: TestRun) -> str:
@@ -310,21 +219,6 @@ def _stopped_text(run: TestRun) -> str:
         f'The run failed at the step "{step}". There is no verdict.'
         if step
         else "The run failed. There is no verdict."
-    )
-
-
-def _audit_cancel_refusal(run: TestRun, login: str, detail: str) -> None:
-    AuditEvent.objects.create(
-        action=AuditEvent.CANCEL_REFUSED,
-        login=login,
-        project_key=run.project_key,
-        strategy_key=run.strategy_key,
-        run=run,
-        pull_id=run.pull_id,
-        repo=run.repo,
-        number=run.number,
-        inputs=run.inputs,
-        detail=detail,
     )
 
 
@@ -405,53 +299,13 @@ def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
     strategy can cancel, and only if they still pass the access rule of the run's own project,
     asked of GitHub now. If GitHub cannot say, nothing is stopped."""
     run = get_object_or_404(TestRun.objects.select_related("pull__repository"), pk=run_id)
-    login = request.user.get_username()
-    if run.requested_by_id != request.user.pk:
-        return HttpResponse("Only the person who started this test can stop it.", status=403)
-    try:
-        decision = decide_now(request, run.project_key)
-    except GitHubUnavailable:
-        _audit_cancel_refusal(run, login, CANCEL_UNCONFIRMED)
-        return HttpResponse(CANCEL_UNCONFIRMED, status=403)
-    if decision is None or not decision.allowed:
-        _audit_cancel_refusal(run, login, CANCEL_NO_ACCESS)
-        return HttpResponse(CANCEL_NO_ACCESS, status=403)
-    if "cancel" not in run.capabilities:
-        return HttpResponse("This strategy cannot be stopped once it has started.", status=409)
-    sync.follow(run)  # it may have ended since the page was drawn
-    if run.state not in sync.FOLLOWED:
+    done = flow.cancel(request, run)  # the checks and the stop, which the API uses too
+    if done.ok or done.ended:
         return HttpResponseRedirect(run.path)
-    event = AuditEvent.objects.create(
-        action=AuditEvent.CANCEL,
-        login=login,
-        project_key=run.project_key,
-        strategy_key=run.strategy_key,
-        run=run,
-        pull_id=run.pull_id,
-        repo=run.repo,
-        number=run.number,
-        inputs=run.inputs,
-        detail="Asked to stop the run.",
-    )
-    try:
-        execution.driver_for(run).cancel(run)
-    except Exception:
-        logger.exception("Could not cancel run %s", run.pk)
-        event.detail = "Asked to stop the run. The backend did not accept it."
-        event.save(update_fields=["detail"])
-        run.save(update_fields=["driver_state"])
-        context = _run_context(
-            request,
-            run,
-            cancel_error="The request to stop this test could not be sent. It is still running. "
-            "Try again in a moment.",
-        )
+    if done.status == 502:  # the backend would not take it: the run's page, saying so
+        context = _run_context(request, run, cancel_error=done.message)
         return render(request, "runs/run.html", context, status=502)
-    run.cancelled_by_login = login
-    run.cancelled_at = event.at
-    run.save(update_fields=["cancelled_by_login", "cancelled_at", "driver_state"])
-    sync.follow(run, 0)  # shows "Cancelled" at once where the backend already says so
-    return HttpResponseRedirect(run.path)
+    return HttpResponse(done.message, status=done.status)
 
 
 @require_safe

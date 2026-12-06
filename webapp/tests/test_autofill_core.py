@@ -437,7 +437,7 @@ def test_previous_runs_are_in_the_context_with_what_they_were_asked_and_found(co
     from runs.models import TestRun
 
     autofill = make_autofill(backend="claude")
-    TestRun.objects.create(
+    run = TestRun.objects.create(
         requested_by=autofill.requested_by,
         requested_login="example-dev",
         project_key="trio",
@@ -465,7 +465,7 @@ def test_previous_runs_are_in_the_context_with_what_they_were_asked_and_found(co
     )
     runner.run_autofill(autofill.pk)
     text = (runner.work_dir(autofill.pk) / "context" / "previous-runs.md").read_text()
-    assert "Run 1: Trio · Simulator test, GitHub Actions" in text
+    assert f"Run {run.pk}: Trio · Simulator test, GitHub Actions" in text
     assert f"it says it tested {TANDEM}@aaaaaaaaaa" in text and "verdict: Inconclusive" in text
     assert "Open Fill Tubing." in text and "Could not find the Done button." in text
     assert "pump='faketandem'" in text

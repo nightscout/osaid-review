@@ -32,6 +32,7 @@
     </form>
     <div class="app-user">
       <span>{{ user.get_username }}</span>
+      <a href="{% url 'api_tokens' %}" class="app-tokens">API tokens</a>
       <form method="post" action="{% url 'logout' %}">
         {% csrf_token %}
         <button type="submit" class="linkbtn">Sign out</button>

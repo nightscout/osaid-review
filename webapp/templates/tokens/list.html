@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block content %}
+  <h1>API tokens</h1>
+  <p class="muted">A token lets a script use the <a href="{{ api_docs }}">osaid-review API</a> as you: it can do exactly what you can do here, and nothing more. Send it as <span class="mono">Authorization: Bearer</span>. Your GitHub access is checked for it as often as for this browser, through the osaid-review GitHub App.</p>
+{% if made %}
+  <section class="banner stack-s" aria-labelledby="made-title" role="status">
+    <h2 class="m-h2" id="made-title">Your new token: {{ made.name }}</h2>
+    <p>Copy it now. It is shown only this once; osaid-review keeps only a fingerprint of it.</p>
+    <div class="row">
+      <pre class="pre mono command-text" id="token-secret">{{ secret }}</pre>
+      <button type="button" class="btn quiet" data-copy="#token-secret">Copy</button>
+      <span class="muted" data-copied hidden>Copied</span>
+    </div>
+    <p class="muted">{{ made.scope_label }}, until {{ made.expires_at|date:"j F Y" }}.</p>
+  </section>
+{% endif %}
+  <section class="stack-s" aria-labelledby="new-title">
+    <h2 class="m-h2" id="new-title">Make a token</h2>
+{% if error %}
+    <p class="banner bad" role="alert">{{ error }}</p>
+{% endif %}
+    <form method="post" class="stack-s">
+      {% csrf_token %}
+      <div class="field">
+        <label class="field-label" for="token-name">Name</label>
+        <input type="text" id="token-name" name="name" maxlength="{{ name_max }}" required value="{{ form.name }}">
+        <p class="hint muted">What it is for, so you know which to revoke: "laptop script".</p>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label class="field-label" for="token-days">Expires after</label>
+          <select id="token-days" name="days">
+{% for days in expiry_days %}
+            <option value="{{ days }}"{% if days|stringformat:"s" == form.days|stringformat:"s" %} selected{% endif %}>{{ days }} days</option>
+{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="token-scope">Can</label>
+          <select id="token-scope" name="scope">
+{% for value, label in scopes %}
+            <option value="{{ value }}"{% if value == form.scope %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+          </select>
+        </div>
+      </div>
+      <p class="hint muted">Read and write can start tests, autofills and Refresh, and stop your tests, as you can here. Read only can only read.</p>
+      <div><button type="submit" class="btn">Make token</button></div>
+    </form>
+  </section>
+  <section class="stack-s" aria-labelledby="yours-title">
+    <h2 class="m-h2" id="yours-title">Your tokens</h2>
+{% if tokens %}
+    <div class="tablewrap">
+      <table class="table">
+        <thead>
+          <tr><th scope="col">Name</th><th scope="col">Token</th><th scope="col">Can</th><th scope="col">Made</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col">State</th><th scope="col"><span class="sr-only">Revoke</span></th></tr>
+        </thead>
+        <tbody>
+{% for token in tokens %}
+          <tr>
+            <td class="cell-wrap">{{ token.name }}</td>
+            <td class="mono">{{ token.prefix }}…</td>
+            <td>{{ token.scope_label }}</td>
+            <td>{{ token.created_at|ago }}</td>
+            <td>{{ token.expires_at|date:"j M Y" }}</td>
+            <td>{% if token.last_used_at %}{{ token.last_used_at|ago }}{% else %}<span class="muted">Never</span>{% endif %}</td>
+            <td>{% if token.active %}Active{% else %}<span class="muted">{{ token.status }}</span>{% endif %}</td>
+            <td>{% if token.revoked_at is None %}<form method="post" action="{% url 'api_token_revoke' token.pk %}" data-confirm="Revoke {{ token.name }}? Scripts using it stop working at once.">{% csrf_token %}<button type="submit" class="btn danger btn-s">Revoke</button></form>{% endif %}</td>
+          </tr>
+{% endfor %}
+        </tbody>
+      </table>
+    </div>
+{% else %}
+    <p class="muted">You have no tokens.</p>
+{% endif %}
+  </section>
+{% endblock %}

@@ -26,6 +26,16 @@ SORTS = {
 DEFAULT_SORT = "updated"
 
 
+def your_projects(registry: Registry, decisions: dict[str, Decision]) -> list[Project]:
+    """Your projects (the home page, and the API's scope=yours): those with a test set up whose
+    access rule you pass, as the session last knew it."""
+    return [
+        p
+        for p in registry.projects
+        if p.strategies and decisions.get(p.key) is not None and decisions[p.key].allowed
+    ]
+
+
 @dataclass(frozen=True)
 class Filters:
     """What the list is narrowed to and how it is ordered. All of it lives in the query string."""
