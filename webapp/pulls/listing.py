@@ -24,6 +24,28 @@ SORTS = {
     "oldest": "Least recently updated",
 }
 DEFAULT_SORT = "updated"
+MAX_SEARCH_LENGTH = 200
+
+
+def matches_search(pr: PullRequest, query: str) -> bool:
+    """Whether every word of the search appears, without regard to case, in the pull request's
+    title, repository ("owner/name", so either part finds it), number (`123`, `#123` or
+    `name#123`), author, labels or branch names."""
+    words = query.lower().split()
+    if not words:
+        return True
+    haystack = " ".join(
+        [
+            pr.title,
+            pr.repo,
+            f"{pr.repo}#{pr.number}",
+            pr.author_login,
+            pr.head_ref,
+            pr.base_ref,
+            *(str(label) for label in pr.labels),
+        ]
+    ).lower()
+    return all(word in haystack for word in words)
 
 
 def your_projects(registry: Registry, decisions: dict[str, Decision]) -> list[Project]:
@@ -45,11 +67,13 @@ class Filters:
     needs: bool = False
     hide_drafts: bool = False
     sort: str = DEFAULT_SORT
+    q: str = ""  # the search box: words that must each appear in the pull request's details
 
     @classmethod
     def from_query(cls, query) -> "Filters":
         sort = query.get("sort", "")
         return cls(
+            q=" ".join(query.get("q", "").split())[:MAX_SEARCH_LENGTH],
             repo=query.get("repo", "").strip(),
             mine=query.get("mine") == "1",
             needs=query.get("needs") == "1",
@@ -60,13 +84,15 @@ class Filters:
     @property
     def active(self) -> bool:
         """Whether anything narrows the list (the order does not)."""
-        return bool(self.repo or self.mine or self.needs or self.hide_drafts)
+        return bool(self.q or self.repo or self.mine or self.needs or self.hide_drafts)
 
     def keeps(self, pr: PullRequest, login: str) -> bool:
         """The filters that look at the pull request alone; "needs a test" is decided on the row."""
         if self.hide_drafts and pr.draft:
             return False
-        return not (self.mine and pr.author_login.lower() != login.lower())
+        if self.mine and pr.author_login.lower() != login.lower():
+            return False
+        return matches_search(pr, self.q)
 
 
 @dataclass(frozen=True)
