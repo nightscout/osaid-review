@@ -324,7 +324,12 @@ def test_the_overview_has_an_agentic_reviews_card_under_the_reviews(local_client
         record={"tier": "high", "findings": [{"label": "nit", "summary": "x"}]},
     )
     card = body(local_client.get(PR)).split('id="agentic-reviews-title"')[1].split("</section>")[0]
-    assert "High tier" in card and "0 important · 1 nit · 0 pre-existing" in card
+    assert "High tier" in card and '<span class="rail-rv-headline">1 nit</span>' in card
+    assert card.count("rv-seg is-reached") == 3  # the gauge, full at high
+    # the same rail on the Agentic review and Agentic tests tabs
+    for tab in ("review/", "testing/"):
+        html = body(local_client.get(PR + tab))
+        assert 'id="agentic-reviews-title"' in html and 'id="agentic-rail-title"' in html
 
 
 def test_a_review_records_the_ci_and_gives_it_to_the_model(local_client, monkeypatch):
@@ -343,7 +348,7 @@ def test_a_review_records_the_ci_and_gives_it_to_the_model(local_client, monkeyp
     assert not any(c["name"] == "tests" for c in review.record["checks"])
     assert "CI checks at the head:" in " ".join(review.recent_steps(20))
     html = body(local_client.get(PR + "review/"))
-    assert "tests (CI checks)" in html
+    assert 'Tests <span class="rv-tool">CI checks</span>' in html
 
 
 def test_the_tools_are_named_in_the_kits_record_only_by_what_ran(tmp_path, monkeypatch):

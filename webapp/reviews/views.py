@@ -13,11 +13,11 @@ from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_http_methods, require_safe
 
 from github import GitHubUnavailable, get_gateway
-from pulls import lookup, rail
-from pulls.pr_views import _context_project, base_context, follows_renames
+from pulls import lookup
+from pulls.pr_views import _context_project, base_context, follows_renames, rail_context
 from pulls.prdata import PullData
 
-from . import comment, kit, offer
+from . import comment, kit, offer, present
 from .models import AgenticReview
 
 
@@ -38,9 +38,10 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
     context.update(
         {
             "title": f"Agentic review: {pr.title}",
-            # the side rail the other tabs have: the head's CI checks
-            "rail": rail.build(data, context["head_checks"]),
+            # the same side rail as the Overview and Agentic tests tabs
+            **rail_context(pr, data, context),
             "review": current,
+            "shown": present.page(current, pr.path) if current and current.record else None,
             "earlier": earlier,
             "project_key": project_key,
             "can_request": not refused,

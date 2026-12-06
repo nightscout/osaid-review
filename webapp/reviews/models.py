@@ -115,3 +115,17 @@ class AgenticReview(models.Model):
     @property
     def pre_existing(self) -> int:
         return self.count("pre-existing")
+
+    @property
+    def headline(self) -> str:
+        """The findings as a sentence: "1 important finding and 1 nit"."""
+        from .present import headline
+
+        return headline(self.important, self.nits, self.pre_existing)
+
+    @property
+    def tier_steps(self) -> list[dict]:
+        """The kit's three tiers, each marked reached or not, for a tier gauge."""
+        from .present import tiers
+
+        return tiers(str((self.record or {}).get("tier") or ""))

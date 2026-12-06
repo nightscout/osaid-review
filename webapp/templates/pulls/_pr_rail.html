@@ -1,19 +1,21 @@
-{# The side rail of the Overview, Agentic review and Agentic tests tabs: the head's CI checks, and on the Overview the reviews, the agentic review of the head and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab`, `runs`, `rail` (pulls.rail) and, on the Overview, `reviews` (pulls.reviews). #}
+{# The side rail, the same on the Overview, Agentic review and Agentic tests tabs: the reviews people left, the agentic review of the head, its CI checks and the agentic tests. Takes base_context's `head_checks`, `tab_urls`, `tab_states`, `agentic_review`, the template's `runs`, and pr_views.rail_context's `rail` and `reviews`. #}
 {% load run_tags repo_tags %}
-    <aside class="pr-rail stack" aria-label="{% if tab == 'overview' %}Reviews, agentic reviews, CI checks and agentic tests{% else %}CI checks{% endif %}">
-{% if tab == "overview" and reviews %}
+    <aside class="pr-rail stack" aria-label="Reviews, agentic reviews, CI checks and agentic tests">
+{% if reviews %}
       <section class="rail-box" aria-labelledby="reviews-title">
         <h2 class="rail-h" id="reviews-title">Reviews</h2>
 {% include "pulls/_reviews.html" %}
       </section>
 {% endif %}
-{% if tab == "overview" %}
-      <section class="rail-box" aria-labelledby="agentic-reviews-title">
-        <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic reviews</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% with review=agentic_review state=tab_states.review %}
+      <section class="rail-box{% if review.record %} rv-tier-{{ review.record.tier }}{% endif %}" aria-labelledby="agentic-reviews-title">
+        <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic reviews</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% if review and review.record %}
-        <p class="rail-review"><span class="ci ci-{{ state.glyph }}">{{ review.record.tier|capfirst }} tier</span> <span class="muted">{{ review.finished_at|ago }}</span></p>
-        <p class="muted rail-review-counts">{{ review.important }} important · {{ review.nits }} nit{{ review.nits|pluralize }} · {{ review.pre_existing }} pre-existing · human review pending</p>
+        <a class="rail-rv" href="{{ tab_urls.review }}">
+          <span class="rail-rv-tier"><span class="rv-gauge rv-gauge-mini" aria-hidden="true">{% for step in review.tier_steps %}<span class="rv-seg{% if step.reached %} is-reached{% endif %}"></span>{% endfor %}</span>{{ review.record.tier|capfirst }} tier</span>
+          <span class="rail-rv-headline">{{ review.headline }}</span>
+        </a>
+        <p class="rail-rv-meta">Reviewed {{ review.finished_at|ago }}. Human review pending.</p>
 {% elif review and review.is_pending %}
         <p class="rail-review"><span class="ci ci-{{ state.glyph }}">{{ state.word }}</span></p>
 {% elif review and review.status == "failed" %}
@@ -21,9 +23,8 @@
 {% else %}
         <p class="muted">Not reviewed yet.</p>
 {% endif %}
-{% endwith %}
       </section>
-{% endif %}
+{% endwith %}
 {% if head_checks.awaiting_approval %}
       <p class="banner warn caution rail-banner" role="note"><strong>{{ head_checks.awaiting_approval }} workflow{{ head_checks.awaiting_approval|pluralize }} awaiting approval.</strong>{% if head_checks.approval_url %} <a href="{{ head_checks.approval_url }}" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>{% endif %}</p>
 {% endif %}
@@ -72,7 +73,6 @@
         <p class="muted">Checks could not be read.</p>
 {% endif %}
       </section>
-{% if tab == "overview" %}
       <section class="rail-box" aria-labelledby="agentic-rail-title">
         <h2 class="rail-h" id="agentic-rail-title"><a href="{{ tab_urls.testing }}">Agentic tests</a></h2>
 {% if runs %}
@@ -93,5 +93,4 @@
         <p class="muted">Not tested yet.</p>
 {% endif %}
       </section>
-{% endif %}
     </aside>

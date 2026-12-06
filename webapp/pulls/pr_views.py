@@ -165,6 +165,16 @@ def _find(owner: str, repo: str, number: str) -> tuple[Resolution, PullRequest, 
 # ---------------------------------------------------------------- Overview
 
 
+def rail_context(pr: PullRequest, data: PullData, context: dict[str, Any]) -> dict[str, Any]:
+    """What the side rail needs on the Overview, Agentic review and Agentic tests tabs (the same
+    rail on each): the head's CI checks, and the reviews people left. The agentic review and the
+    tests come from base_context and the template's runs_of."""
+    return {
+        "rail": rail.build(data, context["head_checks"]),
+        "reviews": reviews.for_page(pr, data.timeline()),
+    }
+
+
 def _runs_of(pr: PullRequest, request: HttpRequest) -> list[TestRun]:
     """The pull request's tests, newest first, those still running checked on first."""
     runs = list(TestRun.objects.filter(pull_id=pr.pk).select_related("pull"))
@@ -188,8 +198,7 @@ def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRe
     context = base_context(request, pr, resolution, data, "overview")
     runs = _runs_of(pr, request)
     context["runs"] = runs
-    context["rail"] = rail.build(data, context["head_checks"])
-    context["reviews"] = reviews.for_page(pr, data.timeline())
+    context.update(rail_context(pr, data, context))
     context["conversation"] = timeline.build(data.timeline(), pr, runs, context["head_checks"])
     detail = context["detail"]
     # GitHub's rendering of the description, cleaned; None when GitHub could not be reached
@@ -408,7 +417,7 @@ def render_pull(
     context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
     context.update(
         {
-            "rail": rail.build(data, context["head_checks"]),
+            **rail_context(pr, data, context),
             "picker": chosen,
             "choices": choices,
             "autofill_blocked": blocked,

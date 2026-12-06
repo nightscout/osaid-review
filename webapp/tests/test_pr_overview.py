@@ -252,7 +252,9 @@ def test_the_overview_rail_starts_with_who_reviewed_or_commented(local_client, s
         assert f'<li class="who-{css}">' in card and f"</span>{person.login}</li>" in card
     assert f"</span>{info.author_login}</li>" not in card
     assert "more</li>" not in card  # everyone is named here
-    assert "reviews-title" not in page(local_client, HAND + "testing/")  # the Overview's only
+    # the Agentic tests tab has the same rail, reviews first
+    testing = page(local_client, HAND + "testing/")
+    assert testing.index('id="reviews-title"') < testing.index('id="checks-title"')
 
 
 def test_the_rail_says_where_a_failed_check_broke_and_lists_its_errors(local_client, spy):

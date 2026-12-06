@@ -649,7 +649,10 @@ def test_end_to_end_offline_the_stand_in_reviews_and_the_tab_shows_it(local_clie
     assert review.status == tasks.SUCCEEDED, review.error
     html = body(local_client.get(TAB))
     assert "Invented offline: no model reviewed this change." in html
-    assert "human review: pending" in html and "not run" in html
+    assert "Human review: pending." in html and "It is advice, not an approval." in html
+    assert '<span class="rv-check-result">Not run</span>' in html
+    review_part = html.split('id="review-title"')[1].split("pr-rail")[0]
+    assert "<table" not in review_part  # lists, not tables
     assert "Run agentic review" not in html  # one per head
     md = local_client.get(f"{TAB}{review.pk}/record.md")
     assert md.status_code == 200 and md["Content-Type"].startswith("text/markdown")
@@ -872,3 +875,87 @@ discover = "none"
         load_text(base + '[projects.p.review]\npreset = "../etc"\n')
     with pytest.raises(Exception, match="unknown key"):
         load_text(base + "[projects.p.review]\nposts = true\n")
+
+
+# ---------------------------------------------------------------- the page's view of a record
+
+
+def test_the_headline_says_the_findings_as_a_sentence():
+    from reviews.present import headline
+
+    assert headline(0, 0, 0) == "No findings"
+    assert headline(1, 0, 0) == "1 important finding"
+    assert headline(1, 1, 0) == "1 important finding and 1 nit"
+    assert headline(2, 3, 1) == "2 important findings, 3 nits and 1 pre-existing issue"
+
+
+def test_the_tier_gauge_fills_up_to_the_tier():
+    from reviews.present import tiers
+
+    assert [(t["name"], t["reached"], t["current"]) for t in tiers("medium")] == [
+        ("low", True, False),
+        ("medium", True, True),
+        ("high", False, False),
+    ]
+    assert not any(t["reached"] for t in tiers("unknown"))
+
+
+def test_findings_come_worst_first_with_their_file_split_and_linked():
+    from pulls.render.tree import file_anchor
+    from reviews.present import findings
+
+    shown = findings(
+        [
+            {"label": "nit", "file": "README.md", "summary": "a nit"},
+            {"label": "pre-existing", "file": "a/b.swift", "summary": "old"},
+            {"label": "important", "file": "Sources/Pump/Bolus.swift", "line": 12, "summary": "x"},
+        ],
+        "/pr/o/r/1/",
+    )
+    assert [f["label"] for f in shown] == ["important", "nit", "pre-existing"]
+    first = shown[0]
+    assert (first["folder"], first["name"], first["line"]) == ("Sources/Pump/", "Bolus.swift", 12)
+    assert first["href"] == "/pr/o/r/1/files/#" + file_anchor("Sources/Pump/Bolus.swift")
+    assert shown[1]["folder"] == "" and shown[1]["name"] == "README.md"
+
+
+def test_checks_name_what_they_check_and_the_tool_with_a_state():
+    from reviews.present import checks
+
+    shown = checks(
+        [
+            {"name": "secrets (trufflehog)", "result": "pass", "detail": "0 findings"},
+            {"name": "tests (CI checks)", "result": "failed", "ci": [{"name": "build"}]},
+            {"name": "semgrep (kit rules)", "result": "not run"},
+            {"name": "odd", "result": "pending"},
+        ]
+    )
+    assert [(c["what"], c["tool"], c["state"]) for c in shown] == [
+        ("Secrets", "trufflehog", "ok"),
+        ("Tests", "CI checks", "bad"),
+        ("Semgrep", "kit rules", "idle"),
+        ("Odd", "", "run"),
+    ]
+    assert shown[1]["ci"] == [{"name": "build"}]
+
+
+def test_files_group_by_tier_highest_first_then_by_folder_with_a_shared_reason_said_once():
+    from reviews.present import file_groups
+
+    groups = file_groups(
+        [
+            {"path": "Pump/Bolus.swift", "tier": "high", "tier_reason": "dosing"},
+            {"path": "Pump/Basal.swift", "tier": "high", "tier_reason": "dosing"},
+            {"path": "docs/a.md", "tier": "low", "tier_reason": "docs"},
+            {"path": "README.md", "tier": "low", "tier_reason": "top level"},
+        ]
+    )
+    assert [(g["tier"], g["count"], g["reason"]) for g in groups] == [
+        ("high", 2, "dosing"),
+        ("low", 2, ""),
+    ]
+    assert [b["folder"] for b in groups[0]["folders"]] == ["Pump/"]
+    assert [f["name"] for f in groups[0]["folders"][0]["files"]] == ["Basal.swift", "Bolus.swift"]
+    low = {b["folder"]: b["files"] for b in groups[1]["folders"]}
+    assert low[""][0] == {"name": "README.md", "path": "README.md", "reason": "top level"}
+    assert low["docs/"][0]["reason"] == "docs"  # reasons differ, so each file says its own
