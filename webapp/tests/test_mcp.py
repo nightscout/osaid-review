@@ -329,6 +329,40 @@ def test_the_consent_page_names_the_client_where_it_goes_and_what_it_may_do(brow
     assert 'name="write"' not in browser.get("/oauth/authorize", read_only).content.decode()
 
 
+def _form_action(response) -> list[str]:
+    policy = response["Content-Security-Policy"]
+    directive = next(d for d in policy.split("; ") if d.startswith("form-action "))
+    return directive.split()[1:]
+
+
+def test_the_consent_page_lets_its_form_redirect_to_this_apps_own_address(browser, registered):
+    # Browsers hold a form's redirects to form-action: without the app's own origin there, the
+    # Authorize button's 302 is blocked and the window just stays open.
+    _, challenge = pkce()
+    page = browser.get("/oauth/authorize", authorize_query(registered, challenge))
+    assert _form_action(page) == ["'self'", "https://github.com", "http://127.0.0.1:33418"]
+    # a local app picks a new port each time: the page allows the one this request names
+    other = authorize_query(registered, challenge, redirect_uri="http://127.0.0.1:50123/callback")
+    assert _form_action(browser.get("/oauth/authorize", other))[-1] == "http://127.0.0.1:50123"
+    # every other page keeps the usual targets only
+    assert _form_action(browser.get("/tokens/")) == ["'self'", "https://github.com"]
+
+
+@pytest.mark.parametrize(
+    ("uri", "target"),
+    [
+        ("https://app.example.org/oauth/callback", "https://app.example.org"),
+        ("https://app.example.org:8443/cb?x=1", "https://app.example.org:8443"),
+        ("http://localhost:6274/oauth/callback", "http://localhost:6274"),
+        ("http://[::1]:6274/callback", "http:"),  # CSP cannot name an IPv6 address
+    ],
+)
+def test_a_redirect_uris_form_target_is_its_origin(uri, target):
+    from mcp.auth import form_target
+
+    assert form_target(uri) == target
+
+
 def test_the_consent_post_needs_csrf_and_denying_sends_access_denied(browser, registered):
     _, challenge = pkce()
     query = authorize_query(registered, challenge)

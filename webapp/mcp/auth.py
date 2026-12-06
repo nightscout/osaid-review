@@ -25,6 +25,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from osaid_review import csp
 from runs.models import AuditEvent
 from tokens import oauth
 from tokens.models import READ, WRITE, OAuthClient
@@ -190,6 +191,17 @@ def authorize(request: HttpRequest) -> HttpResponse:
     return _back(asked["redirect_uri"], issuer, asked["state"], code=code)
 
 
+def form_target(redirect_uri: str) -> str:
+    """The CSP source for a checked redirect URI: its origin (scheme, host and port). A CSP source
+    cannot name an IPv6 address, so for http://[::1] it is http: (this page's form only)."""
+    parts = urlsplit(redirect_uri)
+    host = parts.hostname or ""
+    if ":" in host:
+        return "http:"
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
 def _consent(request: HttpRequest, asked: dict) -> HttpResponse:
     client: OAuthClient = asked["client"]
     host = urlsplit(asked["redirect_uri"]).hostname
@@ -206,7 +218,7 @@ def _consent(request: HttpRequest, asked: dict) -> HttpResponse:
             "resource",
         )
     }
-    return render(
+    response = render(
         request,
         "mcp/consent.html",
         {
@@ -218,6 +230,13 @@ def _consent(request: HttpRequest, asked: dict) -> HttpResponse:
             "carried": carried,
         },
     )
+    # The form's answer is a redirect to the app's own address. Browsers check a form's redirects
+    # against form-action as well, so without this one target the redirect is blocked and the
+    # page just stays open (the app never hears back).
+    response["Content-Security-Policy"] = csp.policy(
+        form_action=(form_target(asked["redirect_uri"]),)
+    )
+    return response
 
 
 # ---------------------------------------------------------------- token, register, revoke
