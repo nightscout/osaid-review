@@ -10,7 +10,7 @@ urlpatterns = [
     # The home page opens on the tab the person chose (Your projects unless they changed it).
     # Your projects are also at /mine/, every project at /all/, each project at /p/<key>/ and
     # each of the person's own groups at /g/<number>/
-    path("", views.home, name="pulls_home"),
+    path("", views.home, name="pulls"),
     path("mine/", views.mine, name="mine"),
     path("all/", views.pull_list, name="pulls_all"),
     path("p/<str:key>/", views.pull_list, name="pulls"),

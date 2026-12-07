@@ -62,7 +62,8 @@ def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_
     home = page(local_client, "/all/")
     assert "Tidy the carb entry sheet layout" not in home
     assert "Reports page: keep the date range when switching tabs" not in home
-    assert "no test set up yet" not in home and "<details" not in home
+    below_tabs = home.split('class="list-refresh"', 1)[-1]  # the tab bar's menus fold too
+    assert "no test set up yet" not in home and "<details" not in below_tabs
     # on the project's own page they are rows like any other, with nothing to start
     for path, title in (
         ("/p/loop/", "Tidy the carb entry sheet layout"),

@@ -106,6 +106,7 @@ class Layout:
 
     def entries(self, tabs: Iterable[Tab]) -> list[dict]:
         """The template's view of some tabs."""
+        tabs = list(tabs)
         return [
             {
                 "id": t.id,
@@ -114,8 +115,10 @@ class Layout:
                 "kind": t.kind,
                 "default": t.id == self.default.id,
                 "group": t.group,
+                "first": at == 0,
+                "last": at == len(tabs) - 1,
             }
-            for t in tabs
+            for at, t in enumerate(tabs)
         ]
 
 

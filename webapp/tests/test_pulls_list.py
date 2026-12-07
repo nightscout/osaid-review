@@ -65,9 +65,14 @@ def row(html, number):
     return html[html.rindex('<div class="prrow">', 0, start) : min(e for e in ends if e != -1)]
 
 
+def below_tabs(html):
+    """The page under its tab bar, whose menus are folded (<details>) too."""
+    return html.split('class="list-refresh"', 1)[-1]
+
+
 def numbers(html):
     """The pull request numbers of the rows, in the order shown."""
-    main = html.split("<details")[0]
+    main = below_tabs(html).split("<details")[0]
     return [int(n) for n in re.findall(r'<span class="muted mono">#(\d+)</span>', main)]
 
 
@@ -268,13 +273,13 @@ def test_rows_have_no_test_button_or_view_only_whoever_looks(local_client, use_r
 def test_a_project_with_no_test_is_left_off_the_home_page_and_listed_on_its_own(local_client, spy):
     html = page(local_client)
     assert "#9010" not in html and "#9020" not in html
-    assert "no test set up yet" not in html and "<details" not in html
+    assert "no test set up yet" not in html and "<details" not in below_tabs(html)
     assert "No test set up</span>" not in html  # the rows shown have one
     # they are still read, so search finds them
     assert "#9010" in page(local_client, "/search/?q=carb")
     # on its own page, the rows are there as usual
     own = page(local_client, "/p/loop/")
-    assert "<details" not in own
+    assert "<details" not in below_tabs(own)
     loop = row(own, 9010)
     assert "No test set up</span>" in loop
     assert "No test set up</span>" in row(page(local_client, "/p/nocturne/"), 9020)

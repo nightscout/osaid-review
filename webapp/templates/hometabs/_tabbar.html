@@ -41,8 +41,8 @@
             {% csrf_token %}
             <input type="hidden" name="next" value="{{ tabs_next }}">
             <input type="hidden" name="tab" value="{{ entry.id }}">
-            <button type="submit" name="op" value="up" class="tab-act"{% if forloop.first %} disabled{% endif %} title="Move left"><span aria-hidden="true">&uarr;</span><span class="sr-only">Move {{ entry.label }} left</span></button>
-            <button type="submit" name="op" value="down" class="tab-act"{% if forloop.last %} disabled{% endif %} title="Move right"><span aria-hidden="true">&darr;</span><span class="sr-only">Move {{ entry.label }} right</span></button>
+            <button type="submit" name="op" value="up" class="tab-act"{% if entry.first %} disabled{% endif %} title="Move left"><span aria-hidden="true">&uarr;</span><span class="sr-only">Move {{ entry.label }} left</span></button>
+            <button type="submit" name="op" value="down" class="tab-act"{% if entry.last %} disabled{% endif %} title="Move right"><span aria-hidden="true">&darr;</span><span class="sr-only">Move {{ entry.label }} right</span></button>
             <button type="submit" name="op" value="hide" class="tab-act tab-act-word"{% if tabs.only_one_shown %} disabled title="Keep at least one tab shown"{% endif %}>Hide<span class="sr-only"> {{ entry.label }}</span></button>
           </form>
         </li>
