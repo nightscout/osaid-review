@@ -2,7 +2,7 @@
 pull request however many projects list its repository, with a cell for each of those projects.
 Nothing here names a project or a strategy: everything comes from the registry."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
@@ -260,17 +260,52 @@ def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
     return sorted(entries.values(), key=lambda e: (e.role != "root", e.repo.lower()))
 
 
+# Project key -> the repositories (names now, lower-cased) a page shows of that project, for a
+# page that shows only some; a project not in it shows every repository it has.
+Only = Mapping[str, frozenset[str]]
+
+
+def _entries(project: Project, listings: Listings, only: Only | None) -> list[RepoEntry]:
+    entries = repos_of(project, listings)
+    if only is None or project.key not in only:
+        return entries
+    return [e for e in entries if e.repo.lower() in only[project.key]]
+
+
+def with_repos(
+    projects: list[Project], listings: Listings, repos: Iterable[str]
+) -> tuple[list[Project], dict[str, frozenset[str]]]:
+    """A group's projects: those it takes whole (`projects`), then every other project that lists
+    one of `repos` (by any name the repository has had), narrowed to those repositories. In the
+    config's order."""
+    wanted = {listings.current(name).lower() for name in repos}
+    whole = {p.key for p in projects}
+    only: dict[str, frozenset[str]] = {}
+    for project in listings.registry.projects:
+        if project.key in whole or not wanted:
+            continue
+        hits = frozenset(
+            e.repo.lower() for e in repos_of(project, listings) if e.repo.lower() in wanted
+        )
+        if hits:
+            only[project.key] = hits
+    kept = [p for p in listings.registry.projects if p.key in whole or p.key in only]
+    return kept, only
+
+
 def _chosen(filters: Filters, listings: Listings) -> str:
     """The repository the list is narrowed to, by its name now, lower-cased ("" for none)."""
     return listings.current(filters.repo).lower() if filters.repo else ""
 
 
-def shown_repos(projects: list[Project], listings: Listings, filters: Filters) -> list[str]:
-    """The repositories the page is about to show: every one of the projects', narrowed to the
-    one chosen."""
+def shown_repos(
+    projects: list[Project], listings: Listings, filters: Filters, only: Only | None = None
+) -> list[str]:
+    """The repositories the page is about to show: every one of the projects' (those `only`
+    names, for a project in it), narrowed to the one chosen."""
     names: dict[str, str] = {}
     for project in projects:
-        for entry in repos_of(project, listings):
+        for entry in _entries(project, listings, only):
             names.setdefault(entry.repo.lower(), entry.repo)
     if filters.repo:
         return [n for key, n in names.items() if key == _chosen(filters, listings)]
@@ -293,16 +328,18 @@ def build_rows(
     decisions: dict[str, Decision],
     login: str,
     pulls: dict[str, list[PullRequest]],
+    only: Only | None = None,
 ) -> list[Row]:
-    """One row per open pull request of the projects' repositories, with a cell for each project
-    that lists it, narrowed and ordered as `filters` say. A project's cell is there for a pull
-    request into a branch it follows the repository on, or any when `filters.all_branches`."""
+    """One row per open pull request of the projects' repositories (those `only` names, for a
+    project in it), with a cell for each project that lists it, narrowed and ordered as
+    `filters` say. A project's cell is there for a pull request into a branch it follows the
+    repository on, or any when `filters.all_branches`."""
     registry = listings.registry
     found: dict[int, PullRequest] = {}
     members_of: dict[int, list[Member]] = {}
     chosen = _chosen(filters, listings)
     for project in projects:
-        for entry in repos_of(project, listings):
+        for entry in _entries(project, listings, only):
             if chosen and entry.repo.lower() != chosen:
                 continue
             members = [m for m in listings.listing(entry.repo) if m.project == project.key]

@@ -18,7 +18,7 @@ from registry import describe, get_registry, repo_names
 
 from . import background, listing, repositories, sync, text
 from .listing import Filters, make_row
-from .membership import Listings, Resolution, resolve
+from .membership import Listings, Resolution, listings_for, resolve
 from .models import PullRequest
 
 # The one pattern a pasted link is matched against, whole. ASCII only: GitHub names are, and
@@ -147,8 +147,8 @@ def _project(request: HttpRequest, key: str, current: str) -> HttpResponse:
 
 
 def _group(request: HttpRequest, group, current: str) -> HttpResponse:
-    """A group lists every pull request of its projects, as Your projects does: one with no test
-    set up shows as View only."""
+    """A group lists every pull request of its projects and of the single repositories picked
+    for it, as Your projects does: one with no test set up shows as View only."""
     registry = get_registry()
     projects = [p for p in registry.projects if p.key in group.projects]
     return _list_page(
@@ -157,11 +157,9 @@ def _group(request: HttpRequest, group, current: str) -> HttpResponse:
         tested=projects,
         current=current,
         only_tested=False,
-        empty=(
-            "No open pull requests in this group."
-            if projects
-            else "This group has no projects left: edit it from the tab menu."
-        ),
+        empty="No open pull requests in this group.",
+        repos=group.repos,
+        nothing_left="This group has no projects or repositories left: edit it from the tab menu.",
     )
 
 
@@ -220,29 +218,39 @@ def _list_page(
     current: str,
     only_tested: bool,
     empty: str,
+    repos: tuple[str, ...] = (),
+    nothing_left: str = "",
 ) -> HttpResponse:
-    """A list of open pull requests over `projects`, filtered, sorted and cut into pages of
-    PULLS_PAGE_SIZE rows (`?page=`, kept with the filters in the page links). Where the
-    background sync runs, it reads only the database."""
+    """A list of open pull requests over `projects` and, for a group, the single repositories
+    `repos` of any other project, filtered, sorted and cut into pages of PULLS_PAGE_SIZE rows
+    (`?page=`, kept with the filters in the page links). Where the background sync runs, it
+    reads only the database."""
     gateway = get_gateway()
     registry = get_registry()
-    listings = Listings.load(registry, gateway)
+    listings = listings_for(request, registry, gateway)
+    only = None
+    if repos:
+        projects, only = listing.with_repos(projects, listings, repos)
+        tested = projects
+    if not projects and nothing_left:
+        empty = nothing_left
     filters = Filters.from_query(request.GET)
-    repos = listing.shown_repos(projects, listings, filters)
+    shown = listing.shown_repos(projects, listings, filters, only)
     if request.method == "POST":
-        _press_refresh(request, repos, gateway)
+        _press_refresh(request, shown, gateway)
         return HttpResponseRedirect(request.get_full_path())
     if not background.running():  # where a thread keeps them fresh, the page only reads
-        sync.refresh(repos, gateway=gateway)
+        sync.refresh(shown, gateway=gateway)
 
-    everything = listing.shown_repos(tested, listings, Filters())
+    everything = listing.shown_repos(tested, listings, Filters(), only)
     rows = listing.build_rows(
         projects,
         listings,
         filters,
         project_decisions(request),
         _login(request),
-        listing.open_pulls(repos),
+        listing.open_pulls(shown),
+        only,
     )
     if only_tested:
         rows = [row for row in rows if row.has_strategy]
@@ -258,8 +266,8 @@ def _list_page(
             "page": page,
             "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
-            "notice": _notice(repos),
-            "updated": _refreshed_note(request) or _updated(repos),
+            "notice": _notice(shown),
+            "updated": _refreshed_note(request) or _updated(shown),
             "empty": empty,
         },
     )

@@ -139,7 +139,8 @@ def test_a_project_page_lists_only_that_projects_repositories_and_unknown_ones_a
     html = page(local_client, "/p/loop/")
     assert 'href="/p/loop/" class="here" aria-current="page"' in html
     assert numbers(html) == [9004, 9010, 9005]
-    assert "nightscout/Trio" not in html
+    # not in the list nor its filters (the tab bar's group forms offer every repository)
+    assert "nightscout/Trio" not in html.split('id="pr-filters"')[1]
     assert local_client.get("/p/nothing/").status_code == 404
     assert local_client.get("/p/Trio/").status_code == 404
 

@@ -5,7 +5,15 @@ import re
 
 import pytest
 
-from hometabs.layout import ALL, MAX_GROUPS, MINE, Editor, TabChangeError, resolve
+from hometabs.layout import (
+    ALL,
+    MAX_GROUP_REPOS,
+    MAX_GROUPS,
+    MINE,
+    Editor,
+    TabChangeError,
+    resolve,
+)
 from hometabs.models import TabSettings
 from registry import get_registry
 from tests.pulls_helpers import Spy, body, discover, gateway_from, post, shipped_data, switch
@@ -181,8 +189,8 @@ def test_a_deleted_group_number_is_not_given_again(fresh):
     [
         ("", ["trio"], "name"),
         ("x" * 41, ["trio"], "40 characters"),
-        ("Fine", [], "at least one project"),
-        ("Fine", ["nothing"], "at least one project"),
+        ("Fine", [], "at least one project or repository"),
+        ("Fine", ["nothing"], "at least one project or repository"),
     ],
 )
 def test_a_group_needs_a_name_and_a_project(fresh, name, projects, words):
@@ -219,6 +227,73 @@ def test_a_groups_project_removed_from_the_config_drops_out_of_it():
     }
     layout = resolve(get_registry(), saved, set())
     assert layout.group(1).projects == ("loop",)
+
+
+REPOS = ["nightscout/Trio", "LoopKit/Loop", "jwoglom/TandemKit", "nightscout/nocturne"]
+
+
+def test_a_group_can_be_made_of_single_repositories_alone_or_with_projects(fresh):
+    registry = get_registry()
+    editor = Editor(registry, fresh, REPOS)
+    only_repos = editor.add_group(
+        "Two repos", [], ["loopkit/loop", "LoopKit/Loop", "jwoglom/TandemKit"]
+    )
+    both = editor.add_group("Both", ["nocturne"], ["nightscout/Trio"])
+    layout = resolve(registry, editor.saved(), {"trio", "loop"})
+    # by the name offered, each once whatever case it was typed in
+    assert layout.group(only_repos).repos == ("LoopKit/Loop", "jwoglom/TandemKit")
+    assert layout.group(only_repos).projects == ()
+    assert layout.group(both).projects == ("nocturne",)
+    assert layout.group(both).repos == ("nightscout/Trio",)
+
+
+def test_a_repository_no_project_lists_is_refused(fresh):
+    with pytest.raises(TabChangeError, match="someone/elsewhere is not a repository"):
+        Editor(get_registry(), fresh, REPOS).add_group("G", ["loop"], ["someone/elsewhere"])
+
+
+def test_a_groups_repository_no_project_lists_any_more_is_dropped_when_it_is_edited():
+    saved = {
+        "shown": [MINE, "g:1"],
+        "known": EVERY_PROJECT,
+        "groups": [
+            {"number": 1, "name": "G", "projects": [], "repos": ["gone/away", "LoopKit/Loop"]}
+        ],
+        "next_group": 2,
+    }
+    registry = get_registry()
+    layout = resolve(registry, saved, set())
+    assert layout.group(1).repos == ("gone/away", "LoopKit/Loop")  # kept until they edit it
+    editor = Editor(registry, layout, REPOS)
+    editor.edit_group(1, "G", [], ["gone/away", "LoopKit/Loop", "nightscout/Trio"])
+    assert resolve(registry, editor.saved(), set()).group(1).repos == (
+        "LoopKit/Loop",
+        "nightscout/Trio",
+    )
+
+
+def test_there_is_a_limit_to_the_repositories_of_a_group(fresh):
+    many = [f"owner/repo{n}" for n in range(MAX_GROUP_REPOS + 1)]
+    with pytest.raises(TabChangeError, match=f"up to {MAX_GROUP_REPOS} repositories"):
+        Editor(get_registry(), fresh, many).add_group("Big", [], many)
+
+
+def test_saved_repositories_that_make_no_sense_are_ignored():
+    saved = {
+        "shown": [MINE, "g:1"],
+        "groups": [
+            {
+                "number": 1,
+                "name": "G",
+                "projects": ["loop"],
+                "repos": [7, "no-slash", "a/b/c", "x y/z", "A/B", "a/b"],
+            },
+            {"number": 2, "name": "H", "projects": ["loop"], "repos": "LoopKit/Loop"},
+        ],
+    }
+    layout = resolve(get_registry(), saved, set())
+    assert layout.group(1).repos == ("A/B",)
+    assert layout.group(2).repos == ()
 
 
 # ---------------------------------------------------------------- the pages
@@ -349,7 +424,7 @@ def test_a_change_that_cannot_be_made_is_said_in_the_tab_menu_once(local_client,
     response = change(local_client, op="group_new", name="Empty")
     assert response.status_code == 302 and response["Location"] == "/"
     html = page(local_client)
-    assert 'role="alert">Pick at least one project for the group.</p>' in html
+    assert 'role="alert">Pick at least one project or repository for the group.</p>' in html
     assert "Pick at least one project" not in page(local_client)
     assert not TabSettings.objects.exists()
 
@@ -374,3 +449,58 @@ def test_a_change_only_ever_comes_back_to_this_site(local_client, spy, target):
 def test_changes_need_the_pages_csrf_token(local_client, spy):
     assert local_client.post("/tabs/", {"op": "show", "tab": "loop"}).status_code == 403
     assert local_client.get("/tabs/").status_code == 405
+
+
+def test_the_group_form_says_a_project_brings_in_all_its_repositories(local_client, spy):
+    html = page(local_client)
+    form = html.split('<input type="hidden" name="op" value="group_new">')[1].split("</form>")[0]
+    assert (
+        "A project brings in every one of its repositories, including any it gains later." in form
+    )
+    assert (
+        '<span class="tab-check-name">Loop</span><span class="tab-repo-count">all 14 repos</span>'
+        in form
+    )
+    assert (
+        '<span class="tab-check-name">Nocturne</span><span class="tab-repo-count">all 1 repo</span>'
+        in form
+    )
+    assert 'title="All 14 repositories of Loop"' in form
+    # every repository of every project, once, to pick one by one
+    assert '<select id="tab-repos-new" name="repos" multiple' in form
+    assert form.count('<option value="jwoglom/TandemKit" data-projects="Trio, Loop">') == 1
+    assert '<option value="nightscout/nocturne" data-projects="Nocturne">' in form
+
+
+def test_a_group_of_single_repositories_lists_only_their_pull_requests(local_client, spy):
+    response = change(local_client, op="group_new", name="Picked", repos=["LoopKit/Loop"])
+    assert response.status_code == 302 and response["Location"] == "/g/1/"
+    assert numbers(page(local_client, "/g/1/")) == [9010]
+
+    # a repository of a project shows that repository alone, not the rest of its project
+    change(local_client, op="group_edit", group="1", name="Picked", repos=["nightscout/Trio"])
+    assert set(numbers(page(local_client, "/g/1/"))) == {9001, 9002, 9003}
+
+    # with a whole project, both
+    change(
+        local_client,
+        op="group_edit",
+        group="1",
+        name="Picked",
+        projects=["nocturne"],
+        repos=["jwoglom/TandemKit", "nightscout/Trio"],
+    )
+    html = page(local_client, "/g/1/")
+    assert set(numbers(html)) == {9001, 9002, 9003, 9004, 9020}
+    # the edit form shows what the group has
+    edit = html.split('<input type="hidden" name="group" value="1">')[1].split("</form>")[0]
+    assert '<option value="jwoglom/TandemKit" data-projects="Trio, Loop" selected>' in edit
+    assert '<option value="LoopKit/Loop" data-projects="Loop">' in edit
+    assert 'value="nocturne" checked>' in edit
+
+
+def test_a_repository_typed_that_no_project_lists_is_said_in_the_tab_menu(local_client, spy):
+    change(local_client, op="group_new", name="Odd", repos=["someone/elsewhere"])
+    html = page(local_client)
+    assert 'role="alert">someone/elsewhere is not a repository of any project here.</p>' in html
+    assert not TabSettings.objects.exists()

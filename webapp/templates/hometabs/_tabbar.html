@@ -9,18 +9,14 @@
 {% endif %}{% endfor %}
   </nav>
   <details class="tab-pop tab-new">
-    <summary class="tab-btn" title="New group of projects"><span aria-hidden="true">+</span><span class="sr-only">New group of projects</span></summary>
+    <summary class="tab-btn" title="New group of projects and repositories"><span aria-hidden="true">+</span><span class="sr-only">New group of projects and repositories</span></summary>
     <div class="tab-panel">
       <form method="post" action="/tabs/" class="tab-group-form">
         {% csrf_token %}
         <input type="hidden" name="next" value="{{ tabs_next }}">
         <input type="hidden" name="op" value="group_new">
         <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required></label>
-        <fieldset class="tab-checks"><legend>Projects</legend>
-{% for key, name in tabs.projects %}
-          <label><input type="checkbox" name="projects" value="{{ key }}">{{ name }}</label>
-{% endfor %}
-        </fieldset>
+{% include "hometabs/_group_fields.html" with group=None fid="new" %}
         <button type="submit" class="btn btn-s">Add tab</button>
       </form>
     </div>
@@ -90,14 +86,10 @@
               <input type="hidden" name="next" value="{{ tabs_next }}">
               <input type="hidden" name="group" value="{{ group.number }}">
               <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required value="{{ group.name }}"></label>
-              <fieldset class="tab-checks"><legend>Projects</legend>
-{% for key, name in tabs.projects %}
-                <label><input type="checkbox" name="projects" value="{{ key }}"{% if key in group.projects %} checked{% endif %}>{{ name }}</label>
-{% endfor %}
-              </fieldset>
+{% include "hometabs/_group_fields.html" with fid=group.number %}
               <button type="submit" name="op" value="group_edit" class="btn btn-s">Save</button>
             </form>
-            <form method="post" action="/tabs/" class="tab-group-delete" data-confirm="Delete the group {{ group.name }}? Its projects stay as they are.">
+            <form method="post" action="/tabs/" class="tab-group-delete" data-confirm="Delete the group {{ group.name }}? Its projects and repositories stay as they are.">
               {% csrf_token %}
               <input type="hidden" name="next" value="{{ tabs_next }}">
               <input type="hidden" name="group" value="{{ group.number }}">
