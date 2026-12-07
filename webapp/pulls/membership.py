@@ -116,6 +116,21 @@ class Listings:
         return any(project.forks for project in self.registry.projects)
 
 
+LISTINGS_ATTRIBUTE = "_listings"
+
+
+def listings_for(request, registry: Registry | None = None, gateway: Gateway | None = None):
+    """The Listings, loaded once per request: a list page and the tab bar's group forms
+    (hometabs.store.group_choices) both read them."""
+    cached = getattr(request, LISTINGS_ATTRIBUTE, None) if request is not None else None
+    if cached is not None:
+        return cached
+    listings = Listings.load(registry, gateway)
+    if request is not None:
+        setattr(request, LISTINGS_ATTRIBUTE, listings)
+    return listings
+
+
 def _members(chain: list[str], repo: str, listings: Listings) -> list[Member]:
     own = listings.listing(repo)
     if own:

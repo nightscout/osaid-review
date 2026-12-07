@@ -1,4 +1,7 @@
-"""The signed-in person's tabs, read for a page and saved after a change."""
+"""The signed-in person's tabs, read for a page and saved after a change, and the repositories a
+group can be made of."""
+
+from dataclasses import dataclass
 
 from django.http import HttpRequest
 
@@ -10,6 +13,33 @@ from .layout import Layout, resolve
 from .models import TabSettings
 
 CACHE_ATTRIBUTE = "_tab_layout"
+CHOICES_ATTRIBUTE = "_tab_repo_choices"
+
+
+@dataclass(frozen=True)
+class RepoChoice:
+    name: str  # "owner/name", as the project lists it now
+    projects: str  # the names of the projects that list it, for the picker to show
+
+
+@dataclass(frozen=True)
+class ProjectChoice:
+    key: str
+    name: str
+    repo_count: int  # how many repositories it brings into a group now
+
+
+@dataclass(frozen=True)
+class GroupChoices:
+    """What the group forms offer: every project, with how many repositories it brings in, and
+    every repository of any project, to pick one by one."""
+
+    projects: tuple[ProjectChoice, ...]
+    repos: tuple[RepoChoice, ...]
+
+    @property
+    def repo_names(self) -> list[str]:
+        return [r.name for r in self.repos]
 
 
 def _person(request: HttpRequest):
@@ -61,3 +91,34 @@ def reset(request: HttpRequest) -> None:
         TabSettings.objects.filter(user=person).delete()
     if hasattr(request, CACHE_ATTRIBUTE):
         delattr(request, CACHE_ATTRIBUTE)
+
+
+def group_choices(request: HttpRequest | None = None) -> GroupChoices:
+    """The projects and repositories the group forms offer, from the config and what discovery
+    last saved (never GitHub), worked out once per request."""
+    cached = getattr(request, CHOICES_ATTRIBUTE, None) if request is not None else None
+    if cached is not None:
+        return cached
+    # pulls lists the repositories; it imports hometabs, so it is imported here
+    from pulls.listing import repos_of
+    from pulls.membership import listings_for
+
+    registry = get_registry()
+    listings = listings_for(request, registry)
+    names: dict[str, str] = {}
+    listed_by: dict[str, list[str]] = {}
+    projects = []
+    for project in registry.projects:
+        entries = repos_of(project, listings)
+        projects.append(ProjectChoice(project.key, project.name, len(entries)))
+        for entry in entries:
+            key = entry.repo.lower()
+            names.setdefault(key, entry.repo)
+            listed_by.setdefault(key, []).append(project.name)
+    repos = tuple(
+        RepoChoice(names[key], ", ".join(listed_by[key])) for key in sorted(names, key=str.lower)
+    )
+    choices = GroupChoices(tuple(projects), repos)
+    if request is not None:
+        setattr(request, CHOICES_ATTRIBUTE, choices)
+    return choices

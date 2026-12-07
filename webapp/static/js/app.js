@@ -477,6 +477,35 @@ document.addEventListener("keydown", (event) => {
   search.select();
 });
 
+// The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
+const comboMarked = (text, words) => {
+  const lower = text.toLowerCase();
+  const hits = new Array(text.length).fill(false);
+  words.forEach((word) => {
+    let at = lower.indexOf(word);
+    while (word && at !== -1) {
+      for (let i = at; i < at + word.length; i++) hits[i] = true;
+      at = lower.indexOf(word, at + word.length);
+    }
+  });
+  const parts = document.createDocumentFragment();
+  let i = 0;
+  while (i < text.length) {
+    let j = i;
+    while (j < text.length && hits[j] === hits[i]) j++;
+    const piece = text.slice(i, j);
+    if (hits[i]) {
+      const mark = document.createElement("mark");
+      mark.textContent = piece;
+      parts.append(mark);
+    } else {
+      parts.append(piece);
+    }
+    i = j;
+  }
+  return parts;
+};
+
 // A <select data-combobox> becomes a box to type in: the options are listed under it, narrowed to
 // those with every typed word in them (the matches marked; those matching in the part after the
 // last "/" first), and chosen with the mouse or the arrow
@@ -540,34 +569,6 @@ document.querySelectorAll("select[data-combobox]").forEach((select) => {
   let shown = [];
   let active = -1;
 
-  // The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
-  const marked = (text, words) => {
-    const lower = text.toLowerCase();
-    const hits = new Array(text.length).fill(false);
-    words.forEach((word) => {
-      let at = lower.indexOf(word);
-      while (word && at !== -1) {
-        for (let i = at; i < at + word.length; i++) hits[i] = true;
-        at = lower.indexOf(word, at + word.length);
-      }
-    });
-    const parts = document.createDocumentFragment();
-    let i = 0;
-    while (i < text.length) {
-      let j = i;
-      while (j < text.length && hits[j] === hits[i]) j++;
-      const piece = text.slice(i, j);
-      if (hits[i]) {
-        const mark = document.createElement("mark");
-        mark.textContent = piece;
-        parts.append(mark);
-      } else {
-        parts.append(piece);
-      }
-      i = j;
-    }
-    return parts;
-  };
 
   // An "owner/name" option shows the owner quieter than the name
   const render = (option, words) => {
@@ -580,13 +581,13 @@ document.querySelectorAll("select[data-combobox]").forEach((select) => {
     if (slash > 0) {
       const owner = document.createElement("span");
       owner.className = "combo-owner";
-      owner.append(marked(option.text.slice(0, slash + 1), words));
+      owner.append(comboMarked(option.text.slice(0, slash + 1), words));
       const name = document.createElement("span");
       name.className = "combo-name";
-      name.append(marked(option.text.slice(slash + 1), words));
+      name.append(comboMarked(option.text.slice(slash + 1), words));
       item.append(owner, name);
     } else {
-      item.append(marked(option.text, words));
+      item.append(comboMarked(option.text, words));
     }
     return item;
   };
@@ -704,6 +705,251 @@ document.querySelectorAll("select[data-combobox]").forEach((select) => {
   });
 });
 
+// A <select multiple data-multicombo> (the repositories of a group, in the tab bar's forms)
+// becomes a box to type in with the picked options listed above it, each with a button that
+// takes it out. Typing narrows the list under the box to the options with every typed word in
+// them; the mouse, or the arrow keys and Enter, pick or unpick one, and the list stays open for
+// the next. Backspace in an empty box takes out the last one picked. The select stays in the form
+// (hidden) and is what is sent; without JavaScript it is the plain multiple select. The tab bar
+// is swapped after a drag, so the new one's selects are made boxes too (multiCombos).
+let multiComboCount = 0;
+const multiCombo = (select) => {
+  if (select.dataset.multicomboReady) return;
+  select.dataset.multicomboReady = "1";
+  const id = `mcombo-${++multiComboCount}`;
+  const options = Array.from(select.options).map((option, index) => ({
+    option,
+    value: option.value,
+    text: option.textContent.trim(),
+    meta: option.dataset.projects || "",
+    id: `${id}-${index}`,
+  }));
+
+  const box = document.createElement("div");
+  box.className = "mcombo";
+  const chips = document.createElement("ul");
+  chips.className = "mcombo-chips";
+  chips.setAttribute("aria-label", "Picked");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = `${id}-input`;
+  input.className = "mcombo-input";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", `${id}-list`);
+  const described = select.getAttribute("aria-describedby");
+  if (described) input.setAttribute("aria-describedby", described);
+  if (select.dataset.comboboxPlaceholder) input.placeholder = select.dataset.comboboxPlaceholder;
+  const popup = document.createElement("div");
+  popup.className = "combo-popup mcombo-popup";
+  popup.hidden = true;
+  const list = document.createElement("ul");
+  list.id = `${id}-list`;
+  list.className = "combo-list";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-multiselectable", "true");
+  const empty = document.createElement("p");
+  empty.className = "combo-empty";
+  empty.textContent = "Nothing matches.";
+  empty.hidden = true;
+  const status = document.createElement("span");
+  status.className = "sr-only";
+  status.setAttribute("aria-live", "polite");
+  popup.append(list, empty);
+  box.append(chips, input, popup, status);
+  select.hidden = true;
+  select.tabIndex = -1;
+  select.after(box);
+  const label = select.id && select.form?.querySelector(`label[for="${select.id}"]`);
+  if (label) label.htmlFor = input.id;
+
+  let shown = [];
+  let active = -1;
+  let words = [];
+
+  const drawChips = () => {
+    chips.replaceChildren(
+      ...options
+        .filter((o) => o.option.selected)
+        .map((o) => {
+          const chip = document.createElement("li");
+          chip.className = "mcombo-chip";
+          const name = document.createElement("span");
+          name.textContent = o.text;
+          name.title = o.meta ? `${o.text} (${o.meta})` : o.text;
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "mcombo-remove";
+          remove.dataset.value = o.value;
+          remove.setAttribute("aria-label", `Take out ${o.text}`);
+          remove.textContent = "×";
+          chip.append(name, remove);
+          return chip;
+        }),
+    );
+    chips.hidden = chips.children.length === 0;
+  };
+
+  const render = (o) => {
+    const item = document.createElement("li");
+    item.id = o.id;
+    item.className = "combo-option";
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(o.option.selected));
+    const text = document.createElement("span");
+    text.className = "mcombo-text";
+    const slash = o.text.lastIndexOf("/");
+    if (slash > 0) {
+      const owner = document.createElement("span");
+      owner.className = "combo-owner";
+      owner.append(comboMarked(o.text.slice(0, slash + 1), words));
+      const name = document.createElement("span");
+      name.className = "combo-name";
+      name.append(comboMarked(o.text.slice(slash + 1), words));
+      text.append(owner, name);
+    } else {
+      text.append(comboMarked(o.text, words));
+    }
+    item.append(text);
+    if (o.meta) {
+      const meta = document.createElement("span");
+      meta.className = "mcombo-meta";
+      meta.append(comboMarked(o.meta, words));
+      item.append(meta);
+    }
+    return item;
+  };
+
+  const setActive = (index) => {
+    const items = list.children;
+    if (active >= 0 && items[active]) items[active].classList.remove("is-active");
+    active = index;
+    if (active >= 0 && items[active]) {
+      items[active].classList.add("is-active");
+      items[active].scrollIntoView({ block: "nearest" });
+      input.setAttribute("aria-activedescendant", items[active].id);
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  };
+
+  // Every typed word in the repository's name or its projects' names; those with them all in the
+  // repository's own name (after the last "/") first
+  const filter = () => {
+    words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const haystack = (o) => `${o.text} ${o.meta}`.toLowerCase();
+    const name = (o) => o.text.slice(o.text.lastIndexOf("/") + 1).toLowerCase();
+    const found = options.filter((o) => words.every((word) => haystack(o).includes(word)));
+    const inName = (o) => words.every((word) => name(o).includes(word));
+    shown = words.length ? [...found.filter(inName), ...found.filter((o) => !inName(o))] : options.slice();
+    list.replaceChildren(...shown.map(render));
+    empty.hidden = shown.length > 0;
+    status.textContent = words.length ? `${shown.length} ${shown.length === 1 ? "match" : "matches"}` : "";
+    setActive(words.length && shown.length ? 0 : -1);
+  };
+
+  const open = () => {
+    if (!popup.hidden) return;
+    popup.hidden = false;
+    box.classList.add("is-open");
+    input.setAttribute("aria-expanded", "true");
+    filter();
+  };
+  const close = () => {
+    popup.hidden = true;
+    box.classList.remove("is-open");
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    status.textContent = "";
+  };
+  let quiet = false; // a focus that should not open the list
+  const toggle = (o, { list: keepList = true } = {}) => {
+    o.option.selected = !o.option.selected;
+    drawChips();
+    status.textContent = `${o.text} ${o.option.selected ? "added" : "taken out"}`;
+    if (input.value) {
+      input.value = "";
+      filter();
+    } else {
+      const item = document.getElementById(o.id);
+      if (item) item.setAttribute("aria-selected", String(o.option.selected));
+    }
+    quiet = !keepList;
+    input.focus();
+    quiet = false;
+  };
+
+  input.addEventListener("focus", () => {
+    if (!quiet) open();
+  });
+  input.addEventListener("click", open);
+  input.addEventListener("input", () => {
+    if (popup.hidden) open();
+    else filter();
+  });
+  input.addEventListener("blur", () => {
+    close();
+    input.value = "";
+  });
+  input.addEventListener("keydown", (event) => {
+    const count = shown.length;
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        if (popup.hidden) return open();
+        if (count) setActive(active < count - 1 ? active + 1 : 0);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        if (popup.hidden) return open();
+        if (count) setActive(active > 0 ? active - 1 : count - 1);
+        break;
+      case "Enter":
+        // picking, never sending the form, while the list is open
+        if (popup.hidden) return;
+        event.preventDefault();
+        if (active >= 0 && shown[active]) toggle(shown[active]);
+        break;
+      case "Escape":
+        if (popup.hidden) return;
+        event.preventDefault();
+        event.stopPropagation(); // the panel around it stays open
+        close();
+        break;
+      case "Backspace": {
+        if (input.value) return;
+        const last = options.filter((o) => o.option.selected).pop();
+        if (last) toggle(last);
+        break;
+      }
+      default:
+    }
+  });
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    event.preventDefault();
+    const item = event.target.closest(".combo-option");
+    const o = item && options.find((x) => x.id === item.id);
+    if (o) toggle(o);
+  });
+  list.addEventListener("mousemove", (event) => {
+    const item = event.target.closest(".combo-option");
+    const index = item ? Array.prototype.indexOf.call(list.children, item) : -1;
+    if (index >= 0 && index !== active) setActive(index);
+  });
+  chips.addEventListener("click", (event) => {
+    const button = event.target.closest(".mcombo-remove");
+    const o = button && options.find((x) => x.value === button.dataset.value);
+    if (o && o.option.selected) toggle(o, { list: false });
+  });
+  drawChips();
+};
+const multiCombos = (root) => root.querySelectorAll("select[data-multicombo]").forEach(multiCombo);
+multiCombos(document);
+
 // The tab bar over the pull request lists (hometabs) can be arranged by dragging: a tab along
 // the bar or a row in the caret's panel, to another place among the shown tabs, or into the
 // panel's Hidden list (or a hidden one out of it). The bar's tabs are dragged with a mouse or a
@@ -804,6 +1050,7 @@ document.querySelectorAll("select[data-combobox]").forEach((select) => {
       const freshMenu = fresh.querySelector("[data-tab-menu]");
       if (freshMenu && menu) freshMenu.open = menu.open;
       bar.replaceWith(document.adoptNode(fresh));
+      multiCombos(fresh);
     } catch {
       window.location.reload(); // the page as the server has it, whatever happened
     }

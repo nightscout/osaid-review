@@ -1,0 +1,16 @@
+{# What a group is made of, in the new group form and each group's edit form of the tab bar (_tabbar.html): whole projects, then single repositories of any project. Uses `tab_choices` (the hometabs context processor), `group` (the group being edited, or nothing) and `fid` (a word that keeps the ids of each form apart). Without JavaScript the repositories are a plain multiple select; app.js (select[data-multicombo]) makes it a box to type in, with the picked ones listed above it. #}
+        <fieldset class="tab-checks tab-projects" aria-describedby="tab-projects-hint-{{ fid }}"><legend>Projects</legend>
+          <p class="tab-hint" id="tab-projects-hint-{{ fid }}">A project brings in every one of its repositories, including any it gains later.</p>
+{% for project in tab_choices.projects %}
+          <label title="All {{ project.repo_count }} repositor{{ project.repo_count|pluralize:"y,ies" }} of {{ project.name }}"><input type="checkbox" name="projects" value="{{ project.key }}"{% if group and project.key in group.projects %} checked{% endif %}><span class="tab-check-name">{{ project.name }}</span><span class="tab-repo-count">all {{ project.repo_count }} repo{{ project.repo_count|pluralize }}</span></label>
+{% endfor %}
+        </fieldset>
+        <div class="tab-field tab-repos">
+          <label for="tab-repos-{{ fid }}">Repositories</label>
+          <p class="tab-hint" id="tab-repos-hint-{{ fid }}">Add single repositories from any project, alone or with the projects above.</p>
+          <select id="tab-repos-{{ fid }}" name="repos" multiple size="6" aria-describedby="tab-repos-hint-{{ fid }}" data-multicombo data-combobox-placeholder="Type to find a repository">
+{% for repo in tab_choices.repos %}
+            <option value="{{ repo.name }}" data-projects="{{ repo.projects }}"{% if group and repo.name in group.repos %} selected{% endif %}>{{ repo.name }}</option>
+{% endfor %}
+          </select>
+        </div>

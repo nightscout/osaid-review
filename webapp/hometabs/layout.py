@@ -29,6 +29,7 @@ ALL_PATH = "/all/"
 HOME_PATH = "/"
 MAX_GROUPS = 20
 MAX_GROUP_NAME = 40
+MAX_GROUP_REPOS = 50
 VERSION = 1
 
 
@@ -50,11 +51,17 @@ def group_id(number: int) -> str:
 
 @dataclass(frozen=True)
 class Group:
-    """A tab of the person's own: the pull requests of the projects they picked."""
+    """A tab of the person's own: the pull requests of the projects they picked (every repository
+    of each, as the project lists them now) and of the single repositories they picked
+    ("owner/name", as offered when they picked them)."""
 
     number: int
     name: str
     projects: tuple[str, ...]
+    repos: tuple[str, ...] = ()
+
+    def has_repo(self, repo: str) -> bool:
+        return repo.lower() in {r.lower() for r in self.repos}
 
 
 @dataclass(frozen=True)
@@ -152,7 +159,8 @@ class Saved:
                 continue
             seen_numbers.add(number)
             projects = tuple(dict.fromkeys(_strings(raw.get("projects"))))
-            groups.append(Group(number, name.strip()[:MAX_GROUP_NAME], projects))
+            repos = _repo_names(_strings(raw.get("repos")))[:MAX_GROUP_REPOS]
+            groups.append(Group(number, name.strip()[:MAX_GROUP_NAME], projects, repos))
         next_group = data.get("next_group")
         if not isinstance(next_group, int) or isinstance(next_group, bool):
             next_group = 1
@@ -174,7 +182,12 @@ class Saved:
             "known": sorted(self.known),
             "involved": sorted(self.involved),
             "groups": [
-                {"number": g.number, "name": g.name, "projects": list(g.projects)}
+                {
+                    "number": g.number,
+                    "name": g.name,
+                    "projects": list(g.projects),
+                    "repos": list(g.repos),
+                }
                 for g in self.groups
             ],
             "default": self.default,
@@ -190,6 +203,17 @@ def _strings(value: Any) -> list[str]:
     return [item for item in _list(value) if isinstance(item, str)]
 
 
+def _repo_names(names: Iterable[str]) -> tuple[str, ...]:
+    """The "owner/name" ones among `names`, each once whatever its case."""
+    kept: dict[str, str] = {}
+    for name in names:
+        name = name.strip()
+        owner, _, repo = name.partition("/")
+        if owner and repo and "/" not in repo and not any(c.isspace() for c in name):
+            kept.setdefault(name.lower(), name)
+    return tuple(kept.values())
+
+
 # ---------------------------------------------------------------- working out the tabs
 
 
@@ -202,7 +226,7 @@ def _every_tab(registry: Registry, groups: Iterable[Group]) -> list[Tab]:
     ]
     tabs += [Tab(p.key, p.name, project_path(p.key), "project") for p in registry.projects]
     for g in groups:
-        kept = Group(g.number, g.name, tuple(k for k in g.projects if k in keys))
+        kept = Group(g.number, g.name, tuple(k for k in g.projects if k in keys), g.repos)
         tabs.append(Tab(group_id(g.number), g.name, group_path(g.number), "group", kept))
     return tabs
 
@@ -269,9 +293,14 @@ def resolve(
 class Editor:
     """One change to a person's tabs, made on the tabs they see now; `saved()` is what to keep."""
 
-    def __init__(self, registry: Registry, layout: Layout) -> None:
+    def __init__(
+        self, registry: Registry, layout: Layout, repos: Iterable[str] | None = None
+    ) -> None:
+        """`repos`: every repository a group may pick, "owner/name" (those of every project, as
+        the tab form offers them); only needed to add or edit a group."""
         self.registry = registry
         self.layout = layout
+        self.repos = {name.lower(): name for name in repos or ()}
         self.shown = [t.id for t in layout.shown]
         self.groups = list(layout.groups)
         self.default = layout.default.id
@@ -321,7 +350,28 @@ class Editor:
             self.shown.append(tab_id)  # the tab the home page opens on is always shown
         self.default = tab_id
 
-    def _clean(self, name: str, projects: Iterable[str]) -> tuple[str, tuple[str, ...]]:
+    def _picked_repos(self, repos: Iterable[str], before: Group | None) -> tuple[str, ...]:
+        """The repositories picked, by the name offered for each. One no project lists any more
+        is dropped if the group had it already, and refused if it is new."""
+        kept = []
+        for name in _repo_names(repos):
+            known = self.repos.get(name.lower())
+            if known is not None:
+                kept.append(known)
+            elif before is None or not before.has_repo(name):
+                raise TabChangeError(f"{name} is not a repository of any project here.")
+        kept = list(dict.fromkeys(kept))
+        if len(kept) > MAX_GROUP_REPOS:
+            raise TabChangeError(f"Pick up to {MAX_GROUP_REPOS} repositories for a group.")
+        return tuple(kept)
+
+    def _clean(
+        self,
+        name: str,
+        projects: Iterable[str],
+        repos: Iterable[str] = (),
+        before: Group | None = None,
+    ) -> Group:
         name = " ".join(name.split())
         if not name:
             raise TabChangeError("Give the group a name.")
@@ -330,25 +380,26 @@ class Editor:
         keys = set(self.registry.project_keys)
         picked = set(projects)
         kept = tuple(k for k in self.registry.project_keys if k in picked and k in keys)
-        if not kept:
-            raise TabChangeError("Pick at least one project for the group.")
-        return name, kept
+        picked_repos = self._picked_repos(repos, before)
+        if not kept and not picked_repos:
+            raise TabChangeError("Pick at least one project or repository for the group.")
+        return Group(before.number if before else self.next_group, name, kept, picked_repos)
 
-    def add_group(self, name: str, projects: Iterable[str]) -> int:
+    def add_group(self, name: str, projects: Iterable[str], repos: Iterable[str] = ()) -> int:
         if len(self.groups) >= MAX_GROUPS:
             raise TabChangeError(f"You can have up to {MAX_GROUPS} groups.")
-        name, kept = self._clean(name, projects)
-        number = self.next_group
+        group = self._clean(name, projects, repos)
         self.next_group += 1
-        self.groups.append(Group(number, name, kept))
-        self.shown.append(group_id(number))
-        return number
+        self.groups.append(group)
+        self.shown.append(group_id(group.number))
+        return group.number
 
-    def edit_group(self, number: int, name: str, projects: Iterable[str]) -> None:
-        name, kept = self._clean(name, projects)
+    def edit_group(
+        self, number: int, name: str, projects: Iterable[str], repos: Iterable[str] = ()
+    ) -> None:
         for at, group in enumerate(self.groups):
             if group.number == number:
-                self.groups[at] = Group(number, name, kept)
+                self.groups[at] = self._clean(name, projects, repos, before=group)
                 return
         raise TabChangeError("That group no longer exists.")
 

@@ -18,6 +18,7 @@ from .layout import HOME_PATH, Editor, TabChangeError, group_path
 
 NOTICE_KEY = "tabs_notice"
 FETCH_HEADER = "fetch"
+GROUP_OPS = ("group_new", "group_edit")
 
 
 def _next(request: HttpRequest) -> str:
@@ -55,11 +56,16 @@ def _apply(request: HttpRequest, editor: Editor) -> str | None:
     elif op == "default":
         editor.make_default(tab)
     elif op == "group_new":
-        number = editor.add_group(form.get("name", ""), form.getlist("projects"))
+        number = editor.add_group(
+            form.get("name", ""), form.getlist("projects"), form.getlist("repos")
+        )
         return group_path(number)
     elif op == "group_edit":
         editor.edit_group(
-            _number(form.get("group", "")), form.get("name", ""), form.getlist("projects")
+            _number(form.get("group", "")),
+            form.get("name", ""),
+            form.getlist("projects"),
+            form.getlist("repos"),
         )
     elif op == "group_delete":
         editor.delete_group(_number(form.get("group", "")))
@@ -75,7 +81,9 @@ def edit(request: HttpRequest) -> HttpResponse:
     if request.POST.get("op") == "reset":
         store.reset(request)
     else:
-        editor = Editor(get_registry(), store.layout_for(request))
+        picks_repos = request.POST.get("op") in GROUP_OPS
+        repos = store.group_choices(request).repo_names if picks_repos else ()
+        editor = Editor(get_registry(), store.layout_for(request), repos)
         try:
             elsewhere = _apply(request, editor)
         except TabChangeError as error:
