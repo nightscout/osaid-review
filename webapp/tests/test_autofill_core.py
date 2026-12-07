@@ -108,10 +108,24 @@ def test_the_schema_has_every_field_a_submodule_sees_typed_as_its_control():
     assert reasons["properties"]["pump"] == {"type": "string", "maxLength": answer.REASON_MAX}
 
 
-def test_the_apps_own_repository_has_no_branch_field_and_the_other_pumps():
+def test_the_apps_own_repository_has_no_branch_field_and_every_pump():
     fields = answer.schema(form("nightscout/Trio", "root"))["properties"]["inputs"]["properties"]
     assert list(fields) == SIMULATOR_FIELDS  # the branch field is only_roles = ["other"]
-    assert fields["pump"]["enum"] == ["simulator", "pod-dash", "pod-o5"]
+    assert fields["pump"]["enum"] == ["simulator", "faketandem", "pod-dash", "pod-o5"]
+
+
+def test_the_facts_explain_every_pump_the_form_can_offer():
+    checked = []
+    for project in get_registry().projects:
+        for strategy in project.strategies:
+            if strategy.autofill is None or "pump" not in strategy.input_names():
+                continue
+            facts = Path(django_settings.BASE_DIR) / "config" / strategy.autofill.facts
+            text = facts.read_text()
+            for choice in strategy.field("pump").choices:
+                assert choice.label in text, (project.key, choice.label)
+            checked.append(project.key)
+    assert checked == ["trio", "loop"]
 
 
 def test_bool_and_number_and_branch_fields_and_choices_for_another_repository():

@@ -65,19 +65,31 @@ code are the authority on what changed; these facts say where it can be seen.
     start a bolus or temp basal from the pump, and make it refuse, delay, drop or disconnect a
     message. A pull request on TandemKit always runs on this pump. The app computes IOB with its own
     model, so it will not equal the pump's figure.
-  - Emulated Omnipod DASH or Omnipod 5: a pod emulated behind a stand-in for Bluetooth, driven by
-    OmnipodKit's real driver. Pairing, priming (about a minute), cannula insertion, the pod's
-    settings screens, deactivation and pod changes, faults (occlusion, empty reservoir, expiry),
-    alerts, low reservoir, pod age, and commands the pod never answers can be exercised. A bolus
-    runs at a real pod's pace, about 40 seconds per unit. It needs a LoopWorkspace whose OmnipodKit
-    looks for the emulator (next-dev has it).
+  - Emulated Omnipod DASH or Emulated Omnipod 5: a pod emulated behind a stand-in for Bluetooth,
+    driven by OmnipodKit's real driver. Pairing, priming (about a minute), cannula insertion, the
+    pod's settings screens, deactivation and pod changes, faults (occlusion, empty reservoir,
+    expiry), alerts, low reservoir, pod age, and commands the pod never answers can be exercised. A
+    bolus runs at a real pod's pace, about 40 seconds per unit. It needs a LoopWorkspace whose
+    OmnipodKit looks for the emulator (next-dev has it).
 - TandemKit hides features that are still being validated behind feature flags (Control-IQ Support
   is off by default). A flag that is off hides its feature entirely; the agent can turn one on when
   the steps say which.
 
 ## The form's choices
 
-- Pump: as above.
+- Pump: all four are offered for every repository, except that a pull request on TandemKit always
+  runs on the emulated Tandem pump. Pick the pump whose code the change runs through:
+  - A change in a pump's driver (TandemKit, OmnipodKit), or in Loop's code for one pump (its row in
+    the Add Pump list, a reading taken from its pump manager): that pump's emulator. The Pump
+    Simulator has none of that pump's code, so it cannot show the change.
+  - A change to Loop's own screens, treatments or algorithm that no driver touches: the Pump
+    Simulator, the quickest to set up. An emulated pump suits a change in how Loop handles what a
+    real driver reports (its alerts, reservoir, delivery errors).
+  - The emulated Tandem pump needs a build with TandemKit. For a pull request on LoopWorkspace
+    itself, check that code/.gitmodules at its head lists TandemKit. For one on a submodule, a
+    blank LoopWorkspace branch picks a branch that has it.
+  - A change to the Add Pump list or to a driver's setup needs that pump with "Agent pairs it",
+    since an already paired pump replaces the Add Pump row.
 - Pump setup (emulated pumps only):
   - Already paired: the run starts with the pump paired and running. The driver reports none of the
     pump's history from before it started.

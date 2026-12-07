@@ -5,13 +5,15 @@ Nothing here reaches GitHub or runs a test for real: in offline mode the stand-i
 run, and where a start is real (live-read) a runner is only asked about, never started."""
 
 import re
+from types import SimpleNamespace
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 
+from drivers import github_workflow
 from github.fixtures import Identity
 from osaid_review.localmode import LIVE_READ, OFFLINE
-from registry import get_registry
+from registry import get_registry, templates
 from registry.loader import load_text
 from registry.testing import CONNECTIONS
 from runs import execution
@@ -158,6 +160,49 @@ def test_the_shipped_harness_strategies_run_three_ways():
         assert command.driver == "command"
         assert command.options["setup"][0].endswith("gh repo clone jwoglom/trio-test-harness")
         assert strategy.fixed_inputs["app"] == key
+
+
+# Each name is what the run-name of the harness's <app>-e2e-tandemkit.yml makes of these inputs
+@pytest.mark.parametrize(
+    ("key", "inputs", "name"),
+    [
+        (
+            "trio",
+            {"trio": "https://github.com/nightscout/Trio/pull/1859"},
+            "Trio TandemKit: https://github.com/nightscout/Trio/pull/1859 (preseed)",
+        ),
+        (
+            "trio",
+            {"submodules": "LoopKit/LoopKit#12"},
+            "Trio TandemKit: feat/tandem + LoopKit/LoopKit#12 (preseed)",
+        ),
+        (
+            "trio",
+            {"submodules": "jwoglom/TandemKit#9004", "trio": "dev", "pump_setup": "walk"},
+            "Trio TandemKit: dev + jwoglom/TandemKit#9004 (walk)",
+        ),
+        (
+            "loop",
+            {"trio": "https://github.com/LoopKit/LoopWorkspace/pull/7"},
+            "Loop TandemKit: https://github.com/LoopKit/LoopWorkspace/pull/7 (preseed)",
+        ),
+        (
+            "loop",
+            {"submodules": "LoopKit/Loop#9010"},
+            "Loop TandemKit: feat/tandem-next-dev + LoopKit/Loop#9010 (preseed)",
+        ),
+    ],
+)
+def test_a_tandem_pump_run_is_found_by_the_name_the_harness_gives_it(key, inputs, name):
+    strategy = get_registry().project(key).strategy("simulator")
+    config = strategy.runner("actions").options
+    defaults = {f.input: str(f.default) for f in strategy.fields if f.default is not None}
+    chosen = {**inputs, "pump": "faketandem"}
+    file, sent, templates_ = github_workflow.plan(config, chosen, defaults)
+    assert file == f"{key}-e2e-tandemkit.yml"
+    run = SimpleNamespace(pk=1, strategy_snapshot={"input_defaults": defaults})
+    values = github_workflow._placeholder_values(run, {"inputs": sent}, config.get("rename"))
+    assert name in {templates.render(template, values) for template in templates_}
 
 
 # ---------------------------------------------------------------- which runners are offered

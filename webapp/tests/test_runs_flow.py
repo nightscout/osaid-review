@@ -68,8 +68,34 @@ def test_the_trio_branch_is_not_offered_for_the_root_repository(local_client):
         local_client.get("/pr/nightscout/Trio/9001/testing/new/?project=trio&strategy=simulator")
     )
     assert 'name="f_pump" value="simulator"' in html
-    assert 'value="faketandem"' not in html  # only TandemKit offers the emulated pump
     assert 'name="f_trio"' not in html
+
+
+def test_the_apps_own_pull_request_offers_every_pump(local_client):
+    trio = "/pr/nightscout/Trio/9001/"
+    html = body(local_client.get(trio + "testing/new/?project=trio&strategy=simulator"))
+    for pump in ("simulator", "faketandem", "pod-dash", "pod-o5"):
+        assert f'name="f_pump" value="{pump}"' in html, pump
+    assert 'data-show-if="{&quot;pump&quot;:[&quot;faketandem&quot;]}"' in html  # Pump history
+    response = post(
+        local_client, trio + "test/start/", **BASE, f_pump="faketandem", f_pump_setup="walk"
+    )
+    assert response.status_code == 302
+    assert only_run().inputs == {
+        "trio": "https://github.com/nightscout/Trio/pull/9001",
+        "app": "trio",
+        "pump": "faketandem",
+        "pump_setup": "walk",
+    }
+
+
+def test_a_submodule_other_than_tandemkit_offers_every_pump(local_client):
+    switch(local_client, "another-example")  # write access to LoopKit/LoopWorkspace
+    html = body(
+        local_client.get("/pr/LoopKit/Loop/9010/testing/new/?project=loop&strategy=simulator")
+    )
+    for pump in ("simulator", "faketandem", "pod-dash", "pod-o5"):
+        assert f'name="f_pump" value="{pump}"' in html, pump
 
 
 def test_loops_test_runs_the_harness_in_its_loop_mode(local_client):
