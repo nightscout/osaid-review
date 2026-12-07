@@ -57,7 +57,7 @@ type = "choice"
 default = "simulator"
 choices = [   # TandemKit's pull requests always run on the emulated Tandem pump: its only choice
   { value = "simulator",  label = "Pump Simulator",       except_repos = ["jwoglom/TandemKit"] },
-  { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
+  { value = "faketandem", label = "Emulated Tandem pump" },
   { value = "pod-dash",   label = "Emulated Omnipod DASH", except_repos = ["jwoglom/TandemKit"] },
   { value = "pod-o5",     label = "Emulated Omnipod 5",    except_repos = ["jwoglom/TandemKit"] },
 ]
@@ -156,6 +156,7 @@ match_run_name = [
 file = "trio-e2e-tandemkit.yml"
 inputs = ["pump_setup", "pump_scenario"]
 match_run_name = [
+  "Trio TandemKit: {inputs.trio} ({inputs.pump_setup})",
   "Trio TandemKit: feat/tandem + {inputs.submodules} ({inputs.pump_setup})",
   "Trio TandemKit: {inputs.trio} + {inputs.submodules} ({inputs.pump_setup})",
 ]
@@ -254,7 +255,7 @@ type = "choice"
 default = "simulator"
 choices = [   # TandemKit's pull requests always run on the emulated Tandem pump: its only choice
   { value = "simulator",  label = "Pump Simulator",       except_repos = ["jwoglom/TandemKit"] },
-  { value = "faketandem", label = "Emulated Tandem pump", only_repos = ["jwoglom/TandemKit"] },
+  { value = "faketandem", label = "Emulated Tandem pump" },
   { value = "pod-dash",   label = "Emulated Omnipod DASH", except_repos = ["jwoglom/TandemKit"] },
   { value = "pod-o5",     label = "Emulated Omnipod 5",    except_repos = ["jwoglom/TandemKit"] },
 ]
@@ -354,6 +355,7 @@ match_run_name = [
 file = "loop-e2e-tandemkit.yml"
 inputs = ["pump_setup", "pump_scenario"]
 match_run_name = [
+  "Loop TandemKit: {inputs.trio} ({inputs.pump_setup})",
   "Loop TandemKit: feat/tandem-next-dev + {inputs.submodules} ({inputs.pump_setup})",
   "Loop TandemKit: {inputs.trio} + {inputs.submodules} ({inputs.pump_setup})",
 ]
