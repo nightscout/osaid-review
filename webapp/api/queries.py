@@ -3,7 +3,10 @@ viewsets and the MCP server's tools (mcp.tools) both ask here, so they list and 
 
 `params` is any mapping of filter names to strings (a query string, or a tool's arguments made
 strings). A filter with a value it does not know raises DRF's ValidationError naming it.
-GitHubUnavailable passes through from the access check (`decisions`), the only read of GitHub.
+GitHubUnavailable passes through from the access check (`decisions`), the only read of GitHub
+that can fail a read. A run that is shown is brought up to date as its page brings it (`follow_run`
+and `follow_runs`): its driver is asked when the saved answer is stale, and one that cannot be
+reached leaves the saved state as it was.
 """
 
 from collections.abc import Mapping
@@ -23,6 +26,7 @@ from pulls.membership import Listings
 from pulls.models import PullRequest
 from registry import get_registry
 from runs import listing
+from runs import sync as run_sync
 from runs.models import TestRun
 
 from . import serializers
@@ -170,6 +174,19 @@ def run(pk: int) -> TestRun:
     if found is None:
         raise Http404("No such run.")
     return found
+
+
+def follow_run(run: TestRun) -> TestRun:
+    """Bring one run up to date as its page does: its driver is asked if the saved answer is
+    older than RUN_SYNC_SECONDS (where the background sync runs, it rarely is)."""
+    run_sync.follow(run)
+    return run
+
+
+def follow_runs(rows, request: HttpRequest | None = None) -> None:
+    """Bring a page of runs up to date as the Runs page does: the active ones whose saved answer
+    is older than RUN_LIST_SYNC_SECONDS, RUN_LIST_SYNC_MAX of them at most."""
+    run_sync.follow_active(list(rows), request)
 
 
 # ---------------------------------------------------------------- autofills

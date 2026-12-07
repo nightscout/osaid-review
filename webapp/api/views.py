@@ -1,7 +1,8 @@
 """The API's endpoints. The reads read the database (and the registry) through api.queries, which
 the MCP server's tools use too, and leave GitHub alone: the gate in front of them has already
-checked the person's access, as it does for every page. The writes are the pages' buttons,
-through the same code as the pages (api.writes)."""
+checked the person's access, as it does for every page. The one exception is a run that is
+shown, which is brought up to date as its page brings it (api.queries.follow_run). The writes are
+the pages' buttons, through the same code as the pages (api.writes)."""
 
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
@@ -76,8 +77,10 @@ class RunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     """Every run, newest first, as the runs page lists them: anyone signed in sees them all
     (api.queries.runs for the filters).
 
-    A run's state is what was saved when it was last checked (`checked_at`); its page, and the
-    page's runs/<id>/status.json, ask the driver for news.
+    A run's state is what was saved when it was last checked (`checked_at`). A thread in each
+    web worker checks the active runs every 30 seconds (runs.background); a read also asks the
+    driver about a run it shows whose saved state is stale, as the run page and the Runs page do
+    (api.queries.follow_run, follow_runs).
 
     POST /runs/preview/ is the confirm step, POST /runs/ the confirm page's Start button, and
     POST /runs/<id>/cancel/ the run page's Stop (api.writes)."""
@@ -102,6 +105,18 @@ class RunViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
         if self.action != "list":
             return queries.all_runs()
         return queries.runs(self.request.query_params, self.request.user)
+
+    def get_object(self):
+        run = super().get_object()
+        if self.action == "retrieve":
+            queries.follow_run(run)
+        return run
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        if page is not None and self.action == "list":
+            queries.follow_runs(page, self.request)
+        return page
 
 
 # ---------------------------------------------------------------- autofills

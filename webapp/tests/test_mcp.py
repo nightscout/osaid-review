@@ -16,6 +16,7 @@ from django.test import Client
 from django.utils import timezone
 
 from autofill import backends, runner
+from drivers.base import Status
 from github.fixtures import Identity
 from mcp import clients, tools
 from runs.models import AuditEvent, TestRun
@@ -675,6 +676,20 @@ def test_reads_go_through_the_apis_own_queries(connected):
     assert bad["isError"] is True and data(bad)["code"] == "invalid"
     assert data(mcp.call("list_autofills"))["count"] == 0
     assert mcp.call("get_run")["isError"] is True  # id is required
+
+
+def test_run_reads_ask_the_driver_about_a_stale_run(connected):
+    mcp = Mcp(connected["access_token"])
+    with scripted() as (driver, _):
+        driver.status = Status(state="completed", conclusion="success")
+        run = make_run(person("someone"), project_key="demo", strategy_key="s")
+        one = data(mcp.call("get_run", id=run.pk))
+        assert one["state"] == "completed" and one["checked_at"] is not None
+        assert driver.count("sync") == 1
+        other = make_run(person("someone"), project_key="demo", strategy_key="s")
+        rows = {row["id"]: row for row in data(mcp.call("list_runs"))["results"]}
+        assert rows[other.pk]["state"] == "completed"
+        assert driver.count("sync") == 2  # the first, just checked and ended, is not asked again
 
 
 def test_starting_a_test_takes_the_confirm_step(connected, dispatched):  # noqa: F811

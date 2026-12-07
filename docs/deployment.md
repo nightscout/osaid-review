@@ -353,6 +353,14 @@ Pages read the projects' pull requests from the database; they do not wait for G
   too when another one finished less than an interval ago. The Refresh button still reads the
   repositories shown, at once. `PULLS_BACKGROUND_SYNC=false` turns the thread off, and pages
   then read what is stale themselves, as `runserver` and the tests do.
+- **The active run sync** (`webapp/runs/background.py`): a second thread in each gunicorn worker
+  asks the driver of every queued or in-progress run every 30 seconds
+  (`RUN_BACKGROUND_SYNC_SECONDS`), so a run's saved state, which the API and the MCP tools read,
+  follows GitHub Actions even when nobody has its page open. It also gives up on a run stuck
+  "starting" and collects the result of a run seen completed. A run checked less than an interval
+  ago is not asked again, and one pass at a time runs, under a lease of its own
+  (`runs_sync:running_until`, at most 5 minutes). `RUN_BACKGROUND_SYNC=false` turns it off; the
+  pages, the API and the MCP tools still ask about the runs they show when their state is stale.
 - **GitHub sees at most 5 requests in flight** from a worker, from every thread together
   (`github.client.MAX_IN_FLIGHT`); the repositories are read by one pool of 5 threads per
   worker, kept for its life.

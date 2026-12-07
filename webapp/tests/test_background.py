@@ -189,7 +189,8 @@ def _databases(**env: str) -> dict:
 
 def test_postgres_gets_a_pool_of_connections_per_process():
     db = _databases(DATABASE_URL="postgres://u:p@db.invalid:5432/osaid")
-    assert db["OPTIONS"]["pool"]["max_size"] >= 11  # 4 request threads, 5 pool threads, sync
+    # 4 request threads, 5 pool threads, the pull request sync and the run sync
+    assert db["OPTIONS"]["pool"]["max_size"] >= 12
     assert db["CONN_MAX_AGE"] == 0  # Django refuses a pool with persistent connections
     assert db["CONN_HEALTH_CHECKS"] is True
 

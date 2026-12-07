@@ -159,8 +159,10 @@ Each is one branch in the code, so either answer needs a setting at most:
 - The limit check (one test at a time on this computer, per-person limit) is not atomic: two
   simultaneous starts can both pass. It becomes so with `select_for_update` on Postgres. GitHub
   Actions runs have no limit on how many go at once: GitHub queues them.
-- Results are collected when a run is first opened after it finishes; there is no background job,
-  so a run nobody opens before the strategy's files expire loses its report.
+- Results are collected by the background run sync (`webapp/runs/background.py`), within about
+  30 seconds of a run finishing, or when the run is opened first. Where that thread does not run
+  (`runserver`, `RUN_BACKGROUND_SYNC=false`), a run nobody opens before the strategy's files
+  expire loses its report.
 - An autofill runs in a process the web request starts, on the web server itself. A deployment
   with workers would call `autofill.runner.run_autofill(id)` from its task queue instead. A
   pending autofill whose process is gone is failed when its page is opened, but only on the
