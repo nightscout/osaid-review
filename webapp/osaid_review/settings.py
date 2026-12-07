@@ -43,6 +43,9 @@ INSTALLED_APPS = [
     "registry",
     "accounts",
     "pulls",
+    # Each person's tabs over the pull request lists: their order, the hidden ones, their own
+    # groups and the tab the home page opens on
+    "hometabs",
     "runs",
     "autofill",
     # Background tasks (autofill and agentic review): rows in each type's model, run by a
@@ -110,6 +113,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "accounts.context.local_mode",
                 "registry.context.project_bar",
+                "hometabs.context.tabs",
             ],
         },
     },

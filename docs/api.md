@@ -127,7 +127,7 @@ Lists come in pages of `PULLS_PAGE_SIZE` (50) unless `?page_size=` asks for anot
 ### Filters
 
 `/pulls/`: `project` (a key), `scope` (`all`, the default, or `yours`: the projects you are part of,
-as on the home page: you have write access to the root repository or are in an access team, or
+as in Your projects: you have write access to the root repository or are in an access team, or
 GitHub has asked you to review one of their pull requests), `repo` (`owner/name`, any case),
 `number`, `state` (`open`, the default, `closed` or `all`), `author`, `draft` (`true` or `false`),
 `all_branches` (`true` or `false`). With `project` or `scope=yours`, a submodule a project follows

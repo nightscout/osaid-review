@@ -1,8 +1,7 @@
 from django.http import HttpRequest
+from django.utils.functional import SimpleLazyObject
 
-from . import get_registry
-
-MINE_PATH = "/"  # your projects: the home page
+MINE_PATH = "/"  # the home page: the tab the person opens first (Your projects unless changed)
 ALL_PATH = "/all/"
 
 
@@ -11,14 +10,13 @@ def project_path(key: str) -> str:
 
 
 def project_bar(request: HttpRequest) -> dict:
-    """The entries of the project bar: yours (the projects you may start tests in, the home
-    page), all projects, then one per project. The page says which is current with
-    `project_bar_current` ("mine", "all", a project key)."""
-    entries = [
-        {"id": "mine", "label": "Your projects", "path": MINE_PATH},
-        {"id": "all", "label": "All projects", "path": ALL_PATH},
-    ]
-    entries += [
-        {"id": p.key, "label": p.name, "path": project_path(p.key)} for p in get_registry().projects
-    ]
-    return {"project_bar": entries}
+    """The entries of the project bar: the tabs the person shows, in their order (hometabs), each
+    with its address. With nobody signed in, every tab: Your projects, All projects, then one per
+    project. The page says which is current with `project_bar_current` ("mine", "all", a project
+    key, "g:<number>" for one of the person's groups)."""
+    from hometabs.store import layout_for
+
+    def entries() -> list[dict]:
+        return layout_for(request).shown_entries
+
+    return {"project_bar": SimpleLazyObject(entries)}

@@ -1,9 +1,12 @@
 // A form marked data-autosubmit submits as soon as a select or checkbox in it changes (the local
-// user switcher, the pull request filters). Without JavaScript, the form's own button does it.
-document.querySelectorAll("form[data-autosubmit]").forEach((form) => {
-  form.querySelectorAll("select, input[type=checkbox]").forEach((control) => {
-    control.addEventListener("change", () => form.requestSubmit());
-  });
+// user switcher, the pull request filters, the tab the home page opens on). Without JavaScript,
+// the form's own button does it. Delegated, so it keeps working after the tab bar is swapped.
+document.addEventListener("change", (event) => {
+  const control = event.target;
+  if (!(control instanceof HTMLSelectElement || control instanceof HTMLInputElement)) return;
+  if (control instanceof HTMLInputElement && control.type !== "checkbox") return;
+  const form = control.closest("form[data-autosubmit]");
+  if (form) form.requestSubmit();
 });
 
 // A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
@@ -700,3 +703,187 @@ document.querySelectorAll("select[data-combobox]").forEach((select) => {
     if (index >= 0 && index !== active) setActive(index);
   });
 });
+
+// The tab bar over the pull request lists (hometabs) can be arranged by dragging: a tab along
+// the bar or a row in the caret's panel, to another place among the shown tabs, or into the
+// panel's Hidden list (or a hidden one out of it). The bar's tabs are dragged with a mouse or a
+// pen; on a touch screen the bar scrolls, and the panel's grips drag instead. A drop posts the
+// new order of the shown tabs to /tabs/ as the panel's buttons do, and the answer, the tab bar
+// rendered afresh, is swapped in. Without JavaScript the panel's buttons do all of it.
+(() => {
+  const SLOP = 6; // pixels the pointer moves before a press becomes a drag
+  let drag = null;
+  let justDragged = false;
+
+  const barOf = (element) => element.closest("[data-tabbar]");
+  const shownIds = (bar) =>
+    [...bar.querySelectorAll('nav[data-tab-zone="shown"] > [data-tab]')].map((t) => t.dataset.tab);
+
+  function markFor(zone) {
+    const mark = document.createElement(zone.tagName === "OL" ? "li" : "span");
+    mark.className = "tab-mark";
+    mark.setAttribute("aria-hidden", "true");
+    return mark;
+  }
+
+  function place(zone, x, y) {
+    if (drag.zone !== zone) {
+      drag.mark.remove();
+      drag.mark = markFor(zone);
+      drag.zone = zone;
+    }
+    const across = zone.dataset.axis === "x";
+    let before = null;
+    for (const item of zone.querySelectorAll(":scope > [data-tab]")) {
+      if (item === drag.item) continue;
+      const box = item.getBoundingClientRect();
+      if ((across ? x : y) < (across ? box.left + box.width / 2 : box.top + box.height / 2)) {
+        before = item;
+        break;
+      }
+    }
+    if (drag.mark.nextSibling !== before || drag.mark.parentNode !== zone) {
+      zone.insertBefore(drag.mark, before);
+    }
+  }
+
+  function begin() {
+    drag.started = true;
+    drag.item.classList.add("tab-dragging");
+    drag.bar.classList.add("is-dragging");
+    document.body.classList.add("tab-drag-active");
+    drag.ghost = document.createElement("div");
+    drag.ghost.className = "tab-ghost";
+    drag.ghost.textContent = drag.item.dataset.label || drag.id;
+    document.body.append(drag.ghost);
+    const menu = drag.bar.querySelector("[data-tab-menu]");
+    if (menu) menu.open = true; // so the Hidden list is there to drop on
+  }
+
+  function end() {
+    if (!drag) return;
+    drag.item.classList.remove("tab-dragging");
+    drag.bar.classList.remove("is-dragging");
+    document.body.classList.remove("tab-drag-active");
+    drag.ghost?.remove();
+    drag.mark?.remove();
+    drag = null;
+  }
+
+  function order() {
+    const ids = shownIds(drag.bar).filter((id) => id !== drag.id);
+    if (drag.zone.dataset.tabZone === "hidden") return ids;
+    let at = 0;
+    for (const child of drag.zone.children) {
+      if (child === drag.mark) break;
+      if (child.dataset.tab && child.dataset.tab !== drag.id) at += 1;
+    }
+    ids.splice(at, 0, drag.id);
+    return ids;
+  }
+
+  async function save(bar, ids) {
+    const menu = bar.querySelector("[data-tab-menu]");
+    const body = new FormData();
+    body.set("csrfmiddlewaretoken", bar.querySelector("input[name=csrfmiddlewaretoken]").value);
+    body.set("op", "order");
+    body.set("order", ids.join(","));
+    body.set("current", bar.dataset.current || "");
+    body.set("next", bar.dataset.next || "/");
+    try {
+      const response = await fetch("/tabs/", {
+        method: "POST",
+        body,
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "fetch" },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const fresh = page.querySelector("[data-tabbar]");
+      if (!fresh) throw new Error("no tab bar in the answer");
+      const freshMenu = fresh.querySelector("[data-tab-menu]");
+      if (freshMenu && menu) freshMenu.open = menu.open;
+      bar.replaceWith(document.adoptNode(fresh));
+    } catch {
+      window.location.reload(); // the page as the server has it, whatever happened
+    }
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || drag) return;
+    const item = event.target.closest("[data-tab-zone] > [data-tab]");
+    if (!item || !barOf(item)) return;
+    if (event.target.closest("button, input, select, summary")) return;
+    if (event.pointerType === "touch" && !event.target.closest(".tab-grip")) return;
+    drag = {
+      item,
+      bar: barOf(item),
+      id: item.dataset.tab,
+      x: event.clientX,
+      y: event.clientY,
+      pointer: event.pointerId,
+      started: false,
+      zone: null,
+      mark: document.createElement("span"),
+    };
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    if (!drag.started) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < SLOP) return;
+      begin();
+    }
+    event.preventDefault();
+    drag.ghost.style.left = `${event.clientX}px`;
+    drag.ghost.style.top = `${event.clientY}px`;
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    const zone = under?.closest("[data-tab-zone]");
+    if (zone && barOf(zone) === drag.bar) place(zone, event.clientX, event.clientY);
+  });
+
+  document.addEventListener("pointerup", (event) => {
+    if (!drag || event.pointerId !== drag.pointer) return;
+    if (!drag.started || !drag.zone) {
+      const started = drag.started;
+      end();
+      if (started) {
+        justDragged = true;
+        setTimeout(() => {
+          justDragged = false;
+        }, 0);
+      }
+      return;
+    }
+    const bar = drag.bar;
+    const before = shownIds(bar);
+    const ids = order();
+    if (drag.zone === drag.item.parentElement) drag.zone.insertBefore(drag.item, drag.mark);
+    end();
+    justDragged = true;
+    setTimeout(() => {
+      justDragged = false;
+    }, 0);
+    if (ids.length && ids.join(",") !== before.join(",")) save(bar, ids);
+  });
+
+  document.addEventListener("pointercancel", end);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && drag) end();
+  });
+  // A link is draggable by the browser itself, which would take the pointer away
+  document.addEventListener("dragstart", (event) => {
+    if (event.target instanceof Element && barOf(event.target)) event.preventDefault();
+  });
+  // The click that ends a drag does not follow the tab's link
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!justDragged) return;
+      justDragged = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+})();

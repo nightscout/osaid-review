@@ -47,6 +47,7 @@ RESERVED = frozenset(
         "api",
         "authorize",
         "favicon.ico",
+        "g",
         "healthz",
         "local",
         "login",
@@ -63,6 +64,7 @@ RESERVED = frozenset(
         "search",
         "static",
         "strategies",
+        "tabs",
         "token",
         "tokens",
     }

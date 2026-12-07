@@ -123,7 +123,14 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
   - `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
-**Your projects** (`/`, the home page; `/mine/` goes there)
+**Your tabs** (the bar over every pull request list). Each person arranges their own; nobody else's changes.
+- [ ] As `example-dev`, who has never changed anything: Your projects (★, the home page opens on it) and Trio. The caret on the right lists the hidden ones: All projects and the other projects. As `sample-contributor`: Your projects, Trio and Nocturne.
+- [ ] Drag a tab along the bar with the mouse, or drag it into the open caret panel's Hidden list; drag a hidden one back up. The order is kept after a reload. On a phone (or without JavaScript), the panel's ↑ ↓, Hide and Show buttons do the same; the panel's grips drag by touch.
+- [ ] "Opens first" in the panel: choose Loop and `/` shows Loop's pull requests, its tab marked ★; Your projects is then at `/mine/`.
+- [ ] `+`: a name and some projects make a tab of your own at `/g/<number>/`, listing their pull requests (as Your projects does, with or without a test); Edit and Delete it under "Your groups" in the panel. Another person gets "not found" at its address.
+- [ ] A hidden tab's page (open `/all/`) still shows its tab, in italics, while you are on it. "Reset to the usual tabs" goes back to the start.
+
+**Your projects** (`/` unless you chose another tab to open first, and always `/mine/`)
 - [ ] The pull requests of every repository of the projects you are part of (write access to the root, an access team, or asked to review one of their pull requests), and no others, test or no test: as `example-dev`, Trio's; switch to `another-example` for Loop's. The filters, the sort and the pages work as on `/all/`.
 - [ ] "Show all branches": a submodule a project follows on a branch (`branch =` in the root's `.gitmodules`) lists only its pull requests into that branch; the toggle adds the rest. Repositories are named in full (`owner/name`) on every page.
 - [ ] Pages: with `PULLS_PAGE_SIZE=3` in `.env`, `/` shows three rows, "Page 1 of …" and Next; Next keeps the filters and the sort in its address.
