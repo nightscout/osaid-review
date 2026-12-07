@@ -6,6 +6,7 @@ the Agentic review tab, the Agentic reviews card on the Overview)."""
 import json
 import os
 import re
+import shutil
 import stat
 from datetime import UTC, datetime
 from pathlib import Path
@@ -102,13 +103,14 @@ def test_the_image_provides_every_tool_a_review_runs():
     assert "os-aid-review-kit/templates" in runtime  # the rules and configuration they use
     # what install.py installs, at pinned versions, each archive checked against a written SHA-256
     text = INSTALL.read_text()
-    for tool in ("trufflehog", "trivy"):
+    for tool in ("trufflehog", "trivy", "swiftlint"):
         for arch in ("amd64", "arm64"):
             found = re.search(
                 rf'\("{tool}", "linux", "{arch}"\): \(\s*f?"(https://github\.com/[^"]+)",\s*"([0-9a-f]{{64}})"',
                 text,
             )
             assert found, f"{tool} linux {arch} is not pinned with a SHA-256"
+    assert 'archive.open("swiftlint-static")' in text  # the binary that needs no Swift toolchain
     assert '"--download-db-only"' in text  # Trivy's database, while the image is built
     assert '"--require-hashes"' in text and '":all:"' in text  # Semgrep: hash-pinned wheels only
     pins = [line for line in SEMGREP_REQUIREMENTS.read_text().splitlines() if "==" in line]
@@ -147,6 +149,68 @@ def test_the_installed_tools_really_run(tmp_path, settings):
     if (REAL / "trivy-cache" / "db" / "trivy.db").is_file():
         trivy = checks.trivy(tmp_path, code, files)
         assert trivy["result"] in ("pass", "fail") and "failed" not in trivy["detail"], trivy
+
+
+SARIF_NOTHING = '{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "f"}}, "results": []}]}'
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git")
+def test_lintgate_finds_swiftlint_in_the_tools_folder_not_only_on_path(tmp_path, monkeypatch):
+    """The image installs swiftlint in REVIEW_TOOLS_DIR/bin, which is not on the server's PATH; the
+    kit's lintgate looks for it by name, so the tools run with that folder ahead of PATH."""
+    folder = Path(django_settings.REVIEW_TOOLS_DIR)
+    calls = tmp_path / "swiftlint-calls"
+    swiftlint = folder / "bin" / "swiftlint"
+    swiftlint.parent.mkdir(parents=True)
+    swiftlint.write_text(f"#!/bin/sh\necho \"$@\" >> {calls}\necho '{SARIF_NOTHING}'\n")
+    swiftlint.chmod(0o755)
+    monkeypatch.setenv("PATH", os.path.dirname(shutil.which("git")))  # no swiftlint on PATH
+    assert checks.tool_env(tmp_path)["PATH"].split(os.pathsep)[0] == str(folder / "bin")
+    code = tmp_path / "code"
+    (code / "Sources").mkdir(parents=True)
+    (code / "Sources" / "a.swift").write_text("let a = 1\nlet b = 2\n")
+    (code / ".swiftlint.yml").write_text("only_rules:\n  - trailing_whitespace\n")
+    files = [
+        FileChange(
+            "Sources/a.swift", "", "modified", 1, 0, "@@ -1 +1,2 @@\n let a = 1\n+let b = 2\n"
+        )
+    ]
+    tiers = tmp_path / "tiers.toml"
+    tiers.write_text(prompt.exempt_toml(kit.preset("default")))
+    found = checks.lint(tmp_path, code, files, tiers)
+    assert found["result"] == "pass" and "not installed" not in found["detail"], found
+    ran = calls.read_text()
+    assert "lint --quiet --reporter sarif --config .swiftlint.yml" in ran and "a.swift" in ran
+
+
+@pytest.mark.skipif(
+    shutil.which("git") is None or not (REAL / "bin" / "swiftlint").exists(),
+    reason="swiftlint is not installed here (python deploy/tools/install.py, on Linux)",
+)
+def test_the_installed_swiftlint_counts_only_the_findings_a_change_adds(tmp_path, settings):
+    settings.REVIEW_TOOLS_DIR = REAL
+    # a trailing semicolon already there is not this change's; the trailing whitespace it adds is
+    before = "let a = 1;\n"
+    after = "let a = 1;\nlet b = 2 \n"
+    code = tmp_path / "code"
+    (code / "Sources").mkdir(parents=True)
+    (code / "Sources" / "a.swift").write_text(after)
+    (code / ".swiftlint.yml").write_text(
+        "only_rules:\n  - trailing_whitespace\n  - trailing_semicolon\n"
+    )
+    files = [
+        FileChange(
+            "Sources/a.swift", "", "modified", 1, 0, "@@ -1 +1,2 @@\n let a = 1;\n+let b = 2 \n"
+        )
+    ]
+    assert checks.reverse_patch(after, files[0].patch) == before
+    tiers = tmp_path / "tiers.toml"
+    tiers.write_text(prompt.exempt_toml(kit.preset("default")))
+    found = checks.lint(tmp_path, code, files, tiers)
+    assert found["result"] == "fail", found
+    assert [(f["path"], f["line"], f["rule"]) for f in found["found"]] == [
+        ("Sources/a.swift", 2, "swiftlint trailing_whitespace")
+    ], found
 
 
 # ---------------------------------------------------------------- the tests entry: the CI

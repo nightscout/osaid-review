@@ -4,6 +4,9 @@ pinned versions, each download checked against a SHA-256 written here (never one
 
     <dir>/bin/trufflehog      TruffleHog, from its GitHub release
     <dir>/bin/trivy           Trivy, from its GitHub release
+    <dir>/bin/swiftlint       SwiftLint's fully static Linux binary (swiftlint-static in its GitHub
+                              release), for the kit's lintgate; on Linux only (on macOS, Homebrew's
+                              swiftlint on PATH is used)
     <dir>/semgrep/            a virtualenv of its own with Semgrep, from semgrep-requirements.txt
                               (hash-pinned, wheels only), and <dir>/bin/semgrep linking to it
     <dir>/trivy-cache/db/     Trivy's vulnerability database, downloaded here once, so a review
@@ -28,6 +31,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +39,7 @@ TOP = HERE.parent.parent
 
 TRUFFLEHOG = "3.100.0"
 TRIVY = "0.76.2"
+SWIFTLINT = "0.65.1"
 SEMGREP_REQUIREMENTS = HERE / "semgrep-requirements.txt"
 
 # (tool, os, arch) -> (url, sha256), from each release's own checksums file
@@ -71,8 +76,18 @@ DOWNLOADS = {
         f"https://github.com/aquasecurity/trivy/releases/download/v{TRIVY}/trivy_{TRIVY}_macOS-ARM64.tar.gz",
         "ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8",
     ),
+    # SwiftLint publishes no checksums file: these are its release archives' SHA-256s, which GitHub
+    # shows beside each asset on the release page
+    ("swiftlint", "linux", "amd64"): (
+        f"https://github.com/realm/SwiftLint/releases/download/{SWIFTLINT}/swiftlint_linux_amd64.zip",
+        "caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d",
+    ),
+    ("swiftlint", "linux", "arm64"): (
+        f"https://github.com/realm/SwiftLint/releases/download/{SWIFTLINT}/swiftlint_linux_arm64.zip",
+        "9ffa52f478e6d8eb485d37d14715ffac90abc81c58f3370d598bf75be05605f8",
+    ),
 }
-VERSIONS = {"trufflehog": TRUFFLEHOG, "trivy": TRIVY}
+VERSIONS = {"trufflehog": TRUFFLEHOG, "trivy": TRIVY, "swiftlint": SWIFTLINT}
 
 
 def where() -> tuple[str, str]:
@@ -126,6 +141,36 @@ def install_binary(tool: str, bin_dir: Path) -> None:
         with open(partial, "wb") as out:
             shutil.copyfileobj(source, out)
     partial.chmod(0o755)
+    partial.replace(target)
+
+
+def install_swiftlint(bin_dir: Path) -> None:
+    """The release's swiftlint-static, as bin/swiftlint (the name lintgate runs). It needs no
+    libraries, so it runs in the slim image; the few rules that need SourceKit are left out and
+    named once on stderr. The release's other binary, swiftlint, needs a Swift toolchain."""
+    system, _arch = where()
+    if system != "linux":
+        say("swiftlint: on macOS, Homebrew's swiftlint on PATH is used (brew install swiftlint)")
+        return
+    target = bin_dir / "swiftlint"
+    if target.exists() and SWIFTLINT in _version_of(target):
+        say(f"swiftlint {SWIFTLINT} is there")
+        return
+    url, sha256 = DOWNLOADS[("swiftlint", *where())]
+    say(f"swiftlint {SWIFTLINT}: downloading and checking {url.rsplit('/', 1)[1]}")
+    data = _download(url, sha256)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        try:
+            source = archive.open("swiftlint-static")
+        except KeyError:
+            raise SystemExit("install.py: no swiftlint-static in its release archive") from None
+        partial = target.with_suffix(".partial")
+        with source, open(partial, "wb") as out:
+            shutil.copyfileobj(source, out)
+    partial.chmod(0o755)
+    if SWIFTLINT not in _version_of(partial):
+        partial.unlink()
+        raise SystemExit(f"install.py: swiftlint-static {SWIFTLINT} does not run here")
     partial.replace(target)
 
 
@@ -200,6 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     bin_dir.mkdir(parents=True, exist_ok=True)
     install_binary("trufflehog", bin_dir)
     install_binary("trivy", bin_dir)
+    install_swiftlint(bin_dir)
     install_semgrep(folder, bin_dir)
     if not args.no_db:
         download_db(folder, args.refresh_db)

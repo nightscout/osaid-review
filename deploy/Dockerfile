@@ -50,9 +50,10 @@ os.chmod("/claude", 0o755)
 PY
 
 # --- review tools: the static tools agentic review runs (webapp/reviews/checks.py) ---------
-# Semgrep (its own virtualenv, hash-pinned wheels), TruffleHog and Trivy (release archives checked
-# against the SHA-256s pinned in install.py), and Trivy's vulnerability database, downloaded here
-# so that a review never downloads it: it is as fresh as the image (each deploy builds a new one).
+# Semgrep (its own virtualenv, hash-pinned wheels), TruffleHog, Trivy and SwiftLint's static binary
+# (release archives checked against the SHA-256s pinned in install.py), and Trivy's vulnerability
+# database, downloaded here so that a review never downloads it: it is as fresh as the image (each
+# deploy builds a new one).
 FROM ${PYTHON_IMAGE} AS tools
 COPY deploy/tools/install.py deploy/tools/semgrep-requirements.txt /src/deploy/tools/
 RUN python /src/deploy/tools/install.py /opt/review-tools
@@ -91,8 +92,9 @@ COPY --from=build /src/staticfiles ./staticfiles
 COPY manage.py ./
 COPY webapp ./webapp
 # The review kit's parts that agentic review reads (webapp/reviews/kit.py): its review and lint
-# scripts, tier presets, rules and tool configuration. The linters lintgate would run (ruff, biome,
-# ktlint, detekt, swiftlint) are not installed: a review says which were "not run".
+# scripts, tier presets, rules and tool configuration. Of the linters lintgate would run, swiftlint
+# is in /opt/review-tools/bin (reviews put it ahead of PATH); ruff, biome, ktlint and detekt are not
+# installed, and a review says which were "not run".
 COPY os-aid-review-kit/kit/review.py os-aid-review-kit/kit/lintgate.py ./os-aid-review-kit/kit/
 COPY os-aid-review-kit/templates ./os-aid-review-kit/templates
 COPY deploy/gunicorn.conf.py deploy/entrypoint.sh ./deploy/

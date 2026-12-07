@@ -22,10 +22,10 @@ reads configuration from it that could make a tool run something:
   only with a database already in REVIEW_TRIVY_CACHE_DIR; results only for changed files.
 
 The tools are found by reviews.tools: in REVIEW_TOOLS_DIR (deploy/tools/install.py's pinned
-versions), else on PATH.
+versions, swiftlint among them on Linux), else on PATH.
 
-Each tool gets REVIEW_TOOL_SECONDS, an environment of PATH, HOME (in the work folder) and the locale
-only, and no tokens.
+Each tool gets REVIEW_TOOL_SECONDS, an environment of PATH (REVIEW_TOOLS_DIR's bin/ ahead of the
+server's), HOME (in the work folder) and the locale only, and no tokens.
 """
 
 import hashlib
@@ -66,9 +66,11 @@ def _check(name: str, result: str, detail: str, found: Iterable[dict] = ()) -> d
 def tool_env(work: Path) -> dict[str, str]:
     home = work / "tool-home"
     home.mkdir(parents=True, exist_ok=True)
-    env = {name: os.environ[name] for name in ("PATH", "LANG", "LC_ALL") if name in os.environ}
+    env = {name: os.environ[name] for name in ("LANG", "LC_ALL") if name in os.environ}
     env.update(
         {
+            # the tools folder first: lintgate finds swiftlint there by name
+            "PATH": tools.search_path(os.environ.get("PATH", "")),
             "HOME": str(home),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
