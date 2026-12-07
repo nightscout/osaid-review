@@ -172,8 +172,8 @@ The Agentic review tab of a pull request has an automated review of its head com
 `os-aid-review-kit/`: its tier presets, its static checks with its own rules where the tools are
 installed, a model's fresh-context review with findings labelled important, nit or pre-existing,
 and a record in the kit's shape with the human review pending. It runs no pull request code; its
-tests entry is the pull request's own CI. The tools (Semgrep, TruffleHog, Trivy and its database)
-are pinned in `deploy/tools/install.py`, which the image runs and `run_local_gh.sh` and
+tests entry is the pull request's own CI. The tools (Semgrep, TruffleHog, Trivy and its database,
+and SwiftLint on Linux) are pinned in `deploy/tools/install.py`, which the image runs and `run_local_gh.sh` and
 `run_local_testdata.sh` run into `.tools/`. See [docs/agentic-review.md](docs/agentic-review.md).
 
 ## Configuration

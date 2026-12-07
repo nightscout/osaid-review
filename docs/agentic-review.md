@@ -173,10 +173,15 @@ minute, and after that it checks the versions and moves on.
 | Semgrep | 1.186.0 | PyPI, into a virtualenv of its own (`<folder>/semgrep`, linked from `bin/semgrep`) | `deploy/tools/semgrep-requirements.txt`: every package hash-pinned, wheels only |
 | TruffleHog | 3.100.0 | its GitHub release archive | the SHA-256 written in `install.py`, from the release's checksums |
 | Trivy | 0.76.2 | its GitHub release archive | the same |
+| SwiftLint | 0.65.1 | its GitHub release archive's `swiftlint-static`, as `bin/swiftlint`; Linux only | the SHA-256 written in `install.py`: SwiftLint publishes no checksums file, so it is the archive's digest, which GitHub shows beside the asset |
 | Trivy's vulnerability database | as of the install | `trivy image --download-db-only` into `<folder>/trivy-cache` | Trivy's own download |
 | git | Debian bookworm's | apt, in the image only | Debian's signatures |
 
-The archives are pinned for Linux (amd64, arm64) and macOS (Apple silicon, Intel).
+The archives are pinned for Linux (amd64, arm64) and macOS (Apple silicon, Intel), SwiftLint's for
+Linux only: on macOS, install it with Homebrew (`brew install swiftlint`) and a review finds it on
+PATH. `swiftlint-static` needs no Swift toolchain, so it runs in the slim image; the few SwiftLint
+rules that need SourceKit are left out, and it names each once on stderr. The kit's lintgate looks
+for its linters by name, so each tool runs with the folder's `bin/` ahead of PATH.
 
 Semgrep has its own virtualenv because of its dependencies. It would resolve alongside the app's
 today, but it pins several of them tightly (click, structlog, tomli, OpenTelemetry, mcp), which
@@ -191,7 +196,7 @@ To update a tool, change its version and SHA-256s in `install.py` (from the rele
 file), or Semgrep's pin in `deploy/tools/semgrep.in`, then compile it again with the command at the
 top of `semgrep-requirements.txt`.
 
-lintgate's linters (ruff, biome, ktlint, detekt, swiftlint) are not installed. A review names a
-language whose linter is missing as not run. `manage.py check` and `check_config` warn when a tool
+Of lintgate's linters, only swiftlint is installed (on Linux); ruff, biome, ktlint and detekt are
+not. A review names a language whose linter is missing as not run. `manage.py check` and `check_config` warn when a tool
 above is missing.
 
