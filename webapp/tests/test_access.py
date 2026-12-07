@@ -299,6 +299,8 @@ def test_rules_are_only_ever_evaluated_on_the_projects_repository_or_team(
         ("permission", "Nascence-Biomed/rockit", DEV, None),
         ("permission", "open-source-aid/guidelines", DEV, None),
         ("permission", "nightscout/ESP-Sim", DEV, None),
+        ("permission", "jwoglom/faketandem", DEV, None),
+        ("permission", "LoopKit/pod", DEV, None),
     ]
     # example-dev owns example-dev/nocturne and so administers it; that changed nothing above
     assert gw.repo_permission("example-dev/nocturne", DEV, None) == "admin"

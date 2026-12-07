@@ -20,7 +20,10 @@ def test_the_shipped_config_passes(capsys):
     assert "nocturne: Nocturne" in out
     assert "rockit: Rockit, root Nascence-Biomed/rockit, 0 strategies (none)" in out
     assert "unifiedaid: UnifiedAID, root open-source-aid/guidelines, 0 strategies (none)" in out
-    assert "simulators: Simulators, root nightscout/ESP-Sim, 0 strategies (none)" in out
+    assert (
+        "simulators: Simulators, root nightscout/ESP-Sim, 0 strategies (none), 3 access rules"
+        in out
+    )
     assert "OK: 6 projects, 2 connections" in out
 
 

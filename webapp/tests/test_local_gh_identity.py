@@ -90,15 +90,13 @@ def github_says(mocked, login=ME):
         f"{API}/repos/open-source-aid/guidelines",
         json={"full_name": "open-source-aid/guidelines", "permissions": {"pull": True}},
     )
-    mocked.get(
-        f"{API}/repos/nightscout/ESP-Sim/collaborators/{login}/permission",
-        json={"message": "Must have push access to view collaborator permission."},
-        status=403,
-    )
-    mocked.get(
-        f"{API}/repos/nightscout/ESP-Sim",
-        json={"full_name": "nightscout/ESP-Sim", "permissions": {"pull": True}},
-    )
+    for repo in ("nightscout/ESP-Sim", "jwoglom/faketandem", "LoopKit/pod"):
+        mocked.get(
+            f"{API}/repos/{repo}/collaborators/{login}/permission",
+            json={"message": "Must have push access to view collaborator permission."},
+            status=403,
+        )
+        mocked.get(f"{API}/repos/{repo}", json={"full_name": repo, "permissions": {"pull": True}})
 
 
 @pytest.fixture
@@ -154,6 +152,8 @@ def test_someone_github_lets_in_nowhere_is_refused_and_stays_signed_in(
         "Nascence-Biomed/rockit",
         "open-source-aid/guidelines",
         "nightscout/ESP-Sim",
+        "jwoglom/faketandem",
+        "LoopKit/pod",
     ):
         mocked.get(f"{API}/repos/{repo}/collaborators/{ME}/permission", status=403, json={})
         mocked.get(f"{API}/repos/{repo}", json={"permissions": {"pull": True}})
