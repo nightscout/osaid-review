@@ -4,12 +4,13 @@ it neither writes nor asks GitHub about pull requests. The invented fixtures onl
 import pytest
 
 from accounts import middleware
+from drivers.base import Status
 from github import GitHubUnavailable
 from pulls import background
 from pulls.models import PullRequest
-from runs.models import COMPLETED
+from runs.models import COMPLETED, QUEUED
 from tests.autofill_helpers import make_autofill, person
-from tests.follow_helpers import make_run
+from tests.follow_helpers import make_pull, make_run, scripted, synced
 from tests.pulls_helpers import Spy, discover, gateway_from, shipped_data, switch
 
 API = "/api/v1/"
@@ -210,6 +211,28 @@ def test_one_run_says_what_was_asked_and_keeps_its_internals(api):
     assert "driver_state" not in one and "inputs" not in one
     assert {"options", "field_values", "instructions", "steps", "summary"} <= set(one)
     get(api, "runs/999999/", 404)
+
+
+def test_a_run_read_asks_its_driver_when_the_saved_state_is_stale(api):
+    """As the run page does: a run that ended while nobody looked is shown as ended."""
+    with scripted() as (driver, _):
+        driver.status = Status(state=COMPLETED, conclusion="failure")
+        run = synced(make_run(person("example-dev"), state=QUEUED), 25)
+        one = get(api, f"runs/{run.pk}/")
+        assert one["state"] == COMPLETED and one["checked_at"] is not None
+        assert driver.count("sync") == 1
+        get(api, f"runs/{run.pk}/")  # just checked: not asked again
+        assert driver.count("sync") == 1
+
+
+def test_a_list_of_runs_asks_about_its_stale_active_runs(api):
+    with scripted() as (driver, _):
+        driver.status = Status(state=COMPLETED, conclusion="success")
+        old = synced(make_run(person("example-dev"), make_pull(number=9301)), 90)
+        fresh = synced(make_run(person("example-dev"), make_pull(number=9302)), 10)
+        rows = {row["id"]: row for row in get(api, "runs/")["results"]}
+        assert [call[1] for call in driver.calls if call[0] == "sync"] == [old.pk]
+        assert rows[old.pk]["state"] == COMPLETED and rows[fresh.pk]["state"] == QUEUED
 
 
 # ---------------------------------------------------------------- autofills

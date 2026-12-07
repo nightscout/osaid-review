@@ -42,8 +42,9 @@ def post_fork(server, worker):
 
 
 # Each worker starts its own threads (one started before the fork would not survive it): the push
-# of its Prometheus metrics to Cockpit (osaid_review.metrics), with a last push as it exits, and
-# the background sync of the pull requests (pulls.background).
+# of its Prometheus metrics to Cockpit (osaid_review.metrics), with a last push as it exits, the
+# background sync of the pull requests (pulls.background) and that of the active runs
+# (runs.background).
 def post_worker_init(worker):
     from django.conf import settings
 
@@ -60,6 +61,12 @@ def post_worker_init(worker):
     from pulls import background
 
     background.start()
+
+    # The active test runs, asked about every 30 seconds, so the API and the MCP tools, which read
+    # only the database, see a run end soon after it does (runs.background). One pass at a time.
+    from runs import background as runs_background
+
+    runs_background.start()
 
 
 def worker_exit(server, worker):

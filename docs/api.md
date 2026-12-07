@@ -100,9 +100,13 @@ Every error is `{"detail": "...", "code": "..."}`, with the page's own sentence 
 ## Reading
 
 The reads use only the database, as the pages do where the background sync runs: no read asks
-GitHub about a pull request or a driver about a run. A pull request list is as fresh as the last
-sync (every 5 minutes) or the last Refresh. A run's state is what was saved when it was last
-checked (`checked_at`); its page, and `/runs/<id>/status.json`, ask the driver for news.
+GitHub about a pull request. A pull request list is as fresh as the last sync (every 5 minutes)
+or the last Refresh. A run's state is what was saved when it was last checked (`checked_at`). A
+thread in each web worker checks every active run every 30 seconds (`RUN_BACKGROUND_SYNC_SECONDS`),
+and a read asks the driver about a run it shows whose saved state is stale, as the pages do:
+`/runs/<id>/` when it is older than 20 seconds (`RUN_SYNC_SECONDS`), and `/runs/` for the active
+runs of the page older than 60 seconds (`RUN_LIST_SYNC_SECONDS`), at most 10 per request. A
+driver that cannot be reached leaves the saved state as it was.
 
 Lists come in pages of `PULLS_PAGE_SIZE` (50) unless `?page_size=` asks for another size (at most
 200). Use `?page=N`:

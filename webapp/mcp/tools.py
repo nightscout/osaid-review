@@ -88,19 +88,21 @@ def run(tool: Tool, request: HttpRequest, args: dict) -> Answer:
 # ---------------------------------------------------------------- reads
 
 
-def _paged(found, shape, args: dict) -> Answer:
+def _paged(found, shape, args: dict, prepare: Callable[[list], None] | None = None) -> Answer:
     page = queries.number(args, "page") or 1
     size = min(queries.number(args, "page_size") or settings.PULLS_PAGE_SIZE, MAX_PAGE)
     paginator = Paginator(found, max(size, 1))
     try:
-        rows = paginator.page(page)
+        rows = list(paginator.page(page).object_list)
     except EmptyPage:
         return 404, {"detail": "There is no such page.", "code": "not_found"}
+    if prepare is not None:
+        prepare(rows)
     return 200, {
         "count": paginator.count,
         "page": page,
         "pages": paginator.num_pages,
-        "results": shape(rows.object_list, many=True).data,
+        "results": shape(rows, many=True).data,
     }
 
 
@@ -152,11 +154,13 @@ def get_pull_request(request, args) -> Answer:
 
 def list_runs(request, args) -> Answer:
     found = queries.runs(_strings(args, RUN_FILTERS), request.user)
-    return _paged(found, shapes.RunSerializer, args)
+    return _paged(
+        found, shapes.RunSerializer, args, lambda rows: queries.follow_runs(rows, request)
+    )
 
 
 def get_run(request, args) -> Answer:
-    return 200, shapes.RunDetailSerializer(queries.run(_id(args))).data
+    return 200, shapes.RunDetailSerializer(queries.follow_run(queries.run(_id(args)))).data
 
 
 def list_autofills(request, args) -> Answer:
@@ -309,7 +313,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "get_run",
         "Get a test run",
-        "One run: what was asked, its steps, verdict, summary and report link. Its state is as of "
+        "One run: what was asked, its steps, verdict, summary and report link. An active run is "
+        "checked with its driver first if its saved state is stale; its state is as of "
         "checked_at.",
         ID,
         get_run,

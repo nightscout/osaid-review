@@ -142,7 +142,7 @@ if _db["ENGINE"] == "django.db.backends.postgresql" and env.bool("DB_POOL", defa
     _db["CONN_MAX_AGE"] = 0  # the pool keeps them; Django refuses both
     _db.setdefault("OPTIONS", {})["pool"] = {
         "min_size": env.int("DB_POOL_MIN_SIZE", default=1),
-        # gunicorn's threads, the pull request pool's 5, the background sync, and room
+        # gunicorn's threads, the pull request pool's 5, the pull request and run syncs, and room
         "max_size": env.int("DB_POOL_MAX_SIZE", default=12),
         "timeout": env.float("DB_POOL_TIMEOUT", default=10.0),  # waiting for a free one
         "max_idle": env.float("DB_POOL_MAX_IDLE", default=300.0),  # an idle one is closed after
@@ -336,11 +336,17 @@ LOCAL_RUNS = env.bool("LOCAL_RUNS", default=False)
 LOCAL_RUNS_DIR = Path(env.str("LOCAL_RUNS_DIR", default=str(DATA_DIR / "local-runs")))
 
 # Following a run: how old a run's saved state may be before a page asks its driver again. A run
-# page and its status.json use the first; a list of runs uses the second, and checks at most
-# RUN_LIST_SYNC_MAX runs per request.
+# page, its status.json, the API's /runs/<id>/ and the get_run tool use the first; a list of runs
+# (the pages', the API's and list_runs') uses the second, and checks at most RUN_LIST_SYNC_MAX
+# runs per request.
 RUN_SYNC_SECONDS = env.int("RUN_SYNC_SECONDS", default=20)
 RUN_LIST_SYNC_SECONDS = env.int("RUN_LIST_SYNC_SECONDS", default=60)
 RUN_LIST_SYNC_MAX = env.int("RUN_LIST_SYNC_MAX", default=10)
+# A thread in each web worker asks the drivers of the active runs this often (runs.background), so
+# a run's saved state, which the API and the MCP tools read, is never much older than this. Off:
+# only the pages, the API and the MCP tools ask, for the runs they show.
+RUN_BACKGROUND_SYNC = env.bool("RUN_BACKGROUND_SYNC", default=True)
+RUN_BACKGROUND_SYNC_SECONDS = env.int("RUN_BACKGROUND_SYNC_SECONDS", default=30)
 
 # Autofill: an agent that reads a pull request and its code and fills in a strategy's form for the
 # person to check (autofill/). AUTOFILL_BACKEND is auto, claude, fake or off. Auto: the stand-in

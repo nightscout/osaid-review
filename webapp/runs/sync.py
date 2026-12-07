@@ -1,8 +1,11 @@
 """Following a run: asking its driver where it has got to, and keeping the answer on its row.
 
-No webhook and no background job. A page that shows a run (or a list of runs) calls `follow`,
-which asks the driver only when the saved answer is older than the page's limit, saves what the
-driver says, and, the first time it sees the run completed, collects its result (results.py).
+No webhook. A thread in each web worker calls `follow` for every active run every
+RUN_BACKGROUND_SYNC_SECONDS (runs.background), so the saved state of a run nobody is looking at
+still moves. A page that shows a run (or a list of runs), the API and the MCP tools call `follow`
+(or `follow_active`) too, which asks the driver only when the saved answer is older than the
+read's limit, saves what the driver says, and, the first time it sees the run completed, collects
+its result (results.py).
 
 A driver that cannot be reached (GitHub down, a bad answer) leaves the saved state as it was; the
 page says "Could not check just now". A run is never failed or started again because of that, and
