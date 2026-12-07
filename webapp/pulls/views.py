@@ -12,6 +12,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts.access import project_decisions
 from github import GitHubUnavailable, NotFound, get_gateway
+from hometabs.layout import ALL, MINE, group_id
+from hometabs.store import layout_for
 from registry import describe, get_registry, repo_names
 
 from . import background, listing, repositories, sync, text
@@ -82,34 +84,92 @@ def pull_list(request: HttpRequest, key: str | None = None) -> HttpResponse:
     project with no test adds nothing to a worklist, so `/all/` leaves its rows out (its own
     page lists them). `/all/` still reads its repositories, so that search finds their pull
     requests."""
-    registry = get_registry()
     if key is None:
-        projects = list(registry.projects)
-    else:
-        try:
-            projects = [registry.project(key)]
-        except KeyError:
-            raise Http404("No such project.") from None
-    return _list_page(
-        request,
-        projects,
-        tested=projects if key else [p for p in projects if p.strategies],
-        current=key or "all",
-        only_tested=key is None,
-        empty=(
-            "No open pull requests in the projects with a test set up."
-            if key is None
-            else "No open pull requests."
-        ),
-    )
+        return _everything(request, ALL)
+    return _project(request, key, key)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def home(request: HttpRequest) -> HttpResponse:
+    """The home page (`/`): the tab the person opens first (hometabs), Your projects unless they
+    chose another. The address stays `/`; the tab is marked as the current one."""
+    tab = layout_for(request).default
+    if tab.kind == "group" and tab.group is not None:
+        return _group(request, tab.group, tab.id)
+    if tab.kind == "project":
+        return _project(request, tab.id, tab.id)
+    if tab.id == ALL:
+        return _everything(request, ALL)
+    return _yours(request)
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
 def mine(request: HttpRequest) -> HttpResponse:
-    """Your projects, the home page (`/`): the open pull requests of every repository of each
-    project you are part of, and of nothing else: you are in one of its access teams or have
-    write access to its root (as decided at sign-in and kept in the session), or GitHub has
-    asked you to review one of its pull requests (listing.your_projects)."""
+    """Your projects (`/mine/`, and the home page unless the person chose another tab)."""
+    return _yours(request)
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def group_list(request: HttpRequest, number: int) -> HttpResponse:
+    """One of the person's own groups (`/g/<number>/`): the open pull requests of the projects
+    they put in it. Nobody else's groups are found here."""
+    group = layout_for(request).group(number)
+    if group is None:
+        raise Http404("No such group.")
+    return _group(request, group, group_id(number))
+
+
+def _everything(request: HttpRequest, current: str) -> HttpResponse:
+    projects = list(get_registry().projects)
+    return _list_page(
+        request,
+        projects,
+        tested=[p for p in projects if p.strategies],
+        current=current,
+        only_tested=True,
+        empty="No open pull requests in the projects with a test set up.",
+    )
+
+
+def _project(request: HttpRequest, key: str, current: str) -> HttpResponse:
+    try:
+        projects = [get_registry().project(key)]
+    except KeyError:
+        raise Http404("No such project.") from None
+    return _list_page(
+        request,
+        projects,
+        tested=projects,
+        current=current,
+        only_tested=False,
+        empty="No open pull requests.",
+    )
+
+
+def _group(request: HttpRequest, group, current: str) -> HttpResponse:
+    """A group lists every pull request of its projects, as Your projects does: one with no test
+    set up shows as View only."""
+    registry = get_registry()
+    projects = [p for p in registry.projects if p.key in group.projects]
+    return _list_page(
+        request,
+        projects,
+        tested=projects,
+        current=current,
+        only_tested=False,
+        empty=(
+            "No open pull requests in this group."
+            if projects
+            else "This group has no projects left: edit it from the tab menu."
+        ),
+    )
+
+
+def _yours(request: HttpRequest) -> HttpResponse:
+    """Your projects: the open pull requests of every repository of each project you are part
+    of, and of nothing else: you are in one of its access teams or have write access to its root
+    (as decided at sign-in and kept in the session), or GitHub has asked you to review one of its
+    pull requests (listing.your_projects)."""
     registry = get_registry()
     try:
         decisions = project_decisions(request)
@@ -118,7 +178,7 @@ def mine(request: HttpRequest) -> HttpResponse:
             request,
             "pulls/list.html",
             {
-                **_list_context(request, "mine"),
+                **_list_context(request, MINE),
                 "notice": f"{UNREACHABLE} Your projects are not listed.",
             },
         )
@@ -127,7 +187,7 @@ def mine(request: HttpRequest) -> HttpResponse:
         request,
         yours,
         tested=yours,
-        current="mine",
+        current=MINE,
         only_tested=False,
         empty=(
             "No open pull requests in your projects."

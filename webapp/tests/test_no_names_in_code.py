@@ -10,6 +10,7 @@ DIRECTORIES = (
     "accounts",
     "github",
     "pulls",
+    "hometabs",
     "runs",
     "registry",
     "drivers",

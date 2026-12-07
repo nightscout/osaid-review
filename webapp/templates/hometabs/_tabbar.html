@@ -1,0 +1,120 @@
+{# The person's tabs over the pull request lists (hometabs). Uses `tabs` (the hometabs context processor), `project_bar_current` and `tabs_next` (the page to come back to). Every change is a form posted to /tabs/; app.js adds dragging, which posts the same form and swaps this block for the answer. #}
+<div class="tabbar" data-tabbar data-current="{{ project_bar_current }}" data-next="{{ tabs_next }}">
+  <nav class="pr-tabs tab-list" aria-label="Projects" data-tab-zone="shown" data-axis="x">
+{% for entry in tabs.shown_entries %}
+    <a data-tab="{{ entry.id }}" data-label="{{ entry.label }}"{% if entry.default %} data-default title="Opens first"{% endif %} href="{{ entry.path }}"{% if entry.id == project_bar_current %} class="here" aria-current="page"{% endif %}>{{ entry.label }}</a>
+{% endfor %}
+{% for entry in tabs.hidden_entries %}{% if entry.id == project_bar_current %}
+    <a data-visiting title="A hidden tab: show it from the tab menu" href="{{ entry.path }}" class="here" aria-current="page">{{ entry.label }}</a>
+{% endif %}{% endfor %}
+  </nav>
+  <details class="tab-pop tab-new">
+    <summary class="tab-btn" title="New group of projects"><span aria-hidden="true">+</span><span class="sr-only">New group of projects</span></summary>
+    <div class="tab-panel">
+      <form method="post" action="/tabs/" class="tab-group-form">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ tabs_next }}">
+        <input type="hidden" name="op" value="group_new">
+        <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required></label>
+        <fieldset class="tab-checks"><legend>Projects</legend>
+{% for key, name in tabs.projects %}
+          <label><input type="checkbox" name="projects" value="{{ key }}">{{ name }}</label>
+{% endfor %}
+        </fieldset>
+        <button type="submit" class="btn btn-s">Add tab</button>
+      </form>
+    </div>
+  </details>
+  <details class="tab-pop tab-menu" data-tab-menu>
+    <summary class="tab-btn" title="Hidden tabs and tab settings"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Hidden tabs and tab settings</span>{% if tabs.hidden %}<span class="tab-count">{{ tabs.hidden|length }}</span>{% endif %}</summary>
+    <div class="tab-panel tab-panel-wide">
+{% if tabs_notice %}
+      <p class="banner warn tab-notice" role="alert">{{ tabs_notice }}</p>
+{% endif %}
+      <p class="tab-panel-h">Shown <span class="muted">drag to reorder</span></p>
+      <ol class="tab-rows" data-tab-zone="shown" data-axis="y">
+{% for entry in tabs.shown_entries %}
+        <li data-tab="{{ entry.id }}" data-label="{{ entry.label }}">
+          <span class="tab-grip" aria-hidden="true">&#8942;&#8942;</span>
+          <span class="tab-row-name">{% if entry.default %}<span class="tab-star" title="Opens first">&#9733;</span> {% endif %}{{ entry.label }}</span>
+          <form method="post" action="/tabs/" class="tab-row-acts">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ tabs_next }}">
+            <input type="hidden" name="tab" value="{{ entry.id }}">
+            <button type="submit" name="op" value="up" class="tab-act"{% if entry.first %} disabled{% endif %} title="Move left"><span aria-hidden="true">&uarr;</span><span class="sr-only">Move {{ entry.label }} left</span></button>
+            <button type="submit" name="op" value="down" class="tab-act"{% if entry.last %} disabled{% endif %} title="Move right"><span aria-hidden="true">&darr;</span><span class="sr-only">Move {{ entry.label }} right</span></button>
+            <button type="submit" name="op" value="hide" class="tab-act tab-act-word"{% if tabs.only_one_shown %} disabled title="Keep at least one tab shown"{% endif %}>Hide<span class="sr-only"> {{ entry.label }}</span></button>
+          </form>
+        </li>
+{% endfor %}
+      </ol>
+      <p class="tab-panel-h">Hidden <span class="muted">drag a tab here to hide it</span></p>
+      <ol class="tab-rows tab-rows-hidden" data-tab-zone="hidden" data-axis="y">
+{% for entry in tabs.hidden_entries %}
+        <li data-tab="{{ entry.id }}" data-label="{{ entry.label }}">
+          <span class="tab-grip" aria-hidden="true">&#8942;&#8942;</span>
+          <a class="tab-row-name" href="{{ entry.path }}">{{ entry.label }}</a>
+          <form method="post" action="/tabs/" class="tab-row-acts">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ tabs_next }}">
+            <input type="hidden" name="tab" value="{{ entry.id }}">
+            <button type="submit" name="op" value="show" class="tab-act tab-act-word">Show<span class="sr-only"> {{ entry.label }}</span></button>
+          </form>
+        </li>
+{% empty %}
+        <li class="tab-rows-empty muted">Nothing hidden</li>
+{% endfor %}
+      </ol>
+      <form method="post" action="/tabs/" class="tab-default" data-autosubmit>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ tabs_next }}">
+        <input type="hidden" name="op" value="default">
+        <label class="tool-select"><span>Opens first</span>
+          <select name="tab">
+{% for entry in tabs.shown_entries %}
+            <option value="{{ entry.id }}"{% if entry.default %} selected{% endif %}>{{ entry.label }}</option>
+{% endfor %}
+          </select>
+        </label>
+        <noscript><button type="submit" class="btn quiet btn-s">Save</button></noscript>
+      </form>
+{% if tabs.groups %}
+      <p class="tab-panel-h">Your groups</p>
+      <ul class="tab-groups">
+{% for group in tabs.groups %}
+        <li>
+          <details>
+            <summary><span class="tab-row-name">{{ group.name }}</span> <span class="linkbtn">Edit</span></summary>
+            <form method="post" action="/tabs/" class="tab-group-form">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ tabs_next }}">
+              <input type="hidden" name="group" value="{{ group.number }}">
+              <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required value="{{ group.name }}"></label>
+              <fieldset class="tab-checks"><legend>Projects</legend>
+{% for key, name in tabs.projects %}
+                <label><input type="checkbox" name="projects" value="{{ key }}"{% if key in group.projects %} checked{% endif %}>{{ name }}</label>
+{% endfor %}
+              </fieldset>
+              <button type="submit" name="op" value="group_edit" class="btn btn-s">Save</button>
+            </form>
+            <form method="post" action="/tabs/" class="tab-group-delete" data-confirm="Delete the group {{ group.name }}? Its projects stay as they are.">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ tabs_next }}">
+              <input type="hidden" name="group" value="{{ group.number }}">
+              <button type="submit" name="op" value="group_delete" class="linkbtn tab-danger">Delete group</button>
+            </form>
+          </details>
+        </li>
+{% endfor %}
+      </ul>
+{% endif %}
+{% if tabs.saved %}
+      <form method="post" action="/tabs/" class="tab-reset">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ tabs_next }}">
+        <button type="submit" name="op" value="reset" class="linkbtn">Reset to the usual tabs</button>
+      </form>
+{% endif %}
+    </div>
+  </details>
+</div>

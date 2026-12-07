@@ -1008,3 +1008,67 @@ body:has(.list-search) .app-search-key { display: none; }
   .combo { flex: 1; }
   .combo-popup { left: -1px; right: -1px; width: auto; }
 }
+
+/* The tabs over the pull request lists (hometabs): the person's shown tabs, then + (a new group)
+   and the caret (hidden tabs and the tab settings), each opening a panel under it */
+.tabbar { display: flex; align-items: center; gap: 0 6px; min-width: 0; }
+.tabbar .tab-list { min-width: 0; }
+.tab-star { color: var(--accent); font-size: 11px; }
+.tab-list [data-default]::before { content: "\2605"; color: var(--accent); font-size: 11px; }
+.tab-list [data-visiting] { font-style: italic; }
+.tab-pop { position: relative; flex: none; }
+.tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px;
+  color: var(--muted); font: 600 17px/1 var(--sans); cursor: pointer; list-style: none; user-select: none; }
+.tab-btn::-webkit-details-marker { display: none; }
+.tab-btn:hover, .tab-pop[open] > .tab-btn { color: var(--ink); background: var(--sunken); }
+.tab-btn .ico { width: 16px; height: 16px; }
+.tab-btn .tab-count { font-size: 11px; }
+.tab-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 10px;
+  width: 280px; max-width: calc(100vw - 24px); max-height: 75vh; overflow-y: auto; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); font-weight: 400; }
+.tab-panel-wide { width: 320px; }
+.tab-panel-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0;
+  font: 650 var(--t-meta)/1.3 var(--sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.tab-panel-h .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.tab-rows { list-style: none; display: flex; flex-direction: column; gap: 2px; min-height: 36px; margin: 0; padding: 2px; border: 1px dashed transparent; border-radius: 6px; }
+.tab-rows-hidden { border-color: var(--line-strong); }
+.tab-rows > li { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 0; border-radius: 5px; }
+.tab-rows > li:hover { background: var(--sunken); }
+.tab-rows > .tab-rows-empty { justify-content: center; padding: 6px; }
+.tab-rows-empty:hover { background: none; }
+.tab-grip { padding: 4px 6px; color: var(--muted); letter-spacing: -3px; cursor: grab; touch-action: none; user-select: none; }
+.tab-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 14px; }
+a.tab-row-name { text-decoration: none; }
+a.tab-row-name:hover { text-decoration: underline; }
+.tab-row-acts { display: flex; gap: 2px; margin: 0; }
+.tab-act { min-width: 26px; height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent;
+  color: var(--muted); font: 600 13px/1 var(--sans); cursor: pointer; }
+.tab-act:hover:not([disabled]) { color: var(--ink); border-color: var(--line-strong); }
+.tab-act[disabled] { opacity: .35; cursor: default; }
+.tab-act-word { color: var(--accent); }
+.tab-default { margin: 0; }
+.tab-notice { margin: 0; }
+.tab-group-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 0; }
+.tab-field { display: flex; flex-direction: column; gap: 4px; align-self: stretch; font-size: 13px; font-weight: 600; }
+.tab-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; align-self: stretch; margin: 0; padding: 0; border: 0; font-size: 14px; }
+.tab-checks legend { margin-bottom: 4px; padding: 0; font-size: 13px; font-weight: 600; }
+.tab-checks label { display: flex; align-items: center; gap: 6px; }
+.tab-groups { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; }
+.tab-groups summary { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; list-style: none; }
+.tab-groups summary::-webkit-details-marker { display: none; }
+.tab-groups details[open] { padding-bottom: 8px; }
+.tab-group-delete { margin: 6px 0 0; }
+.tab-danger { color: var(--bad); }
+.tab-reset { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
+/* Dragging: the tab being moved fades, a line shows where it would land, its name follows the pointer */
+.tab-dragging { opacity: .4; }
+.tab-mark { flex: none; border-radius: 2px; background: var(--accent); list-style: none; }
+.tab-list .tab-mark { width: 3px; height: 20px; align-self: center; margin: 0 -13.5px; }
+.tab-rows .tab-mark { height: 3px; margin: -2.5px 4px; padding: 0; }
+.tab-ghost { position: fixed; z-index: 50; padding: 4px 10px; border: 1px solid var(--accent); border-radius: 6px; background: var(--surface);
+  color: var(--ink); font: 600 13px/1.4 var(--sans); box-shadow: 0 4px 12px rgb(0 0 0 / 18%); pointer-events: none; transform: translate(-50%, -130%); }
+.tabbar.is-dragging .tab-rows-hidden { border-color: var(--accent); background: var(--accent-soft); }
+.tab-drag-active, .tab-drag-active * { cursor: grabbing !important; user-select: none; }
+@media (max-width: 760px) {
+  .tabbar { flex: 1; }
+}

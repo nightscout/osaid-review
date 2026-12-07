@@ -11,11 +11,7 @@
       </div>
     </div>
     <div class="pr-tabbar">
-      <nav class="pr-tabs" aria-label="Projects">
-{% for entry in project_bar %}
-        <a href="{{ entry.path }}"{% if entry.id == project_bar_current %} class="here" aria-current="page"{% endif %}>{{ entry.label }}</a>
-{% endfor %}
-      </nav>
+{% include "hometabs/_tabbar.html" with tabs_next=request.get_full_path %}
       <form method="post" class="list-refresh">
         {% csrf_token %}
         <span class="muted">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>

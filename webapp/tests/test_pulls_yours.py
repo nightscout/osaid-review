@@ -51,9 +51,12 @@ def test_every_project_is_at_all(local_client, spy):
     assert 'aria-current="page">All projects</a>' in everything
 
 
-def test_the_old_address_goes_to_the_home_page_with_its_query(local_client, spy):
-    response = local_client.get("/mine/?needs=1")
-    assert response.status_code == 302 and response["Location"] == "/?needs=1"
+def test_your_projects_are_also_at_their_own_address_with_its_query(local_client, spy):
+    """/mine/ was the home page's old address; it now always shows Your projects, which the home
+    page does too unless the person chose to open another tab first (hometabs)."""
+    mine = page(local_client, "/mine/?repo=jwoglom/TandemKit")
+    assert numbers(mine) == [9004]
+    assert 'aria-current="page">Your projects</a>' in mine
 
 
 def test_someone_who_may_start_no_test_never_reaches_it(local_client, spy):
