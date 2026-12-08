@@ -208,6 +208,15 @@ class ClaudeBackend:
                 timer.cancel()
         if stopped.is_set():
             raise AutofillError(f"It took longer than {TIMEOUT_MINUTES} minutes and was stopped.")
+        # The account's usage limit: the session ends having read nothing, its result event a
+        # "success" (stream.py's limit_hit catches it), so it is named and not blamed on the form.
+        if reader.limit_hit:
+            logger.warning("autofill: claude hit its usage limit (exit %s)", code)
+            raise AutofillError(
+                "Claude Code hit its usage limit before it could fill in the form. "
+                "Try again once the limit resets.",
+                reader.usage,
+            )
         result = reader.result
         if result is None:
             logger.warning("autofill: claude ended (exit %s) without a result", code)

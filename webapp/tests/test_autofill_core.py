@@ -502,6 +502,25 @@ def test_previous_runs_are_in_the_context_with_what_they_were_asked_and_found(co
             [json.dumps({"type": "result", "subtype": "success", "num_turns": 2})],
             "Claude Code finished without filling in the form.",
         ),
+        (
+            [
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "You've hit your weekly limit · resets 12am (UTC)",
+                                }
+                            ]
+                        },
+                    }
+                ),
+                json.dumps({"type": "result", "subtype": "success", "num_turns": 1}),
+            ],
+            "Claude Code hit its usage limit before it could fill in the form.",
+        ),
     ],
 )
 def test_a_session_that_ends_without_an_answer_fails_in_our_words(

@@ -16,6 +16,7 @@ readable line for each tool call and the agent's own words, never the files it r
 """
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
@@ -29,6 +30,11 @@ USAGE_KEYS = (
     "cache_creation_input_tokens",
     "cache_read_input_tokens",
 )
+
+# Claude Code's own words when the account's usage limit is hit, e.g. "You've hit your weekly
+# limit · resets 12am (UTC)": the session ends right there, its result event a "success" that
+# read nothing, so the run is failed as the limit being hit rather than as the form's fault.
+LIMIT_HIT = re.compile(r"hit (?:your|the) (?:\w+ )?limit|usage limit", re.IGNORECASE)
 
 
 def short(text: Any, limit: int = LINE_MAX) -> str:
@@ -77,6 +83,7 @@ class StreamReader:
     result: dict[str, Any] | None = None
     answer: Any = None
     tool_calls: int = 0
+    limit_hit: bool = False  # the account's usage limit was hit (LIMIT_HIT)
     errors: list[str] = field(default_factory=list)
 
     def feed(self, line: str) -> list[dict[str, Any]]:
@@ -128,6 +135,8 @@ class StreamReader:
                 }
                 entries.append(entry)
             elif block.get("type") == "text" and str(block.get("text") or "").strip():
+                if LIMIT_HIT.search(str(block["text"])):
+                    self.limit_hit = True
                 entries.append({"kind": "text", "text": short(block["text"], TEXT_MAX)})
         return entries
 
@@ -144,6 +153,8 @@ class StreamReader:
                     body = " ".join(
                         str(part.get("text", "")) for part in body if isinstance(part, dict)
                     )
+                if LIMIT_HIT.search(str(body)):
+                    self.limit_hit = True
                 entries.append({"kind": "tool_error", "text": short(body, 240)})
         return entries
 
