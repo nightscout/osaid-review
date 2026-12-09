@@ -80,7 +80,8 @@ def test_the_shipped_projects_are_described(local_client):
     assert "Ways to run it" in html
     assert 'This computer <span class="tag tag-off">off on this server</span>' in html
     assert "What you get</dt><dd>A command to run on your own computer." in html
-    assert "Private repositories its machines can read" not in html  # none of them needs one
+    trio = html.split(">Trio</h2>")[1].split(">Loop</h2>")[0]
+    assert "Private repositories its machines can read" not in trio  # none of Trio's needs one
     assert "Self-hosted macOS workers, through jwoglom/trio-test-harness" in html
 
     # Loop: write access, the same harness in its Loop mode, no forks either
@@ -97,6 +98,15 @@ def test_the_shipped_projects_are_described(local_client):
         "</span></dd>" in html
     )
     assert "A fork of this counts as Nocturne." in html
+    # Rockit: the emulator test, on the harness's two workflows, reading its private repositories
+    rockit = html.split(">Rockit</h2>")[1].split(">UnifiedAID</h2>")[0]
+    assert "Emulator test" in rockit
+    assert "through jwoglom/rockit-test-harness" in rockit
+    assert "<dt>Limits</dt><dd>6 per person every 6 hours</dd>" in rockit
+    assert "Private repositories its machines can read" in rockit
+    assert (
+        '<span title="Nascence-Biomed/rockit-phone">Nascence-Biomed/rockit-phone</span>' in rockit
+    )
 
 
 def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_registry):
@@ -111,7 +121,8 @@ def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_
         'Private repositories its machines can read</dt><dd><span class="mono">'
         '<span title="example-org/private-kit">example-org/private-kit</span></span></dd>'
     ) in trio
-    assert "Private repositories its machines can read" not in html.split(">Loop</h2>")[1]
+    loop = html.split(">Loop</h2>")[1].split(">Nocturne</h2>")[0]
+    assert "Private repositories its machines can read" not in loop
 
 
 def test_projects_without_a_strategy_say_so(local_client):
@@ -120,10 +131,7 @@ def test_projects_without_a_strategy_say_so(local_client):
         "No test strategy is set up for Nocturne yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert (
-        "No test strategy is set up for Rockit yet. Its pull requests are listed, "
-        "and tests cannot be started."
-    ) in html
+    assert "No test strategy is set up for Rockit yet." not in html  # it has one
     assert (
         "No test strategy is set up for UnifiedAID yet. Its pull requests are listed, "
         "and tests cannot be started."
@@ -132,7 +140,7 @@ def test_projects_without_a_strategy_say_so(local_client):
         "No test strategy is set up for Simulators yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert html.count("How a strategy is added ↗") == 4
+    assert html.count("How a strategy is added ↗") == 3  # Nocturne, UnifiedAID, Simulators
     assert (
         'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
         in html

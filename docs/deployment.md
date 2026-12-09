@@ -212,8 +212,9 @@ verify once the GitHub Apps exist".
 
 ### App B: `osaid-review-harness`
 
-Connection `trio-harness`. It starts the harness's workflows and reads their results, and nothing
-else.
+Connection `trio-harness`. It starts the harnesses' workflows (Trio's and Loop's in
+`jwoglom/trio-test-harness`, Rockit's in `jwoglom/rockit-test-harness`) and reads their results,
+and nothing else.
 
 **1. Create it** the same way, with these differences:
 
@@ -239,9 +240,10 @@ No organization or account permissions.
 Private keys ▸ Generate a private key becomes the secret `TF_CONN_TRIO_HARNESS_PRIVATE_KEY`.
 App B has no client secret.
 
-**3. Install it** only on `jwoglom/trio-test-harness`. The owner of that account opens
-`github.com/apps/osaid-review-harness`, then Install ▸ their account ▸ Only select repositories
-▸ `trio-test-harness`. The installation's ID is the number at the end of
+**3. Install it** only on `jwoglom/trio-test-harness` and `jwoglom/rockit-test-harness`. The
+owner of that account opens `github.com/apps/osaid-review-harness`, then Install ▸ their account ▸
+Only select repositories ▸ `trio-test-harness` and `rockit-test-harness` (one installation; adding
+a repository later is Configure on that installation). The installation's ID is the number at the end of
 `github.com/settings/installations/<ID>` (a personal account's installations). It becomes the
 variable `TF_CONN_TRIO_HARNESS_INSTALLATION_ID`. It is required: App B uses this installation and
 no other.
