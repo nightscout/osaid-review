@@ -304,9 +304,9 @@ def test_rockit_lists_pull_requests_in_any_repository_of_its_organisation(
     discover()  # housekeeping: the organisation's repositories
     own = page(local_client, "/p/rockit/")
     assert "Rename a settings key" in own
-    assert "No test set up</span>" in row(own, 3)
-    # no strategy yet: not on the home page, nor among Your projects
-    assert "Rename a settings key" not in page(local_client)
+    assert "Not tested</span>" in row(own, 3)  # its emulator test is offered (a submodule)
+    # with a strategy, among all pull requests; not among Your projects (nobody here is involved)
+    assert "Rename a settings key" in page(local_client)
     assert "Rename a settings key" not in page(local_client, "/")
 
 

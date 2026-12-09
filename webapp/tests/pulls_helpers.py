@@ -78,9 +78,13 @@ def with_private_kit(text: str) -> str:
     not read it. A private repository is not in the shipped file, so a test that wants one asks."""
     extra = 'extra_repos = ["jwoglom/TandemKit"]'
     runner = "max_per_user = 6\n"
-    assert text.count(extra) == 2 and text.count(runner) == 2
+    assert text.count(extra) == 2
     text = text.replace(extra, 'extra_repos = ["jwoglom/TandemKit", "example-org/private-kit"]')
-    return text.replace(runner, runner + 'can_read_private = ["example-org/private-kit"]\n')
+    # Trio's runners only: Rockit's say which private repositories they read themselves
+    end = text.index("[projects.loop]")
+    trio, rest = text[:end], text[end:]
+    assert trio.count(runner) == 2
+    return trio.replace(runner, runner + 'can_read_private = ["example-org/private-kit"]\n') + rest
 
 
 PRIVATE_FORKS_ON = with_private_kit(FORKS_ON)
