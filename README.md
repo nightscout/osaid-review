@@ -104,6 +104,14 @@ signing in with GitHub ([docs/mcp.md](docs/mcp.md)). osaid-review is its own OAu
 server for it, and issues its own short-lived tokens bound to `/mcp`; starting a test there keeps
 the confirm step.
 
+## Admin
+
+Django's admin at `/admin/`, for users with staff status ([docs/admin.md](docs/admin.md)): every
+record the app keeps, read-only, and users and groups. Each project has a group there ("Trio
+testers", "Loop testers") whose members may start its tests whatever GitHub's access rule says
+about them; the rule and the group are two ways to the same access, decided in one place.
+`python manage.py make_admin <github-login>` makes the first administrator.
+
 ## Status
 
 Phase 1 (the whole app, locally) is built. Phase 2 (GitHub Apps and real sign-in) is written and

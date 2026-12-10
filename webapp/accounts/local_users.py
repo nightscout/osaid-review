@@ -22,6 +22,8 @@ class LocalUser:
     note: str
     teams: tuple[str, ...] = ()
     permissions: dict[str, str] = field(default_factory=dict)
+    # An administrator here (staff and superuser), so /admin/ can be opened locally
+    staff: bool = False
 
 
 def _user(path: Path, row: dict) -> LocalUser:
@@ -34,7 +36,10 @@ def _user(path: Path, row: dict) -> LocalUser:
     for level in permissions.values():
         if level not in PERMISSION_LEVELS or level == "none":
             raise ImproperlyConfigured(f'{path}: {login}: "{level}" is not a permission level.')
-    return LocalUser(login, str(row.get("note", "")), teams, permissions)
+    staff = row.get("staff", False)
+    if not isinstance(staff, bool):
+        raise ImproperlyConfigured(f"{path}: {login}: staff must be true or false.")
+    return LocalUser(login, str(row.get("note", "")), teams, permissions, staff)
 
 
 @cache

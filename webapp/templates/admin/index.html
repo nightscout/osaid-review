@@ -1,0 +1,39 @@
+{% extends "admin/index.html" %}
+
+{% block coltype %}colM{% endblock %}
+
+{% block sidebar %}{% endblock %}
+
+{% block content %}
+{% if access_overview %}
+<div id="access-overview" class="module">
+  <h2>Who may start tests</h2>
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Project</th>
+        <th scope="col">GitHub's rule, from projects.toml</th>
+        <th scope="col">Allowed by an administrator</th>
+      </tr>
+    </thead>
+    <tbody>
+{% for line in access_overview %}
+      <tr>
+        <th scope="row">{{ line.name }}</th>
+        <td>{% for rule in line.rules %}{{ rule.lead }}{{ rule.before }}<code>{{ rule.subject }}</code>{% empty %}No rule is set: GitHub lets nobody in{% endfor %}</td>
+        <td>
+{% if line.missing %}
+          <span class="quiet">Not set up yet: run <code>manage.py migrate</code></span>
+{% else %}
+{% for entry in line.groups %}{{ entry.lead }}<a href="{% url 'admin:auth_group_change' entry.group.pk %}">{{ entry.group.name }}</a> <span class="quiet">({{ entry.members }} member{{ entry.members|pluralize }})</span>{% empty %}<span class="quiet">No group carries it</span>{% endfor %}{% if line.direct %}, and <a href="{% url 'admin:auth_user_changelist' %}?granted={{ line.key }}">{{ line.direct }} {{ line.direct|pluralize:"person,people" }}</a> by a permission of their own{% endif %}
+{% endif %}
+        </td>
+      </tr>
+{% endfor %}
+    </tbody>
+  </table>
+  <p class="help">Either column is enough. GitHub's rule is checked when a person signs in and every few minutes after; an administrator's group is read on every page, so adding or removing a member takes effect at once. A person who has never signed in is added under <a href="{% url 'admin:auth_user_add' %}">Users</a> first, by GitHub login.</p>
+</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}

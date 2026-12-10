@@ -1,0 +1,32 @@
+<div class="access-table-wrap">
+<table class="access-table">
+  <thead>
+    <tr>
+      <th scope="col">Project</th>
+      <th scope="col">GitHub's rule</th>
+{% if checked %}
+      <th scope="col">GitHub says</th>
+{% endif %}
+      <th scope="col">Allowed by an administrator</th>
+    </tr>
+  </thead>
+  <tbody>
+{% for line in lines %}
+    <tr>
+      <th scope="row">{{ line.name }}</th>
+      <td>{% for rule in line.rules %}{{ rule.lead }}{{ rule.before }}<code>{{ rule.subject }}</code>{% empty %}No rule is set: GitHub lets nobody in{% endfor %}</td>
+{% if checked %}
+      <td>{% if line.github.allowed %}<span class="yes">Passes</span>: {{ line.github.reason }}{% elif line.github.cannot_check %}<span class="unsure">Cannot be checked</span>: {{ line.github.reason }}{% else %}<span class="no">Does not pass</span>{% endif %}</td>
+{% endif %}
+      <td>{% if line.grant %}<span class="yes">Yes</span>{% if line.groups %}, in {% for entry in line.groups %}{{ entry.lead }}<a href="{% url 'admin:auth_group_change' entry.group.pk %}">{{ entry.group.name }}</a>{% endfor %}{% endif %}{% if line.grant.direct %}{% if line.groups %}, and{% else %},{% endif %} by a permission of their own{% endif %}{% else %}<span class="quiet">No</span>{% endif %}</td>
+    </tr>
+{% endfor %}
+  </tbody>
+</table>
+{% if not person.is_active %}
+<p class="help">This user is not active, so nothing here lets them in.</p>
+{% endif %}
+{% if check_url %}
+<p class="help">To allow a project by hand, add the person to a group that carries it, below. GitHub's answer is not kept here: it is read when they sign in and every few minutes after. <a href="{{ check_url }}">Ask GitHub about this person now</a></p>
+{% endif %}
+</div>

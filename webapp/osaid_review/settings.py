@@ -29,9 +29,13 @@ CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 LOCAL_MODE = None
 
 INSTALLED_APPS = [
-    "django.contrib.auth",
+    # The admin at /admin/, for staff only, signed in with GitHub like everyone else
+    # (osaid_review.adminsite, docs/admin.md). It needs messages.
+    "osaid_review.apps.AdminConfig",
+    "osaid_review.apps.AuthConfig",  # django.contrib.auth
     "django.contrib.contenttypes",
     "django.contrib.sessions",
+    "django.contrib.messages",
     "django.contrib.staticfiles",
     # Sign-in with GitHub only (no local passwords, no signup form): see accounts/adapter.py
     "allauth",
@@ -92,6 +96,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",  # the admin's "saved" notices
     "allauth.account.middleware.AccountMiddleware",
     # settings_local puts automatic sign-in in front of this
     "accounts.middleware.GateMiddleware",
@@ -111,6 +116,7 @@ TEMPLATES = [
             "context_processors": [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
                 "accounts.context.local_mode",
                 "registry.context.project_bar",
                 "hometabs.context.tabs",

@@ -1,0 +1,30 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/admin.css' %}">{% endblock %}
+
+{% block header %}
+{% if local_strip %}
+<div class="local-strip" role="status">{{ local_mode_label }}</div>
+{% endif %}
+{{ block.super }}
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}">osaid-review <span class="site-kind">admin</span></a></div>
+{% endblock %}
+
+{% block welcome-msg %}Signed in as <strong>{{ user.get_username }}</strong>{% endblock %}
+
+{% block userlinks %}
+<a href="{{ site_url }}">Back to osaid-review</a>
+<form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+  {% csrf_token %}
+  <button type="submit">Sign out</button>
+</form>
+{% include "admin/color_theme_toggle.html" %}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

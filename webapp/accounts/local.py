@@ -1,5 +1,9 @@
 """Local mode only: every request is signed in automatically. As the selected invented local
 user, or, reading GitHub with the GitHub CLI's session (./run_local_gh.sh), as the CLI's account.
+
+The CLI's account is an administrator here (staff and superuser), and so is an invented person
+whose entry in local_users.toml says `staff = true`, so /admin/ can be opened on this computer
+without a command. That only ever promotes: what the admin itself changes about anyone stays.
 """
 
 from collections.abc import Callable
@@ -48,9 +52,11 @@ class LocalAutoLoginMiddleware:
                 if wanted is None:
                     context = {"title": "Sign-in"}
                     return render(request, "accounts/unavailable.html", context, status=503)
+                staff = True
             else:
                 selected = find_local_user(request.session.get(SESSION_KEY))
-                wanted = (selected or load_local_users()[0]).login
+                selected = selected or load_local_users()[0]
+                wanted, staff = selected.login, selected.staff
             if request.user.get_username() != wanted:
                 user, created = get_user_model().objects.get_or_create(username=wanted)
                 if created:
@@ -60,6 +66,10 @@ class LocalAutoLoginMiddleware:
                 if not gh:
                     # login() starts a new session when the user changes: keep the choice in it
                     request.session[SESSION_KEY] = wanted
+            user = request.user
+            if staff and not (user.is_staff and user.is_superuser):
+                user.is_staff = user.is_superuser = True
+                user.save(update_fields=["is_staff", "is_superuser"])
         return self.get_response(request)
 
 

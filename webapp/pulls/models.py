@@ -74,6 +74,7 @@ class Repository(models.Model):
         constraints = [
             models.UniqueConstraint(Lower("full_name"), name="repository_full_name_unique")
         ]
+        verbose_name_plural = "repositories"
 
     def __str__(self) -> str:
         return self.full_name
@@ -90,6 +91,7 @@ class RepositoryName(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(Lower("name"), name="repositoryname_name_unique")]
+        verbose_name = "former repository name"
 
     def __str__(self) -> str:
         return f"{self.name} (now {self.repository_id})"
@@ -118,6 +120,8 @@ class ProjectRepo(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["project", "repository"], name="projectrepo_unique")
         ]
+        verbose_name = "project repository"
+        verbose_name_plural = "project repositories"
 
     def __str__(self) -> str:
         return f"{self.project}: {self.repository_id} ({self.role})"

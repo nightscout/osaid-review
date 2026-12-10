@@ -320,6 +320,10 @@ scw jobs definition start <job uuid> region=fr-par \
 
 The job's UUID is the part of `SCW_JOB_DEFINITION_ID` after the `/`.
 
+**The first administrator** of the admin at `/admin/` ([admin.md](admin.md)) is made the same
+way, with `make_admin` and their GitHub login as the command; they make the others in the admin
+itself. The deploy's `migrate` makes each project's group of testers.
+
 **Roll back**: run `deploy` by hand with the `sha` of the commit to go back to. Migrations are not
 undone, so keep them backward compatible (add a column in one release, remove the old one in the
 next).
