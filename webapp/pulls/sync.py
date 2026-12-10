@@ -110,7 +110,7 @@ def is_stale(row: Repository | None) -> bool:
 def _values(info: PullInfo) -> dict:
     """What is saved of a pull request as GitHub described it (all but when it was seen)."""
     head = info.head_repo or ""
-    return {
+    values = {
         "title": info.title,
         "body": info.body,
         "author_login": info.author_login,
@@ -128,6 +128,9 @@ def _values(info: PullInfo) -> dict:
         "state": info.state,
         "merged": info.merged,
     }
+    if info.created_at is not None:  # a source that does not say leaves what is saved
+        values["created_at"] = info.created_at
+    return values
 
 
 def _write(

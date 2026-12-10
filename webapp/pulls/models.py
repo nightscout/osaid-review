@@ -152,6 +152,8 @@ class PullRequest(models.Model):
     # rule's business)
     requested_reviewers = models.JSONField(default=list, blank=True)
     updated_at = models.DateTimeField()
+    # When it was opened. Empty for one saved before this was kept, until its list is next read
+    created_at = models.DateTimeField(null=True, blank=True)
     html_url = models.CharField(max_length=500, blank=True, default="")
     state = models.CharField(max_length=16, default="open")  # open | closed
     merged = models.BooleanField(default=False)

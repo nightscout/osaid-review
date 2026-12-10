@@ -129,7 +129,7 @@ def pull(request: HttpRequest, owner: str, repo: str, number: str, rest: str = "
 def _filters_from(query: QueryDict, login: str) -> dict[str, str]:
     kept = {
         key: query[key]
-        for key in ("mine", "needs", "hide_drafts", "branches", "sort")
+        for key in ("mine", "needs", "hide_drafts", "branches", "sort", "dir", "group")
         if key in query
     }
     for word in query.get("q", "").split():
@@ -138,10 +138,14 @@ def _filters_from(query: QueryDict, login: str) -> dict[str, str]:
             kept["mine"] = "1"
         elif key == "draft" and value == "false":
             kept["hide_drafts"] = "1"
-        elif key == "sort" and value == "updated-asc":
-            kept["sort"] = "oldest"
-        elif key == "sort" and value in ("updated", "updated-desc"):
-            kept["sort"] = "updated"
+        elif key == "sort" and value.removesuffix("-asc").removesuffix("-desc") in (
+            "updated",
+            "created",
+        ):
+            kept["sort"], _, direction = value.partition("-")
+            kept.pop("dir", None)
+            if direction == "asc":
+                kept["dir"] = "asc"
     return kept
 
 

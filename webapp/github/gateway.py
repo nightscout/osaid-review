@@ -102,6 +102,8 @@ class PullInfo:
     repo_id: int | None = None
     # Logins asked to review (not teams)
     requested_reviewers: tuple[str, ...] = ()
+    # When it was opened (timezone-aware); None when the source did not say
+    created_at: datetime | None = None
 
 
 @dataclass(frozen=True)

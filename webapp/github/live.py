@@ -240,6 +240,7 @@ class LiveGateway(PullReadsMixin):
                     if isinstance(who, dict) and isinstance(login := who.get("login"), str)
                 ),
                 updated_at=_when(data["updated_at"]),
+                created_at=_when(data["created_at"]) if data.get("created_at") else None,
                 html_url=data["html_url"],
                 state="open" if data.get("state") == "open" else "closed",
                 merged=bool(data.get("merged")) or data.get("merged_at") is not None,
