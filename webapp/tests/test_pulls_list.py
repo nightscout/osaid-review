@@ -825,12 +825,17 @@ def test_a_grouped_list_has_the_list_of_its_groups_beside_it(local_client, spy):
     index = html.split("data-prindex>")[1].split("</nav>")[0]
     boxes = re.findall(r'<details class="prgroup-box" id="([\w-]+)"', html)
     links = re.findall(
-        r'<a href="#([\w-]+)" data-prindex-link><span class="prindex-name">([^<]+)</span> '
+        r'<a href="#([\w-]+)" data-prindex-link>'
+        r'<span class="prindex-name" title="[^"]*">([^<]+)</span> '
         r'<span class="prindex-count">(\d+)</span>',
         index,
     )
     assert [anchor for anchor, _, _ in links] == boxes
     assert [(name, count) for _, name, count in links] == headings(html)
+    # A name too long for the list is cut short there, and shown whole on hover
+    assert re.findall(r'<span class="prindex-name" title="([^"]*)">([^<]+)</span>', index) == [
+        (name, name) for _, name, _ in links
+    ]
     # Jump to, for a narrower screen, offers the same; it and the buttons wait for app.js
     assert re.findall(r'<option value="([\w-]+)">', index) == boxes
     assert index.count("hidden data-prindex-tool") == 3

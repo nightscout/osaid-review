@@ -86,10 +86,10 @@
       </div>
       <ol class="prindex-list">
 {% for section in sections %}
-        <li><a href="#{{ section.anchor }}" data-prindex-link><span class="prindex-name">{{ section.heading }}</span> <span class="prindex-count">{{ section.rows|length }}</span></a></li>
+        <li><a href="#{{ section.anchor }}" data-prindex-link><span class="prindex-name" title="{{ section.heading }}">{{ section.heading }}</span> <span class="prindex-count">{{ section.rows|length }}</span></a></li>
 {% endfor %}
       </ol>
-      <p class="prindex-keys" hidden data-prindex-tool><kbd>[</kbd> <kbd>]</kbd> previous and next group, <kbd>x</kbd> folds it</p>
+      <p class="prindex-keys" hidden data-prindex-tool><span><kbd>[</kbd> <kbd>]</kbd> previous and next group</span> <span><kbd>x</kbd> fold or open the group</span></p>
     </nav>
     <div class="prlist">
       <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>

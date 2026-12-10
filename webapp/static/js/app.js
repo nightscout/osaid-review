@@ -512,6 +512,7 @@ if (grouped) {
   const root = document.documentElement;
   const head = document.querySelector(".app-head");
   const index = grouped.querySelector("[data-prindex]");
+  const list = grouped.querySelector(".prindex-list");
   const jump = grouped.querySelector("select[data-prindex-jump]");
   const boxes = [...grouped.querySelectorAll("details[data-prgroup]")];
   const links = new Map([...grouped.querySelectorAll("a[data-prindex-link]")].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
@@ -539,13 +540,25 @@ if (grouped) {
     top = headHeight + indexHeight;
   };
 
-  // The group in view: the last whose heading has reached the top of the list
+  // The group in view: the last whose heading has reached the top of the list. The last few groups'
+  // headings may never get there, as the page ends first: there it is the group last moved to (by
+  // its link, Jump to or a key) while its heading is in sight, and otherwise, at the end of the page,
+  // the last group whose heading is in sight. Scrolling by hand lets go of the group moved to.
   let current = null;
+  let pinned = null;
+  const inSight = (box) => {
+    const at = box.getBoundingClientRect().top;
+    return at >= top - 16 && at < window.innerHeight;
+  };
   const mark = () => {
     let found = boxes[0];
     for (const box of boxes) {
       if (box.getBoundingClientRect().top - top > 16) break;
       found = box;
+    }
+    if (pinned && inSight(pinned)) found = pinned;
+    else if (window.scrollY + window.innerHeight >= root.scrollHeight - 2) {
+      for (const box of boxes) if (inSight(box)) found = box;
     }
     if (found === current) return;
     current = found;
@@ -555,9 +568,9 @@ if (grouped) {
     });
     if (jump) jump.value = found.id;
     const link = links.get(found.id);
-    if (link && wide.matches && index.scrollHeight > index.clientHeight) {
-      const above = link.offsetTop - index.scrollTop;
-      if (above < 0 || above + link.offsetHeight > index.clientHeight) index.scrollTop = link.offsetTop - index.clientHeight / 2;
+    if (link && wide.matches && list.scrollHeight > list.clientHeight) {
+      const above = link.offsetTop - list.scrollTop;
+      if (above < 0 || above + link.offsetHeight > list.clientHeight) list.scrollTop = link.offsetTop - list.clientHeight / 2;
     }
   };
   let queued = false;
@@ -568,6 +581,7 @@ if (grouped) {
   };
 
   const show = (box, focus) => {
+    pinned = box;
     box.open = true;
     box.scrollIntoView({ block: "start" });
     if (focus) box.querySelector("summary").focus({ preventScroll: true });
@@ -588,7 +602,14 @@ if (grouped) {
     });
   });
   links.forEach((link, id) => {
-    link.addEventListener("click", () => { const box = document.getElementById(id); if (box) box.open = true; });
+    link.addEventListener("click", () => {
+      const box = document.getElementById(id);
+      if (!box) return;
+      box.open = true;
+      pinned = box;
+      current = null;
+      later();
+    });
   });
   if (jump) {
     jump.addEventListener("change", () => {
@@ -616,6 +637,12 @@ if (grouped) {
   new ResizeObserver(() => { measure(); later(); }).observe(index);
   if (head) new ResizeObserver(measure).observe(head);
   window.addEventListener("scroll", later, { passive: true });
+  const letGo = () => { if (pinned) { pinned = null; later(); } };
+  window.addEventListener("wheel", letGo, { passive: true });
+  window.addEventListener("touchmove", letGo, { passive: true });
+  document.addEventListener("keydown", (event) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) letGo();
+  });
   window.addEventListener("resize", later);
   boxes.forEach((box) => { box.addEventListener("toggle", later); });
   measure();

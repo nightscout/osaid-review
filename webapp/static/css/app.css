@@ -906,10 +906,12 @@ body:has(.list-search) .app-search-key { display: none; }
   .page-grouped { max-width: 1320px; }
   .prgrouped { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 24px; align-items: start; }
   .prindex { top: calc(var(--head-h, 52px) + 16px); padding: 10px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
-    display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - var(--head-h, 52px) - 32px); overflow-y: auto; }
+    display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - var(--head-h, 52px) - 32px); overflow: hidden; }
   .prindex-bar { padding: 0 8px 6px; border-bottom: 1px solid var(--line); }
   .prindex .prindex-jump { display: none; }
-  .prindex-list { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
+  /* Only the list scrolls, so Expand all, Collapse all and the keys stay in sight beside a long one */
+  .prindex-bar, .prindex-keys { flex: none; }
+  .prindex-list { position: relative; display: flex; flex-direction: column; gap: 1px; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; }
   .prindex-list a { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 5px;
     color: var(--ink); font-size: 13.5px; text-decoration: none; }
   .prindex-list a:hover, .prindex-list a:focus-visible { background: var(--sunken); }
@@ -917,6 +919,7 @@ body:has(.list-search) .app-search-key { display: none; }
   .prindex-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .prindex-count { flex: none; color: var(--muted); font-weight: 400; }
   .prindex-keys:not([hidden]) { display: block; margin: 4px 8px 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .prindex-keys span { display: block; }
   .prindex-keys kbd { font: 400 11.5px/1 var(--mono); padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--sunken); }
 }
 @media (max-width: 760px) { .list-refresh { display: none; } }
