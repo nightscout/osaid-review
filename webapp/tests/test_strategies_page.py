@@ -107,6 +107,20 @@ def test_the_shipped_projects_are_described(local_client):
     assert (
         '<span title="Nascence-Biomed/rockit-phone">Nascence-Biomed/rockit-phone</span>' in rockit
     )
+    # and PebbleOS's own test, on the harness's PebbleOS workflow, for rockit-pebbleos alone
+    assert "PebbleOS test" in rockit
+    assert (
+        '<span title="Nascence-Biomed/rockit-pebbleos">Nascence-Biomed/rockit-pebbleos</span>'
+        in rockit
+    )
+    # UnifiedAID: Rockit's emulator test, for pump-tandem, which its machines can read
+    unifiedaid = html.split(">UnifiedAID</h2>")[1].split(">Simulators</h2>")[0]
+    assert "Rockit emulator test" in unifiedaid
+    assert "through jwoglom/rockit-test-harness" in unifiedaid
+    assert "Private repositories its machines can read" in unifiedaid
+    assert (
+        '<span title="open-source-aid/pump-tandem">open-source-aid/pump-tandem</span>' in unifiedaid
+    )
 
 
 def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_registry):
@@ -131,16 +145,13 @@ def test_projects_without_a_strategy_say_so(local_client):
         "No test strategy is set up for Nocturne yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert "No test strategy is set up for Rockit yet." not in html  # it has one
-    assert (
-        "No test strategy is set up for UnifiedAID yet. Its pull requests are listed, "
-        "and tests cannot be started."
-    ) in html
+    assert "No test strategy is set up for Rockit yet." not in html  # it has two
+    assert "No test strategy is set up for UnifiedAID yet." not in html  # it has one
     assert (
         "No test strategy is set up for Simulators yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert html.count("How a strategy is added ↗") == 3  # Nocturne, UnifiedAID, Simulators
+    assert html.count("How a strategy is added ↗") == 2  # Nocturne, Simulators
     assert (
         'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
         in html

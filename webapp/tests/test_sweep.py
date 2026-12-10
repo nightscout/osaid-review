@@ -68,21 +68,23 @@ def test_the_demo_configuration_is_valid_and_adds_what_the_shipped_one_lacks():
         replace(s, runners=tuple(replace(r, can_read_private=()) for r in s.runners))
         for s in demo.project("trio").strategies
     ] == list(shipped.project("trio").strategies)
-    # Of the shipped runners, only Rockit's read private repositories: its own organisation's
+    # Of the shipped runners, only Rockit's and UnifiedAID's read private repositories, each its
+    # own organisation's
     assert not any(
         r.can_read_private
         for s in shipped.projects
-        if s.key != "rockit"
+        if s.key not in ("rockit", "unifiedaid")
         for st in s.strategies
         for r in st.runners
     )
-    rockit_private = {
-        repo
-        for st in shipped.project("rockit").strategies
-        for r in st.runners
-        for repo in r.can_read_private
-    }
-    assert rockit_private and all(repo.startswith("Nascence-Biomed/") for repo in rockit_private)
+    for key, owner in (("rockit", "Nascence-Biomed/"), ("unifiedaid", "open-source-aid/")):
+        private = {
+            repo
+            for st in shipped.project(key).strategies
+            for r in st.runners
+            for repo in r.can_read_private
+        }
+        assert private and all(repo.startswith(owner) for repo in private)
 
 
 def test_with_the_demo_configuration_every_state_of_the_picker_can_be_reached(

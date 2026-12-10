@@ -19,10 +19,13 @@ def test_the_shipped_config_passes(capsys):
     assert "loop: Loop" in out
     assert "nocturne: Nocturne" in out
     assert (
-        "rockit: Rockit, root Nascence-Biomed/rockit, 1 strategy (e2e with autofill), 1 access rule"
-        in out
+        "rockit: Rockit, root Nascence-Biomed/rockit, 2 strategies (e2e with autofill, "
+        "pebbleos with autofill), 1 access rule" in out
     )
-    assert "unifiedaid: UnifiedAID, root open-source-aid/guidelines, 0 strategies (none)" in out
+    assert (
+        "unifiedaid: UnifiedAID, root open-source-aid/guidelines, 1 strategy (rockit-e2e with "
+        "autofill), 1 access rule" in out
+    )
     assert (
         "simulators: Simulators, root nightscout/ESP-Sim, 0 strategies (none), 3 access rules"
         in out
