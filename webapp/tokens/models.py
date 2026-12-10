@@ -26,6 +26,9 @@ class OAuthClient(models.Model):
     fetched_at = models.DateTimeField(null=True, blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
 
+    class Meta:
+        verbose_name = "MCP client"
+
     def __str__(self) -> str:
         return f"{self.name} ({self.client_id})"
 
@@ -46,6 +49,9 @@ class AuthorizationCode(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "MCP authorization code"
 
     def __str__(self) -> str:
         return f"code for {self.client_id} ({'used' if self.used_at else 'unused'})"
@@ -87,6 +93,7 @@ class ApiToken(models.Model):
     class Meta:
         ordering = ["-created_at", "-id"]
         indexes = [models.Index(fields=["user", "kind", "-created_at"], name="token_user_idx")]
+        verbose_name = "API token"
 
     def __str__(self) -> str:
         return f"{self.name} ({self.prefix}…)"

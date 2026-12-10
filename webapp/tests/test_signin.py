@@ -430,3 +430,83 @@ def test_github_unavailable_is_what_the_access_check_raises_for_the_adapter(team
     simulate_outage(True)
     with pytest.raises(GitHubUnavailable):
         access.decide_all(team_member, "example-dev", ACCESS_TOKEN)
+
+
+# ---------------------------------------------------------------- allowed by an administrator
+
+
+def _testers(project_key):
+    from django.contrib.auth.models import Group
+
+    from accounts import grants
+
+    grants.sync()
+    return Group.objects.filter(permissions=grants.permission(project_key)).order_by("pk")[0]
+
+
+def test_a_person_an_administrator_added_beforehand_signs_in_as_that_user(
+    client, mocked, team_member, django_user_model
+):
+    """ "outsider" passes no rule. An administrator added them by login and put them in a group:
+    their first sign-in is let in by the group, and takes that user over."""
+    waiting = django_user_model.objects.create(username="Outsider")
+    waiting.groups.add(_testers("loop"))
+
+    response = sign_in(client, mocked, login="outsider", uid=77)
+    assert response.status_code == 302 and signed_in(client)
+    user = django_user_model.objects.get()
+    assert user.pk == waiting.pk and user.get_username() == "outsider"  # GitHub's spelling
+    assert SocialAccount.objects.get().user_id == waiting.pk
+    assert client.session["access"]["allowed"] == ["loop"]
+    assert client.session["access"]["decisions"]["loop"]["granted"] is True
+    assert client.get("/strategies/").status_code == 200
+
+
+def test_staff_made_beforehand_keep_it_when_they_first_sign_in(
+    client, mocked, team_member, django_user_model
+):
+    from django.core.management import call_command
+
+    call_command("make_admin", "example-dev")
+    sign_in(client, mocked, login="example-dev", uid=4242)
+    user = django_user_model.objects.get()
+    assert user.is_staff and user.is_superuser
+    assert client.get("/admin/").status_code == 200
+
+
+def test_being_added_is_not_enough_without_a_group_or_a_rule(
+    client, mocked, team_member, django_user_model
+):
+    django_user_model.objects.create(username="outsider")
+    response = sign_in(client, mocked, login="outsider", uid=77)
+    assert response.status_code == 403 and not signed_in(client)
+    assert not SocialAccount.objects.exists()
+
+
+def test_a_grant_lets_someone_back_in_after_github_stops_passing_them(
+    client, mocked, team_member, django_user_model
+):
+    sign_in(client, mocked, login="example-dev", uid=7)
+    client.post("/accounts/logout/")
+    team_member.identities["example-dev"].teams.clear()
+    assert sign_in(client, mocked, login="example-dev", uid=7).status_code == 403
+
+    django_user_model.objects.get().groups.add(_testers("trio"))
+    assert sign_in(client, mocked, login="example-dev", uid=7).status_code == 302
+    assert client.session["access"]["allowed"] == ["trio"]
+
+
+def test_a_user_who_already_signs_in_with_github_is_never_taken_over(
+    client, mocked, team_member, django_user_model
+):
+    """The login now belongs to another GitHub account (a rename freed it). The user who signed
+    in with the first account keeps their groups; the newcomer is a different user."""
+    sign_in(client, mocked, login="example-dev", uid=7)
+    client.post("/accounts/logout/")
+    first = django_user_model.objects.get()
+    first.groups.add(_testers("loop"))
+
+    sign_in(client, mocked, login="example-dev", uid=8)
+    newcomer = client.get("/strategies/").wsgi_request.user
+    assert newcomer.pk != first.pk and not newcomer.groups.exists()
+    assert client.session["access"]["allowed"] == ["trio"]  # their own team, and no more

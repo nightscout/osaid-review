@@ -231,6 +231,7 @@ def test_the_session_keeps_the_allowed_set_the_decisions_and_the_time(local_clie
         "reason": "Starting Loop tests needs write access to LoopKit/LoopWorkspace.",
         "cannot_check": False,
         "involved": False,
+        "granted": False,
     }
     assert "token" not in str(stored).lower()
 

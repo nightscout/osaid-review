@@ -8,11 +8,13 @@
 #   teams        teams ("org/slug") the user belongs to
 #   permissions  the user's permission on a repository: read, triage, write, maintain, admin
 # A person is always an administrator of the repositories they own; that is not listed here.
+#   staff        true makes the user an administrator of this local copy, so /admin/ opens
 
 [[users]]
 login = "example-dev"
-note = "Can start Trio tests; can only view Nocturne, though they own a fork of it"
+note = "Can start Trio tests; can only view Nocturne, though they own a fork of it. Administrator: /admin/"
 teams = ["nightscout/trio-codeowners"]
+staff = true
 
 [users.permissions]
 "nightscout/nocturne" = "read"

@@ -77,6 +77,8 @@ All are `.venv/bin/python manage.py <command>`.
 | `collect_results <id>` | Reads a finished run's result again |
 | `check_config [path]` | Checks `webapp/config/projects.toml` (or another file) and lists every problem |
 | `demo_limits busy\|used-up\|clear` | Offline: adds invented runs that make the test form's limits bite, or removes them |
+| `make_admin <login> [--revoke]` | Makes a person an administrator of the admin at `/admin/` (staff and superuser), or takes that away. Not needed for `example-dev` or the GitHub CLI's account, who are administrators locally |
+| `sync_access_groups` | Makes each project's "Can start … tests" permission and its group of testers, as `migrate` does |
 | `autofill_run <id>` | Runs one queued autofill to its end. The Autofill button starts it in the background; by hand it is for a task queue or a look at its log (`autofill/<id>/log.txt` in the mode's data folder) |
 
 `PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml` runs with a second configuration that adds what the
@@ -93,6 +95,12 @@ With `run_local_testdata.sh`, switch person with the footer's "Switch local user
 - `another-example` passes Loop, so can start Loop tests and only view Trio's.
 - `sample-contributor` starts Trio and Nocturne tests.
 - `no-access-example` passes no project's rule.
+
+`example-dev` is also an administrator (`staff = true` in `webapp/config/local_users.toml`), so
+the header has an **Admin** link to `/admin/` ([admin.md](admin.md)). To see a grant work: as
+`example-dev`, open Groups ▸ Loop testers and add `no-access-example` (switch to them once first,
+so that the user exists, or add them under Users), then switch to `no-access-example`: they are
+let in, and Test strategies says an administrator added them to the group.
 
 Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fresh database
 (`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/16/`, listed at the end.

@@ -7,6 +7,11 @@ there are none, or if GitHub could not be asked. Otherwise the token goes into t
 encrypted (accounts.session_token), the refresh token is dropped, and the session is made to
 end with the token.
 
+A person an administrator allowed by hand (accounts.grants) is decided the same way: the grant
+is read for the user GitHub's account already belongs to, or, the first time they sign in, for
+the user an administrator added under their login beforehand (`_awaited`), who then becomes
+theirs.
+
 allauth keeps nothing else of a person: no token (SOCIALACCOUNT_STORE_TOKENS is off), no email
 address, and of GitHub's profile only the login and the numeric id.
 """
@@ -19,6 +24,7 @@ from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.contrib.auth import get_user_model
 from django.contrib.auth.signals import user_logged_in
+from django.db.models import Q
 from django.dispatch import receiver
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
@@ -60,8 +66,13 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if not isinstance(login, str) or not LOGIN.fullmatch(login) or not access_token:
             raise ImmediateHttpResponse(denied(request))
 
+        existing = sociallogin.is_existing
+        awaited = None if existing else self._awaited(login)
+        known = sociallogin.user if existing else awaited
         try:
-            decisions = access.decide_all(get_gateway(), login, access_token)
+            decisions = access.decide_all(
+                get_gateway(), login, access_token, access.granted_decisions(known)
+            )
         except GitHubUnavailable:
             # Fail closed, and revoke nobody: the person simply is not signed in this time
             raise ImmediateHttpResponse(unavailable(request)) from None
@@ -82,9 +93,29 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
             if key in sociallogin.account.extra_data
         }
         sociallogin.email_addresses = []
+        if awaited is not None:
+            # GitHub's account becomes the sign-in of the user who was waiting for it
+            sociallogin.connect(request, awaited)
         user = sociallogin.user
         user.email = ""
         self._claim_username(user, login)
+
+    @staticmethod
+    def _awaited(login: str):
+        """The user an administrator added under this GitHub login before the person ever signed
+        in (the admin's Add user, or manage.py make_admin), if there is one: active, with no
+        GitHub account of its own yet, and given something to wait for (a group, a permission
+        or staff). A first sign-in takes that row over instead of making a second user beside
+        it. A row with nothing on it is not taken over: it is renamed out of the way, as any
+        other holder of the name is (`_claim_username`)."""
+        given = Q(is_staff=True) | Q(groups__isnull=False) | Q(user_permissions__isnull=False)
+        return (
+            get_user_model()
+            .objects.filter(username__iexact=login, is_active=True, socialaccount__isnull=True)
+            .filter(given)
+            .order_by("pk")
+            .first()
+        )
 
     @staticmethod
     def _claim_username(user, login: str) -> None:

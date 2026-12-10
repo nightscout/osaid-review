@@ -35,6 +35,7 @@ class Installation(models.Model):
                 "connection", Lower("account"), name="installation_account_unique"
             ),
         ]
+        verbose_name = "GitHub App installation"
 
     def __str__(self) -> str:
         return f"{self.connection} on {self.account}"
@@ -55,6 +56,9 @@ class Fact(models.Model):
     value = models.JSONField()
     checked_at = models.DateTimeField()
 
+    class Meta:
+        verbose_name = "GitHub fact"
+
     def __str__(self) -> str:
         return self.name
 
@@ -70,6 +74,7 @@ class Run(models.Model):
 
     class Meta:
         ordering = ["-started_at"]
+        verbose_name = "housekeeping run"
 
     def __str__(self) -> str:
         return f"housekeeping {self.started_at:%Y-%m-%d %H:%M}"

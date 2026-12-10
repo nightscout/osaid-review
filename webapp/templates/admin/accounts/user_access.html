@@ -1,0 +1,26 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+<a href="{% url 'admin:index' %}">Home</a>
+&rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">Users</a>
+&rsaquo; <a href="{% url opts|admin_urlname:'change' person.pk %}">{{ person.username }}</a>
+&rsaquo; Access to projects
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main" class="access-check">
+{% if down %}
+  <p class="errornote">GitHub could not be reached just now, so its rules were not checked. What an administrator has allowed is below.</p>
+{% else %}
+  <p>What GitHub's rules say about <strong>{{ person.username }}</strong> at this moment, beside what an administrator has allowed. Passing either column is enough.</p>
+{% endif %}
+  {% include "admin/accounts/_project_access.html" with check_url="" %}
+{% if checked %}
+  <p class="help">GitHub was asked through the osaid-review GitHub App, without this person's own sign-in. Team membership is always answered that way. A permission on a repository the App is not installed on can only be confirmed by the person's own browser session, and shows here as not passing.</p>
+{% endif %}
+  <p><a class="button" href="{% url opts|admin_urlname:'change' person.pk %}">Back to {{ person.username }}</a></p>
+</div>
+{% endblock %}

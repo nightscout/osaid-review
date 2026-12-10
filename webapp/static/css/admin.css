@@ -1,0 +1,108 @@
+/* The admin in osaid-review's own colours and type (static/css/app.css), over Django's admin
+   styles: the same dark header band, paper and ink below it. Loaded after Django's sheets. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url("../fonts/AtkinsonHyperlegibleNext-wght.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Mono"; font-style: normal; font-weight: 200 800; font-display: swap;
+  src: url("../fonts/AtkinsonHyperlegibleMono-wght.woff2") format("woff2"); }
+
+html[data-theme="light"], :root {
+  --primary: #16202e; --secondary: #16202e; --accent: #7cc4de; --primary-fg: #ffffff;
+  --body-fg: #16202e; --body-bg: #ffffff; --body-quiet-color: #536173; --body-medium-color: #3a4656; --body-loud-color: #0b1320;
+  --header-color: #eef2f6; --header-branding-color: #eef2f6; --header-bg: #16202e; --header-link-color: #eef2f6;
+  --breadcrumbs-fg: #a3b0bf; --breadcrumbs-link-fg: #eef2f6; --breadcrumbs-bg: #223044;
+  --link-fg: #0b5c7a; --link-hover-color: #073f54; --link-selected-fg: #0b5c7a;
+  --hairline-color: #e5e9ed; --border-color: #d3dae1;
+  --error-fg: #a8241c; --message-success-bg: #e2f3e9; --message-warning-bg: #fbefd5; --message-error-bg: #fbe6e4;
+  --darkened-bg: #f4f6f8; --selected-bg: #e5e9ed; --selected-row: #ddedf3;
+  --button-fg: #ffffff; --button-bg: #0b5c7a; --button-hover-bg: #073f54;
+  --default-button-bg: #16202e; --default-button-hover-bg: #0b1320;
+  --close-button-bg: #536173; --close-button-hover-bg: #3a4656;
+  --delete-button-bg: #a8241c; --delete-button-hover-bg: #861b15;
+  --object-tools-fg: #ffffff; --object-tools-bg: #536173; --object-tools-hover-bg: #16202e;
+  --ok-fg: #17703f; --warn-fg: #8a5600;
+  --font-family-primary: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-family-monospace: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --primary: #1c2633; --secondary: #1c2633; --accent: #7cc4de; --primary-fg: #eef2f6;
+  --body-fg: #e6ebf0; --body-bg: #10161d; --body-quiet-color: #9aa7b6; --body-medium-color: #c3ccd6; --body-loud-color: #ffffff;
+  --header-bg: #1c2633; --breadcrumbs-bg: #18202a; --breadcrumbs-fg: #9fadbd; --breadcrumbs-link-fg: #e6ebf0;
+  --link-fg: #6cc0dd; --link-hover-color: #a5dcee; --link-selected-fg: #6cc0dd;
+  --hairline-color: #222b35; --border-color: #2a3542;
+  --error-fg: #f28d83; --message-success-bg: #12301f; --message-warning-bg: #33270d; --message-error-bg: #3a1815;
+  --darkened-bg: #18202a; --selected-bg: #222b35; --selected-row: #14323d;
+  --button-fg: #06222c; --button-bg: #6cc0dd; --button-hover-bg: #a5dcee;
+  --default-button-bg: #6cc0dd; --default-button-hover-bg: #a5dcee;
+  --object-tools-fg: #e6ebf0; --object-tools-bg: #2a3542; --object-tools-hover-bg: #435163;
+  --ok-fg: #62cc90; --warn-fg: #e3b457;
+} }
+html[data-theme="dark"] {
+  --primary: #1c2633; --secondary: #1c2633; --accent: #7cc4de; --primary-fg: #eef2f6;
+  --body-fg: #e6ebf0; --body-bg: #10161d; --body-quiet-color: #9aa7b6; --body-medium-color: #c3ccd6; --body-loud-color: #ffffff;
+  --header-bg: #1c2633; --breadcrumbs-bg: #18202a; --breadcrumbs-fg: #9fadbd; --breadcrumbs-link-fg: #e6ebf0;
+  --link-fg: #6cc0dd; --link-hover-color: #a5dcee; --link-selected-fg: #6cc0dd;
+  --hairline-color: #222b35; --border-color: #2a3542;
+  --error-fg: #f28d83; --message-success-bg: #12301f; --message-warning-bg: #33270d; --message-error-bg: #3a1815;
+  --darkened-bg: #18202a; --selected-bg: #222b35; --selected-row: #14323d;
+  --button-fg: #06222c; --button-bg: #6cc0dd; --button-hover-bg: #a5dcee;
+  --default-button-bg: #6cc0dd; --default-button-hover-bg: #a5dcee;
+  --object-tools-fg: #e6ebf0; --object-tools-bg: #2a3542; --object-tools-hover-bg: #435163;
+  --ok-fg: #62cc90; --warn-fg: #e3b457;
+}
+
+body { font-size: 0.9375rem; -webkit-font-smoothing: antialiased; }
+code, pre { font-family: var(--font-family-monospace); }
+
+/* The strip that marks invented local data, as on every other page */
+.local-strip { background: #8a5600; color: #fff; text-align: center; font-size: 0.8125rem; font-weight: 600; padding: 3px 12px; }
+
+#site-name { font-weight: 700; letter-spacing: -0.01em; }
+#site-name .site-kind { font-weight: 400; color: var(--accent); }
+
+/* Read-only JSON, indented */
+pre.json { margin: 0; padding: 10px 12px; max-width: 100%; max-height: 28em; overflow: auto; white-space: pre-wrap;
+  overflow-wrap: anywhere; background: var(--darkened-bg); border: 1px solid var(--hairline-color); border-radius: 4px;
+  font-size: 0.8125rem; line-height: 1.5; }
+.form-row .readonly { overflow-wrap: anywhere; }
+a.app-link::after { content: " \2197"; }
+
+/* Who may start tests: the index's table, and a person's */
+#access-overview { margin-bottom: 24px; }
+#access-overview table, .access-table { width: 100%; }
+#access-overview th[scope="row"], .access-table th[scope="row"] { font-weight: 650; white-space: nowrap; }
+#access-overview .help { padding: 10px 12px 12px; margin: 0; max-width: 90ch; }
+.access-table-wrap { flex: 1; min-width: 0; }
+.access-table { border: 1px solid var(--hairline-color); }
+.access-table-wrap .help { margin: 8px 0 0; padding: 0; max-width: 90ch; }
+.access-table .yes, #access-overview .yes { color: var(--ok-fg); font-weight: 650; }
+.access-table .no { color: var(--error-fg); font-weight: 650; }
+.access-table .unsure { color: var(--warn-fg); font-weight: 650; }
+.access-check > p { max-width: 90ch; }
+
+/* The header's links, in sentence case with room between them */
+#user-tools { text-transform: none; letter-spacing: 0; font-size: 0.8125rem; display: flex; align-items: center; gap: 16px; }
+#user-tools a, #logout-form button { text-transform: none; letter-spacing: 0; border-bottom: 0; text-decoration: underline; text-underline-offset: 0.16em; }
+#user-tools strong { font-weight: 650; }
+
+/* The index: the access table across the top, then the sections side by side where there is room.
+   What was changed lately is under Records (Log entries), so the index has no column for it. */
+.dashboard #content { width: auto; max-width: 1360px; }
+.dashboard #content-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 24px; align-items: start; float: none; width: auto; }
+.dashboard .module caption, #access-overview h2 { text-transform: none; letter-spacing: 0; font-size: 0.9375rem; font-weight: 650; }
+.module h2, .module caption, .inline-group h2 { text-transform: none; letter-spacing: 0; }
+#access-overview thead th { text-transform: none; letter-spacing: 0; font-size: 0.8125rem; }
+#access-overview td, #access-overview th { padding: 10px 12px; vertical-align: top; }
+/* Django's index sets every th to the full width and no cell to wrap: not for this table */
+.dashboard #access-overview table th, .dashboard #access-overview table td { width: auto; white-space: normal; }
+.dashboard #access-overview table th:first-child { width: 14%; }
+.dashboard #access-overview table td:last-child, .dashboard #access-overview table thead th:last-child { width: 42%; }
+.dashboard #access-overview table td a { display: inline; padding: 0; }
+#access-overview td .quiet { white-space: nowrap; }
+form .aligned .access-table-wrap p.help { margin: 8px 0 0; padding: 0; }
+.access-check .button { display: inline-block; margin-top: 12px; }
+/* Lists: dates and names on one line, so a row is one line where the window allows */
+#changelist .results td, #changelist .results th { vertical-align: top; }
+#changelist table tbody td:first-child, #changelist table tbody th:first-child { white-space: nowrap; }
+#changelist td.field-when, #changelist td.field-state, #changelist td.field-status,
+#changelist td.field-pull_request, #changelist th.field-pull_request { white-space: nowrap; }
+#changelist td.field-what { min-width: 9em; }

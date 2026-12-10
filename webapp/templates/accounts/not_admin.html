@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="notice" aria-labelledby="not-admin-title">
+    <h1 id="not-admin-title">Admin</h1>
+    <p class="lede">The admin is for osaid-review's administrators.</p>
+    <p class="hint">You are signed in as {{ user.get_username }}, who is not one. Ask an administrator if you need something looked up or changed there.</p>
+  </section>
+{% endblock %}
