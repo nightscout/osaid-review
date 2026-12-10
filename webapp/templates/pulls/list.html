@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load repo_tags %}
+{% block page_class %}{% if sections %} page-grouped{% endif %}{% endblock %}
 {% block content %}
   <div class="list-head">
     <div class="list-title">
@@ -67,13 +68,53 @@
   <p class="banner warn" role="status">{{ notice }}</p>
 {% endif %}
 
-{% if rows %}
+{% if sections %}
+  <div class="prgrouped" data-prgrouped="{{ filters.group }}">
+    <nav class="prindex" aria-label="Groups" data-prindex>
+      <div class="prindex-bar">
+        <label class="prindex-jump" hidden data-prindex-tool><span>Jump to</span>
+          <select data-prindex-jump>
+{% for section in sections %}
+            <option value="{{ section.anchor }}">{{ section.heading }} ({{ section.rows|length }})</option>
+{% endfor %}
+          </select>
+        </label>
+        <span class="prindex-fold" hidden data-prindex-tool>
+          <button type="button" class="linkbtn" data-fold-all="open">Expand all</button>
+          <button type="button" class="linkbtn" data-fold-all="close">Collapse all</button>
+        </span>
+      </div>
+      <ol class="prindex-list">
+{% for section in sections %}
+        <li><a href="#{{ section.anchor }}" data-prindex-link><span class="prindex-name">{{ section.heading }}</span> <span class="prindex-count">{{ section.rows|length }}</span></a></li>
+{% endfor %}
+      </ol>
+      <p class="prindex-keys" hidden data-prindex-tool><kbd>[</kbd> <kbd>]</kbd> previous and next group, <kbd>x</kbd> folds it</p>
+    </nav>
+    <div class="prlist">
+      <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>
+{% for section in sections %}
+      <details class="prgroup-box" id="{{ section.anchor }}" open data-prgroup="{{ section.heading }}">
+        <summary class="prgroup"><h2 class="prgroup-name">{{ section.heading }} <span class="prgroup-count">{{ section.rows|length }}</span></h2></summary>
+{% for row in section.shown %}
+{% include "pulls/_prrow.html" %}
+{% endfor %}
+{% if section.rest %}
+        <details class="prgroup-more">
+          <summary class="prgroup-more-btn">Show all {{ section.rows|length }}</summary>
+{% for row in section.rest %}
+{% include "pulls/_prrow.html" %}
+{% endfor %}
+        </details>
+{% endif %}
+      </details>
+{% endfor %}
+    </div>
+  </div>
+{% elif rows %}
   <div class="prlist">
     <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>
 {% for row in rows %}
-{% ifchanged row.group %}{% if row.group %}
-    <h2 class="prgroup">{{ row.group }} <span class="prgroup-count">{{ row.group_size }}</span></h2>
-{% endif %}{% endifchanged %}
 {% include "pulls/_prrow.html" %}
 {% endfor %}
   </div>

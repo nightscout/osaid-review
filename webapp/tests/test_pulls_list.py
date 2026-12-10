@@ -74,7 +74,8 @@ def below_tabs(html):
 
 def numbers(html):
     """The pull request numbers of the rows, in the order shown."""
-    main = below_tabs(html).split("<details")[0]
+    # the folded menus end it; a grouped list's own groups are details too, and are kept
+    main = re.split(r'<details(?! class="prgroup)', below_tabs(html))[0]
     return [int(n) for n in re.findall(r'<span class="muted mono">#(\d+)</span>', main)]
 
 
@@ -748,7 +749,9 @@ def test_the_filter_menu_holds_the_four_boxes_and_counts_those_ticked(local_clie
 
 
 def headings(html):
-    return re.findall(r'<h2 class="prgroup">([^<]+) <span class="prgroup-count">(\d+)</span>', html)
+    return re.findall(
+        r'<h2 class="prgroup-name">([^<]+) <span class="prgroup-count">(\d+)</span>', html
+    )
 
 
 def test_a_list_has_no_headings_unless_grouped(local_client, spy):
@@ -800,6 +803,69 @@ def test_grouped_by_repository_the_headings_are_the_repositories_by_name(local_c
     names = [name for name, _ in found]
     assert len(names) > 1 and names == sorted(names, key=str.lower)
     assert sum(int(count) for _, count in found) == len(numbers(html))
+
+
+def test_a_grouped_list_is_one_page_whose_groups_fold(local_client, spy, settings):
+    settings.PULLS_PAGE_SIZE = 2
+    assert 'class="pager"' in page(local_client)  # ungrouped, still cut into pages
+    html = page(local_client, "/all/?group=repo&page=2")
+    assert 'class="pager"' not in html
+    found = headings(html)
+    assert len(numbers(html)) == sum(int(count) for _, count in found) > 2
+    # each group is open until folded, under its heading
+    boxes = re.findall(
+        r'<details class="prgroup-box" id="([\w-]+)" open data-prgroup="([^"]+)">', html
+    )
+    assert [name for _, name in boxes] == [name for name, _ in found]
+    assert len({anchor for anchor, _ in boxes}) == len(boxes)
+
+
+def test_a_grouped_list_has_the_list_of_its_groups_beside_it(local_client, spy):
+    html = page(local_client, "/all/?group=repo")
+    index = html.split("data-prindex>")[1].split("</nav>")[0]
+    boxes = re.findall(r'<details class="prgroup-box" id="([\w-]+)"', html)
+    links = re.findall(
+        r'<a href="#([\w-]+)" data-prindex-link><span class="prindex-name">([^<]+)</span> '
+        r'<span class="prindex-count">(\d+)</span>',
+        index,
+    )
+    assert [anchor for anchor, _, _ in links] == boxes
+    assert [(name, count) for _, name, count in links] == headings(html)
+    # Jump to, for a narrower screen, offers the same; it and the buttons wait for app.js
+    assert re.findall(r'<option value="([\w-]+)">', index) == boxes
+    assert index.count("hidden data-prindex-tool") == 3
+    assert "data-prindex" not in page(local_client)
+
+
+def test_a_long_group_shows_its_first_rows_and_folds_the_rest(local_client, spy, monkeypatch):
+    from pulls import listing
+
+    monkeypatch.setattr(listing, "GROUP_SHOWN", 1)
+    html = page(local_client, "/all/?group=repo")
+    found = headings(html)
+    long = [(name, int(count)) for name, count in found if int(count) > 1]
+    assert long
+    assert html.count('<details class="prgroup-more">') == len(long)
+    for _, count in long:
+        assert f'<summary class="prgroup-more-btn">Show all {count}</summary>' in html
+    # folded, the rest are still on the page
+    assert len(numbers(html)) == sum(int(count) for _, count in found)
+
+
+def test_each_group_gets_its_own_page_id():
+    from pulls import listing
+
+    def row(group):
+        return listing.Row(pr=None, cells=(), updated="", group=group)
+
+    found = listing.sections([row("A/B"), row("A/B"), row("a-b"), row("")])
+    assert [(s.heading, s.anchor, len(s.rows)) for s in found] == [
+        ("A/B", "group-ab", 2),
+        ("a-b", "group-a-b", 1),
+        ("", "group-other", 1),
+    ]
+    clash = listing.sections([row("A B"), row("a-b")])
+    assert [s.anchor for s in clash] == ["group-a-b", "group-a-b-2"]
 
 
 def test_grouped_by_project_a_shared_pull_request_is_under_each_project(

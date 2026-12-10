@@ -501,6 +501,127 @@ document.addEventListener("keydown", (event) => {
   search.select();
 });
 
+// A grouped pull request list ([data-prgrouped]): each group is a details element under its
+// heading, and the list of groups ([data-prindex]) sits beside it on a wide screen and is a Jump to
+// menu over it on a narrower one. Here: Expand all and Collapse all, the group in view marked in
+// the list, Jump to, the keys [ and ] (previous and next group) and x (fold or open the group in
+// view), and the groups someone folded kept for the next visit (per list and kind of grouping, in
+// this browser). Without JavaScript every group is open and the list of groups is plain links.
+const grouped = document.querySelector("[data-prgrouped]");
+if (grouped) {
+  const root = document.documentElement;
+  const head = document.querySelector(".app-head");
+  const index = grouped.querySelector("[data-prindex]");
+  const jump = grouped.querySelector("select[data-prindex-jump]");
+  const boxes = [...grouped.querySelectorAll("details[data-prgroup]")];
+  const links = new Map([...grouped.querySelectorAll("a[data-prindex-link]")].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+  const wide = window.matchMedia("(min-width: 1300px)");
+  const key = `pr-groups-folded:${location.pathname}:${grouped.dataset.prgrouped}`;
+  grouped.querySelectorAll("[data-prindex-tool]").forEach((tool) => { tool.hidden = false; });
+
+  const save = () => {
+    try { localStorage.setItem(key, JSON.stringify(boxes.filter((box) => !box.open).map((box) => box.dataset.prgroup))); } catch { /* not kept */ }
+  };
+  let folded = null;
+  try { const kept = localStorage.getItem(key); if (kept !== null) folded = new Set(JSON.parse(kept)); } catch { /* none kept */ }
+  if (folded) boxes.forEach((box) => { box.open = !folded.has(box.dataset.prgroup); });
+  else if (window.matchMedia("(max-width: 760px)").matches) boxes.forEach((box, i) => { box.open = i === 0; });
+  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (target && boxes.includes(target)) target.open = true;
+
+  // The nav band (pinned from 761px) and, on a narrower screen, the Jump to bar sit over the list
+  let top = 0;
+  const measure = () => {
+    const headHeight = head && getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0;
+    const indexHeight = wide.matches ? 0 : index.offsetHeight;
+    root.style.setProperty("--head-h", `${headHeight}px`);
+    root.style.setProperty("--index-h", `${indexHeight}px`);
+    top = headHeight + indexHeight;
+  };
+
+  // The group in view: the last whose heading has reached the top of the list
+  let current = null;
+  const mark = () => {
+    let found = boxes[0];
+    for (const box of boxes) {
+      if (box.getBoundingClientRect().top - top > 16) break;
+      found = box;
+    }
+    if (found === current) return;
+    current = found;
+    links.forEach((link, id) => {
+      if (id === found.id) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    });
+    if (jump) jump.value = found.id;
+    const link = links.get(found.id);
+    if (link && wide.matches && index.scrollHeight > index.clientHeight) {
+      const above = link.offsetTop - index.scrollTop;
+      if (above < 0 || above + link.offsetHeight > index.clientHeight) index.scrollTop = link.offsetTop - index.clientHeight / 2;
+    }
+  };
+  let queued = false;
+  const later = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; mark(); });
+  };
+
+  const show = (box, focus) => {
+    box.open = true;
+    box.scrollIntoView({ block: "start" });
+    if (focus) box.querySelector("summary").focus({ preventScroll: true });
+    current = null;
+    mark();
+  };
+
+  // A heading pressed (by pointer or keyboard) changes what is kept, once its details has toggled
+  boxes.forEach((box) => {
+    box.querySelector(":scope > summary").addEventListener("click", () => window.setTimeout(save));
+  });
+  grouped.querySelectorAll("[data-fold-all]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const open = button.dataset.foldAll === "open";
+      boxes.forEach((box) => { box.open = open; });
+      save();
+      later();
+    });
+  });
+  links.forEach((link, id) => {
+    link.addEventListener("click", () => { const box = document.getElementById(id); if (box) box.open = true; });
+  });
+  if (jump) {
+    jump.addEventListener("change", () => {
+      const box = document.getElementById(jump.value);
+      if (box) show(box, false);
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (!["[", "]", "x"].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const at = event.target;
+    if (at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
+    const here = (at instanceof HTMLElement && at.closest("details[data-prgroup]")) || current || boxes[0];
+    const i = boxes.indexOf(here);
+    event.preventDefault();
+    if (event.key === "x") {
+      here.open = !here.open;
+      save();
+      if (!here.open && here.getBoundingClientRect().top < top) show(here, true);
+      return;
+    }
+    const next = boxes[event.key === "]" ? Math.min(i + 1, boxes.length - 1) : Math.max(i - 1, 0)];
+    show(next, true);
+  });
+
+  new ResizeObserver(() => { measure(); later(); }).observe(index);
+  if (head) new ResizeObserver(measure).observe(head);
+  window.addEventListener("scroll", later, { passive: true });
+  window.addEventListener("resize", later);
+  boxes.forEach((box) => { box.addEventListener("toggle", later); });
+  measure();
+  mark();
+}
+
 // The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
 const comboMarked = (text, words) => {
   const lower = text.toLowerCase();

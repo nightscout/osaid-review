@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
+from django.utils.text import slugify
+
 from accounts.access import Decision
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
@@ -30,6 +32,8 @@ GROUPS = {
     "repo": "Repository",
     "status": "Status",
 }
+# How many rows of a group a grouped list shows before its "Show all" (the rest are folded)
+GROUP_SHOWN = 10
 # The headings of a list grouped by status, in the order they come
 STATUSES = (*(words for words, _ in DECISIONS.values()), NO_REVIEW[0])
 MAX_SEARCH_LENGTH = 200
@@ -402,6 +406,43 @@ def grouped(
             )
         return found
     return rows
+
+
+@dataclass(frozen=True)
+class Section:
+    """One heading of a grouped list and the rows under it. `anchor` is its id on the page, for
+    the list of groups beside it and for links."""
+
+    heading: str
+    anchor: str
+    rows: tuple[Row, ...]
+
+    @property
+    def shown(self) -> tuple[Row, ...]:
+        return self.rows[:GROUP_SHOWN]
+
+    @property
+    def rest(self) -> tuple[Row, ...]:
+        return self.rows[GROUP_SHOWN:]
+
+
+def sections(rows: list[Row]) -> list[Section]:
+    """The rows of a grouped list (`grouped`) as its headings in order, each with its rows and a
+    page id made from the heading ("group-changes-requested"), told apart by a number where two
+    headings make the same one."""
+    found: list[Section] = []
+    taken: set[str] = set()
+    for row in rows:
+        if found and found[-1].heading == row.group:
+            found[-1] = replace(found[-1], rows=(*found[-1].rows, row))
+            continue
+        base = f"group-{slugify(row.group) or 'other'}"
+        anchor, n = base, 2
+        while anchor in taken:
+            anchor, n = f"{base}-{n}", n + 1
+        taken.add(anchor)
+        found.append(Section(row.group, anchor, (row,)))
+    return found
 
 
 def build_rows(
