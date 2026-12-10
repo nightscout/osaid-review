@@ -356,7 +356,15 @@ Pages read the projects' pull requests from the database; they do not wait for G
   when the list changed or they are 10 minutes old. Every worker of every instance has a thread,
   and one sync at a time is enough: a run takes a lease (`housekeeping_fact`,
   `pulls_sync:running_until`, at most 6 minutes) and the others skip; a scheduled run is skipped
-  too when another one finished less than an interval ago. The Refresh button still reads the
+  too when another one finished less than an interval ago. The scheduled runs stay with the
+  worker that finished the last sync (`pulls_sync:done_at` names it): GitHub answers 304 only
+  to the token an ETag was given to, and each worker has its own installation tokens, so a list
+  another worker read last comes back whole. The others stand by, and one takes over once the
+  last sync is a minute more than an interval old; a worker that syncs at its start or after a
+  sign-in has the scheduled runs from then on. A list that does come back whole (after such a
+  change of worker, or the hourly new token) writes only the pull requests that changed. The
+  reads hold no database connection: where the Apps are installed is read once before them. The
+  Refresh button still reads the
   repositories shown, at once. `PULLS_BACKGROUND_SYNC=false` turns the thread off, and pages
   then read what is stale themselves, as `runserver` and the tests do.
 - **The active run sync** (`webapp/runs/background.py`): a second thread in each gunicorn worker

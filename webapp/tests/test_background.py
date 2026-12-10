@@ -79,6 +79,53 @@ def test_a_run_while_another_holds_the_lease_is_skipped_even_forced(spy):
     assert background.run_once(force=True) == "synced"
 
 
+def _done(by: str, seconds_ago: float) -> None:
+    Fact.objects.update_or_create(
+        name=background.DONE,
+        defaults={"value": by, "checked_at": timezone.now() - timedelta(seconds=seconds_ago)},
+    )
+
+
+def test_the_scheduled_runs_stay_with_the_worker_that_synced_last(spy):
+    """GitHub's "not modified" is per token and each worker has its own, so a list another
+    worker read last would come back whole."""
+    interval = 300  # PULLS_SYNC_SECONDS
+    _done("another-worker", interval + 10)  # its next run is due, and it may be under way
+    assert background.run_once() == "standby"
+    assert spy.calls == []
+    # this worker's own last sync, as old: its turn
+    _done(background._holder(), interval + 10)
+    assert background.run_once() == "synced"
+    assert Fact.objects.get(name=background.DONE).value == background._holder()
+
+
+def test_a_worker_takes_over_when_the_last_sync_is_a_minute_overdue(spy):
+    _done("a-worker-that-is-gone", 300 + background.STANDBY_SECONDS + 1)
+    assert background.run_once() == "synced"
+    assert Fact.objects.get(name=background.DONE).value == background._holder()
+    # and the other worker, were it still there, would now stand by
+
+
+def test_a_forced_run_syncs_whoever_synced_last_and_has_the_runs_from_then_on(spy):
+    _done("another-worker", 200)
+    assert background.run_once() == "fresh"
+    assert background.run_once(force=True) == "synced"
+    assert Fact.objects.get(name=background.DONE).value == background._holder()
+
+
+def test_a_standing_by_worker_sleeps_until_it_could_take_over(spy):
+    assert background._next_wait(300) == 300  # nothing synced yet
+    _done(background._holder(), 10)
+    assert background._next_wait(300) == 300  # the runs are this worker's
+    _done("another-worker", 200)  # takeover at 360 s old
+    assert 160 <= background._next_wait(300) <= 162
+    _done("another-worker", 10)
+    assert background._next_wait(300) == 300  # never longer than an interval
+    _done("another-worker", 359)
+    assert background._next_wait(300) == background.SLACK_SECONDS  # nor a busy loop
+    assert background._next_wait(0.05) == 0.05
+
+
 def test_a_failed_run_gives_the_lease_back(spy, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("a bug")
