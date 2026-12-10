@@ -230,9 +230,10 @@ def test_no_strategy_at_all_replaces_the_list_with_one_sentence(local_client, sp
     assert '<a href="/strategies/">See Test strategies</a>' in html
     assert listed_tests(html) == [] and "strategy-form" not in html
     assert "No test is set up for Loop yet." not in html  # one sentence, not two
-    assert "No test is set up for this repository yet." in page(
-        local_client, "/pr/nightscout/nocturne/9020/testing/"
-    )
+    # Nocturne's repository has its browser test
+    nocturne = page(local_client, "/pr/nightscout/nocturne/9020/testing/")
+    assert "No test is set up for this repository yet." not in nocturne
+    assert [name for name, _, _ in listed_tests(nocturne)] == ["nocturne/browser"]
 
 
 def test_a_strategy_that_does_not_apply_to_the_repositorys_role_is_not_offered(
@@ -270,7 +271,10 @@ only_roles = ["root"]
 def test_owning_a_fork_does_not_count(local_client, spy, use_registry):
     use_registry(WITH_ALL_STRATEGIES)
     html = page(local_client, "/pr/example-dev/nocturne/3/testing/?project=nocturne")
-    assert listed_tests(html) == [("nocturne/check", False, False)]
+    assert listed_tests(html) == [
+        ("nocturne/browser", True, False),
+        ("nocturne/check", False, False),
+    ]
     text = words_of(html, "nocturne/check")
     assert (
         "View only. Starting Nocturne tests needs write access to nightscout/nocturne. "
@@ -324,5 +328,5 @@ def test_the_access_line_is_decided_on_the_projects_repository_not_the_pull_requ
     use_registry(WITH_ALL_STRATEGIES)
     html = page(local_client, "/pr/example-dev/nocturne/3/testing/")
     # example-dev owns it and has only read on the original
-    assert listed_tests(html)[0] == ("nocturne/check", False, False)
+    assert ("nocturne/check", False, False) in listed_tests(html)
     assert "Owning this fork does not count." in html
