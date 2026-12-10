@@ -14,6 +14,13 @@ takes a lease (a row in the database) and the others skip while it holds it. A s
 also skipped when another one finished less than an interval ago; the run at start and the one
 after a sign-in sync whatever the last one's age, unless one is under way.
 
+The scheduled runs stay with one worker: the one that finished the last sync. Each worker has its
+own installation tokens (github.apps), and GitHub answers "not modified" only to the token an
+ETag was given to, so a list another worker read last comes back whole. The other workers stand
+by, and one of them takes over when the last sync is STANDBY_SECONDS more than an interval old
+(its worker is gone, or stuck); a worker that syncs at start or after a sign-in has the scheduled
+runs from then on.
+
 Where no thread runs (runserver, the tests, a management command) a page still reads what is
 stale itself (pulls.views), as it always has.
 """
@@ -42,6 +49,7 @@ RUNNING = "pulls_sync:running_until"  # the lease: held until checked_at, by `va
 DONE = "pulls_sync:done_at"  # when the last sync finished (checked_at)
 LEASE_SECONDS = 6 * 60  # a sync that died holding the lease frees it after this
 SLACK_SECONDS = 30  # a scheduled run counts a sync this much younger than an interval as fresh
+STANDBY_SECONDS = 60  # another worker's sync is left this much longer than an interval
 EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
 
 _wake = threading.Event()
@@ -89,13 +97,15 @@ def start(interval: float | None = None) -> bool:
 def _run_forever(interval: float) -> None:
     forced = True  # the run at start
     while True:
+        wait = interval
         try:
             run_once(force=forced)
+            wait = _next_wait(interval)
         except Exception:  # never let the thread die: the next interval tries again
             logger.exception("pull request sync crashed")
         finally:
             connections.close_all()  # this thread's connection back to the pool until next time
-        woken = _wake.wait(interval)
+        woken = _wake.wait(wait)
         _wake.clear()
         forced = woken
 
@@ -120,9 +130,40 @@ def _release() -> None:
     Fact.objects.filter(name=RUNNING, value=_holder()).update(checked_at=EPOCH, value="")
 
 
-def _recently_done(now: datetime) -> bool:
-    fresh_for = timedelta(seconds=settings.PULLS_SYNC_SECONDS - SLACK_SECONDS)
-    return Fact.objects.filter(name=DONE, checked_at__gt=now - fresh_for).exists()
+def _last_done() -> tuple[datetime, str] | None:
+    """When the last sync finished, and the worker that ran it. None before the first."""
+    return Fact.objects.filter(name=DONE).values_list("checked_at", "value").first()
+
+
+def _takeover_seconds() -> float:
+    """How old another worker's last sync gets before this one runs the scheduled sync."""
+    return settings.PULLS_SYNC_SECONDS + STANDBY_SECONDS
+
+
+def _skip(now: datetime) -> str | None:
+    """Why a scheduled run does not sync now: "fresh" when a sync finished less than an interval
+    ago, "standby" when the worker that ran the last one is still due to run the next. None
+    when it should."""
+    done = _last_done()
+    if done is None:
+        return None
+    age = (now - done[0]).total_seconds()
+    if age < settings.PULLS_SYNC_SECONDS - SLACK_SECONDS:
+        return "fresh"
+    if done[1] and done[1] != _holder() and age < _takeover_seconds():
+        return "standby"
+    return None
+
+
+def _next_wait(interval: float) -> float:
+    """How long this worker's thread sleeps: an interval, or, while another worker has the
+    scheduled runs, until that worker's last sync is old enough to take over from (at least
+    SLACK_SECONDS, at most an interval)."""
+    done = _last_done()
+    if done is None or done[1] in ("", _holder()):
+        return interval
+    until = _takeover_seconds() - (timezone.now() - done[0]).total_seconds()
+    return min(interval, max(SLACK_SECONDS, until + 1))
 
 
 def repos() -> list[str]:
@@ -136,10 +177,13 @@ def repos() -> list[str]:
 
 def run_once(force: bool = False) -> str:
     """One sync, unless another worker is under way, or (unless `force`) one finished less than
-    an interval ago. Returns what happened: "synced", "failed", "busy" or "fresh"."""
+    an interval ago or the scheduled runs are another worker's. Returns what happened: "synced",
+    "failed", "busy", "fresh" or "standby"."""
     now = timezone.now()
-    if not force and _recently_done(now):
-        return "fresh"
+    if not force:
+        skipped = _skip(now)
+        if skipped:
+            return skipped
     if not _acquire(now):
         return "busy"
     return _sync()

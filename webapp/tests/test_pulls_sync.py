@@ -446,3 +446,84 @@ def test_facts_about_an_older_head_are_not_current(spy, clock):
     clock.advance(200)
     sync.refresh([TRIO])
     assert PullRequest.objects.get(repository__full_name=TRIO, number=9001).facts_current
+
+
+# ---------------------------------------------------------------- what a read costs the database
+
+
+def _writes(queries):
+    """The queries that wrote pull requests, but for the one that closes what a list left out."""
+    return [
+        q["sql"]
+        for q in queries
+        if q["sql"].startswith(('UPDATE "pulls_pullrequest"', 'INSERT INTO "pulls_pullrequest"'))
+        and 'SET "state"' not in q["sql"]
+    ]
+
+
+def test_a_list_that_answers_anew_writes_only_the_pull_requests_that_changed(spy, clock):
+    """Another worker's token gets the whole list for an ETag (GitHub's "not modified" is per
+    token): what is as it was saved is marked seen in one query, not written one by one."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    sync.refresh([TRIO])
+    before = {
+        pr.number: pr.seen_at for pr in PullRequest.objects.filter(repository__full_name=TRIO)
+    }
+    Repository.objects.filter(full_name=TRIO).update(etag="")  # as with another token
+    clock.advance(181)
+    with CaptureQueriesContext(connection) as queries:
+        sync.refresh([TRIO])
+    assert spy.count("list_open_pulls") == 2
+    written = _writes(queries)
+    assert len(written) == 1 and 'SET "seen_at"' in written[0]  # and nothing else
+    after = {pr.number: pr.seen_at for pr in PullRequest.objects.filter(repository__full_name=TRIO)}
+    assert all(after[number] > before[number] for number in (9001, 9002, 9003))
+
+    edit(spy, 9002, title="Retitled")
+    Repository.objects.filter(full_name=TRIO).update(etag="")
+    clock.advance(181)
+    with CaptureQueriesContext(connection) as queries:
+        sync.refresh([TRIO])
+    written = _writes(queries)
+    assert len(written) == 2  # the retitled one, and the others seen
+    assert sum('"title" = ' in sql for sql in written) == 1
+    retitled = PullRequest.objects.get(repository__full_name=TRIO, number=9002)
+    assert retitled.title == "Retitled" and retitled.seen_at > after[9002]
+
+
+def test_a_closed_pull_request_listed_again_is_open_again(spy, clock):
+    sync.refresh([TRIO])
+    PullRequest.objects.filter(repository__full_name=TRIO, number=9003).update(state="closed")
+    Repository.objects.filter(full_name=TRIO).update(etag="")
+    clock.advance(181)
+    sync.refresh([TRIO])
+    assert numbers(TRIO) == [9001, 9002, 9003]
+
+
+class Watching:
+    """A gateway that notes, in the thread that reads, whether a snapshot of where the Apps are
+    installed is held and how many queries the thread has made."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.seen = []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def list_open_pulls(self, full_name, etag):
+        from django.db import connection
+
+        from housekeeping import state
+
+        self.seen.append((state._held.get() is not None, len(connection.queries)))
+        return self.inner.list_open_pulls(full_name, etag)
+
+
+def test_the_reads_choose_their_tokens_from_a_snapshot_not_the_database(spy, use_gateway):
+    watching = use_gateway(Watching(spy))
+    sync.refresh([TRIO, "nightscout/cgm-remote-monitor"])
+    assert len(watching.seen) == 2
+    assert all(held for held, _ in watching.seen)
