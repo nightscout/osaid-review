@@ -94,6 +94,19 @@ def _time(row: dict[str, Any], now: datetime) -> datetime:
     return now - timedelta(hours=float(row.get("updated_hours_ago", 1)))
 
 
+def _created(row: dict[str, Any], updated: datetime, now: datetime) -> datetime:
+    """When the pull request was opened: "created_at" or "created_hours_ago" when the data says;
+    otherwise invented from its number (the same each time), one to thirty days before its last
+    update, so that the two orders of a list differ."""
+    if "created_at" in row:
+        value = row["created_at"]
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    if "created_hours_ago" in row:
+        return now - timedelta(hours=float(row["created_hours_ago"]))
+    digest = hashlib.sha256(str(row["number"]).encode()).hexdigest()
+    return updated - timedelta(hours=24 + int(digest[:8], 16) % (29 * 24))
+
+
 class FixtureGateway(FixturePullReads):
     def __init__(
         self,
@@ -195,6 +208,7 @@ class FixtureGateway(FixturePullReads):
                 self._repos[head.lower()].info.full_name if head.lower() in self._repos else head
             )
         number = int(row["number"])
+        updated = _time(row, now)
         return PullInfo(
             repo_id=self._repo(repo).info.github_id,
             repo=repo,
@@ -210,7 +224,8 @@ class FixtureGateway(FixturePullReads):
             base_ref=row.get("base_ref", self._repo(repo).info.default_branch),
             labels=tuple(row.get("labels", [])),
             requested_reviewers=tuple(row.get("requested_reviewers", [])),
-            updated_at=_time(row, now),
+            updated_at=updated,
+            created_at=_created(row, updated, now),
             html_url=f"https://github.com/{repo}/pull/{number}",
             state=row.get("state", "open"),
             merged=bool(row.get("merged", False)),

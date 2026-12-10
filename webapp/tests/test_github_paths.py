@@ -149,7 +149,7 @@ def test_githubs_list_search_words_become_the_lists_filters(local_client, spy):
     login = local_client.get("/").wsgi_request.user.get_username()
     q = f"is:pr is:open author:{login.upper()} draft:false sort:updated-asc label:bug"
     location = goes(local_client, "/nightscout/Trio/pulls", q=q)
-    assert location == "/all/?repo=nightscout%2FTrio&mine=1&hide_drafts=1&sort=oldest"
+    assert location == "/all/?repo=nightscout%2FTrio&mine=1&hide_drafts=1&sort=updated&dir=asc"
     assert goes(local_client, "/nightscout/Trio/pulls", q="author:@me") == (
         "/all/?repo=nightscout%2FTrio&mine=1"
     )

@@ -9,6 +9,30 @@ document.addEventListener("change", (event) => {
   if (form) form.requestSubmit();
 });
 
+// The Filter menu of a pull request list (details[data-filter-menu]). Ticking a box submits the
+// form (above) and the page comes back with the menu closed, so the menu is reopened once after a
+// box in it was changed: several can be ticked one after the other. A press outside it, or
+// Escape, closes it. Without JavaScript it is a plain details element.
+const filterMenu = document.querySelector("details[data-filter-menu]");
+if (filterMenu) {
+  const key = "filter-menu-open";
+  try {
+    if (sessionStorage.getItem(key) === location.pathname) filterMenu.open = true;
+    sessionStorage.removeItem(key);
+  } catch (e) { /* stays closed */ }
+  filterMenu.addEventListener("change", () => {
+    try { sessionStorage.setItem(key, location.pathname); } catch (e) { /* stays closed */ }
+  }, true);
+  document.addEventListener("click", (event) => {
+    if (filterMenu.open && !filterMenu.contains(event.target)) filterMenu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !filterMenu.open) return;
+    filterMenu.open = false;
+    filterMenu.querySelector("summary").focus();
+  });
+}
+
 // A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
 // selected one's details, help and limits are shown (data-for-runner), and the one button takes
 // its words and is disabled while its limits are reached. Without JavaScript the server goes by
