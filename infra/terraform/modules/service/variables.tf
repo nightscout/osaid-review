@@ -152,6 +152,12 @@ variable "conn_trio_harness_private_key" {
   default     = ""
 }
 
+variable "conn_nocturne_harness_installation_id" {
+  description = "CONN_NOCTURNE_HARNESS_INSTALLATION_ID: App B's installation on nightscout/nocturne-test-harness (required). Its App ID and key are App B's."
+  type        = string
+  default     = ""
+}
+
 variable "github_app_client_id" {
   description = "GITHUB_APP_CLIENT_ID: App A's client ID, for sign-in."
   type        = string

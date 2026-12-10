@@ -1,0 +1,176 @@
+# Nocturne (nightscout/nocturne): a .NET API and a SvelteKit web app in place of Nightscout. It doses
+# nothing, but loops read glucose, treatments, profiles and device status from it and upload through
+# it, people act on its alerts and its bolus wizard, and it holds many people's health data behind
+# tenancy and row-level security. So high is: what a dose suggestion, IOB or COB is computed from,
+# alerts and how they reach people, what the Nightscout-compatible APIs store and serve and the jobs
+# that change stored data, the connectors that bring data in, authentication, tenancy and the
+# requests between instances, the database's schema and roles, secrets and the keys people are given,
+# and the build, its analyser bans and its dependencies.
+mode = "adopt"
+default_tier = "medium"
+
+[high]
+paths = [
+  # dosing, IOB, COB, predictions, schedules and units
+  "src/Core/Nocturne.Core.Oref/*", "src/Core/Nocturne.Core.Clinical/Treatments/*",
+  "src/Core/Nocturne.Core.Clinical/Schedules/*", "src/Core/Nocturne.Core.Clinical/Devices/*",
+  "src/Core/Nocturne.Core.Constants/*",
+  "src/API/Nocturne.API/Services/BolusWizard/*", "src/API/Nocturne.API/Services/Glucose/*",
+  "src/API/Nocturne.API/Services/Devices/*", "src/API/Nocturne.API/Services/Analytics/IobCobReader.cs",
+  "src/API/Nocturne.API/Services/Analytics/IIobCobSeriesReader.cs",
+  "src/API/Nocturne.API/Services/Analytics/InsulinDeliveryReader.cs",
+  "src/API/Nocturne.API/Services/ChartData/Stages/IobCobComputeStage.cs",
+  "src/API/Nocturne.API/Services/Analytics/WidgetSummaryService.cs",
+  "src/API/Nocturne.API/Controllers/V4/Analytics/PredictionController.cs",
+  "src/API/Nocturne.API/Services/Timezones/*", "src/API/Nocturne.API/Services/Identity/UnitsAndTimezoneService.cs",
+  # the mg/dL and mmol/L conversions and the values the legacy APIs serve, here, in the web app's
+  # shared library and in the Windows taskbar mod (Core.Constants.Tests keeps their factors equal)
+  "src/API/Nocturne.API/Helpers/*", "src/Web/packages/ui/src/lib/glucose.ts",
+  "src/Web/packages/app/src/lib/utils/formatting.ts", "src/Taskbar/*",
+  # the web app's dose, treatment, profile and schedule screens, and what it shows as IOB and
+  # predictions
+  "src/Web/packages/app/src/lib/components/status-pills/*",
+  "src/Web/packages/app/src/lib/components/treatments/*", "src/Web/packages/app/src/lib/components/entries/*",
+  "src/Web/packages/app/src/lib/components/profile/*", "src/API/Nocturne.API/Models/Requests/V4/*",
+  "src/Web/packages/app/src/lib/components/schedule/*",
+  "src/Web/packages/app/src/lib/components/meals/MealBolusDialog.svelte",
+  "src/Web/packages/app/src/lib/stores/current-glucose-status*",
+  "src/Web/packages/charts/src/predictions.ts", "src/Web/packages/app/src/lib/utils/aps-snapshot-to-prediction.ts",
+  "src/Web/packages/charts/src/staleness.ts",
+  # the therapy-setting changes it suggests from what it observed
+  "src/Core/Nocturne.Core.Clinical/LoopAnalysis/*",
+  # alerts: the Rust engine, its bindings and golden corpus, delivery, and their configuration
+  "crates/*", "tests/Parity/*", "src/Core/Nocturne.Core.Alerts.Native/*",
+  "src/API/Nocturne.API/Services/Alerts/*", "src/API/Nocturne.API/Services/Notifications/*",
+  "src/Core/Nocturne.Core.Contracts/Alerts/*",
+  "src/API/Nocturne.API/Services/NotificationActionHandlers/*",
+  "src/API/Nocturne.API/Services/NotificationTemplates/*", "src/API/Nocturne.API/Services/Monitoring/*",
+  "src/API/Nocturne.API/Hubs/*", "src/API/Nocturne.API/Controllers/V4/Monitoring/*",
+  "src/Web/packages/bot/*",
+  "src/Web/packages/app/src/routes/(authenticated)/alerts/*",
+  "src/Web/packages/app/src/routes/(authenticated)/settings/alarms/*",
+  "src/Web/packages/app/src/lib/components/alerts/*",
+  "src/Web/packages/app/src/lib/components/settings/alarm-preview/*",
+  "src/Web/packages/app/src/lib/components/clock/*",
+  "src/Web/packages/app/src/lib/components/layout/notification-actions*",
+  "src/Web/packages/app/src/lib/components/layout/NotificationDialogs.svelte",
+  "src/Web/packages/app/src/lib/components/people/PersonAlerts.svelte",
+  "src/Web/packages/app/src/lib/components/trackers/tracker-notification-editor.svelte",
+  "src/Web/packages/app/src/lib/stores/alarm-state*", "src/Web/packages/app/src/lib/stores/alert-notifications*",
+  "src/Web/packages/app/src/lib/audio/*", "src/Web/packages/app/src/lib/websocket/*",
+  "src/Web/packages/app/src/routes/realtime/*", "src/Web/packages/app/src/routes/api/v4/bot/*",
+  "src/Web/packages/app/src/routes/api/v4/webhooks/*",
+  # the desktop apps, widgets and taskbar mod, which show glucose and sound alarms on their own
+  "src/Desktop/*", "src/Widgets/*", "src/Web/packages/desktop/*",
+  # the engine's tests, and the gates that make them fail rather than skip without the native library
+  "tests/Unit/Nocturne.Alerts.Native.Tests/*", "tests/Unit/Nocturne.API.Tests/Services/Alerts/*",
+  "tests/Unit/Nocturne.Core.Constants.Tests/*",
+  # what the Nightscout-compatible APIs store and serve to loops and uploaders, and the jobs that
+  # change stored data
+  "src/API/Nocturne.API/Controllers/V1/*", "src/API/Nocturne.API/Controllers/V2/*",
+  "src/API/Nocturne.API/Controllers/V3/*", "src/API/Nocturne.API/Controllers/V4/Base/*",
+  "src/API/Nocturne.API/Controllers/V4/Glucose/*", "src/API/Nocturne.API/Controllers/V4/Treatments/*",
+  "src/API/Nocturne.API/Controllers/V4/Profiles/*", "src/API/Nocturne.API/Controllers/V4/Devices/*",
+  "src/API/Nocturne.API/Controllers/V4/Connectors/*", "src/API/Nocturne.API/Controllers/V4/Realtime/*",
+  "src/API/Nocturne.API/Services/Entries/*", "src/API/Nocturne.API/Services/Treatments/*",
+  "src/API/Nocturne.API/Services/DeviceStatuses/*", "src/API/Nocturne.API/Services/Profiles/*",
+  "src/API/Nocturne.API/Services/ProfileActivations/*", "src/API/Nocturne.API/Services/Legacy/*",
+  "src/API/Nocturne.API/Services/V4/*", "src/API/Nocturne.API/Services/Uploads/*",
+  "src/API/Nocturne.API/Services/Migration/*", "src/API/Nocturne.API/Services/Realtime/*",
+  "src/API/Nocturne.API/Services/Compatibility/*", "src/API/Nocturne.API/Services/BackgroundServices/*",
+  "src/API/Nocturne.API/Services/Jobs/*", "src/API/Nocturne.API/Validators/*",
+  "src/API/Nocturne.API/Configuration/*",
+  "src/Core/Nocturne.Core.Models/*", "src/Infrastructure/Nocturne.Infrastructure.Data/*",
+  "src/Web/packages/bridge/*",
+  # connectors: the data that comes in from CGM, pump and app vendors, and the outbound address
+  # policy that keeps them and webhooks off internal addresses
+  "src/Connectors/*", "src/API/Nocturne.API/Services/Connectors/*",
+  "src/API/Nocturne.API/Services/ConnectorPublishing/*", "src/Infrastructure/Nocturne.Infrastructure.Outbound/*",
+  "src/API/Nocturne.API/Controllers/V4/Health/GoogleHealth/*", "src/API/Nocturne.API/Services/Health/GoogleHealth/*",
+  "src/Web/packages/app/src/routes/(authenticated)/settings/connectors/*callback/*",
+  # authentication, tenancy, row-level security and the requests between instances
+  "src/API/Nocturne.API/Program.cs", "src/API/Nocturne.API/Authorization/*",
+  "src/API/Nocturne.API/Multitenancy/*", "src/API/Nocturne.API/Middleware/*",
+  "src/API/Nocturne.API/Attributes/*", "src/API/Nocturne.API/Filters/*", "src/API/Nocturne.API/Extensions/*",
+  "src/API/Nocturne.API/RateLimiting/*", "src/API/Nocturne.API/Services/TenantRunGuard.cs",
+  "src/API/Nocturne.API/Services/Caching/*", "src/Infrastructure/Nocturne.Infrastructure.Cache/*",
+  "src/API/Nocturne.API/Services/Peers/*", "src/API/Nocturne.API/Controllers/PeerIdentityController.cs",
+  "src/API/Nocturne.API/Controllers/WellKnownController.cs",
+  "src/API/Nocturne.API/Controllers/V4/TlsAuthorizationController.cs",
+  "src/API/Nocturne.API/Services/ClientDevices/*", "src/API/Nocturne.API/Controllers/V4/ClientDevices/*",
+  "src/API/Nocturne.API/Controllers/Authentication/*",
+  "src/API/Nocturne.API/Controllers/V4/Identity/*", "src/API/Nocturne.API/Controllers/V4/Account/*",
+  "src/API/Nocturne.API/Controllers/V4/Admin/*", "src/API/Nocturne.API/Controllers/V4/TenantAdmin/*",
+  "src/API/Nocturne.API/Controllers/V4/PlatformAdmin/*", "src/API/Nocturne.API/Controllers/V4/DevOnly/*",
+  "src/API/Nocturne.API/Services/Auth/*", "src/API/Nocturne.API/Services/Identity/*",
+  "src/API/Nocturne.API/Services/DevOnly/*", "src/API/Nocturne.API/Services/Platform/*",
+  "src/API/Nocturne.API/Controllers/V4/Platform/*", "src/Core/Nocturne.Core.Contracts/Multitenancy/*",
+  # what answers without signing in: first-run setup, the therapy settings it writes, shared
+  # "wrapped" links, demo tenants, and chat accounts linked to people
+  "src/API/Nocturne.API/Controllers/V4/SetupController.cs", "src/API/Nocturne.API/Services/SetupHub/*",
+  "src/API/Nocturne.API/Controllers/V4/Wrapped/*", "src/API/Nocturne.API/Services/Wrapped/*",
+  "src/API/Nocturne.API/Controllers/V4/Demo/*", "src/API/Nocturne.API/Services/Demo/*",
+  "src/API/Nocturne.API/Services/Chat/ChatIdentity*",
+  "src/Web/packages/app/src/routes/(unauthenticated)/*", "src/Web/packages/app/src/routes/(wrapped-public)/*",
+  "src/Web/packages/app/src/routes/tenants/*", "src/Web/packages/app/src/lib/api/auth-interceptor.ts",
+  "src/Web/packages/app/src/lib/api/guest.remote.ts",
+  # the web app's production server, its WebSocket bridge and its content security policy
+  "src/Web/packages/app/server.js", "src/Web/packages/app/vite.config.ts",
+  "src/Web/packages/app/src/hooks.server.ts", "src/Web/packages/app/src/lib/server/*",
+  "src/Web/packages/app/src/lib/authorization/*", "src/API/Nocturne.API/Services/Docs/*",
+  "src/Web/packages/app/src/routes/(authenticated)/oauth/*",
+  # the database's schema and roles; a migration's Designer file carries the [Migration] attribute
+  # that decides whether and in what order it runs
+  "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/*", "docs/postgres/*",
+  # secrets, keys, the pages that generate the keys an installation is given, and the screens
+  # that give people API tokens and uploader credentials
+  "src/Web/packages/app/src/lib/components/settings/ApiToken*",
+  "src/Web/packages/app/src/lib/components/settings/TokenScope*",
+  "src/Web/packages/app/src/lib/components/settings/token-scope*",
+  "src/Web/packages/app/src/lib/components/connectors/UploaderSetup*",
+  "src/Core/Nocturne.Core.Contracts/Auth/*", "src/Infrastructure/Nocturne.Infrastructure.Shared/*",
+  "src/Web/packages/portal/src/lib/components/docs/EnvFileGenerator.svelte",
+  "src/Web/packages/portal/src/lib/components/docs/install/*",
+  "src/Web/packages/portal/src/hooks.server.ts", "src/Web/packages/portal/src/routes/*+server.ts",
+  "*.pfx", "*.cer", "*.pem",
+  # the build, the release, the analyser bans (rounding, culture, network) and what they pull in
+  ".github/*", "Dockerfile*", "*/Dockerfile", "deploy/*", "src/Aspire/*", "scripts/*",
+  "e2e/docker-compose.yml", "e2e/Caddyfile", "azure.yaml", "aspire-manifest.json", "aspire.config.json",
+  "tests/quarantine.txt", "global.json", ".config/*", "dev/msbuild/*", "*.props", "*.targets",
+  "*BannedSymbols*.txt", "*.csproj", "*.sln", "*.npmrc", "*package.json", "*pnpm-lock.yaml",
+  "src/Web/pnpm-workspace.yaml", "src/Web/patches/*", "*Cargo.toml", "*Cargo.lock", "*rust-toolchain.toml",
+  "*wrangler.jsonc", "src/Web/packages/portal/scripts/*", "openapitools.json",
+  # shell and PowerShell scripts: entrypoints, installers, the certificate scripts the widgets install
+  "*.sh", "*.ps1",
+]
+
+[medium]
+# Everything not named in a tier takes default_tier: the rest of the API and the web app, reports,
+# charts, the SDKs, the tests, the e2e suite, the screenshot and video packages. These are here to
+# outrank low's patterns: the API descriptions and diagrams the API loads and serves at run time,
+# and the translations, which hold alarm and unit labels, with the code that loads them.
+paths = ["docs/api-descriptions/*", "docs/diagrams/*", "src/Web/locales/*", "src/Web/packages/locales/*"]
+
+[low]
+paths = [
+  "*.md", "docs/*", ".vale/*",
+]
+
+[exempt]
+# Checked before every other tier, so nothing that runs goes here. Not SVG: a web app can inline it,
+# and inlined SVG runs script.
+paths = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.avif", "*.gif", "*.ico", "*.pdf", "*.mp4", "*.woff", "*.woff2"]
+
+[tests]
+# Upstream's own suites, as its .github/workflows/tests.yml runs them, in a POSIX shell (Git for
+# Windows' sh will do). They need the .NET SDK global.json names, Rust, Node and pnpm. Every unit
+# assembly runs, the API's on its own as upstream splits it; the engine's tests run through the
+# native library, which is built first, and NOCTURNE_ALERTS_REQUIRE_NATIVE makes a missing one fail
+# rather than skip. The web suites need the generated API client, so the API is built with it first.
+# Not run: the integration suites (they need Postgres), the app's browser component and
+# server-rendering suites, the CMS and scalar-plugin suites, the engine's WebAssembly simulator
+# test, and the Tauri app's tests. They take a while: these run on every `review.py checks`.
+api = "(cd crates && cargo build --release -p nocturne-alerts-ffi) && NOCTURNE_ALERTS_REQUIRE_NATIVE=1 dotnet test tests/Unit/Nocturne.API.Tests --filter Category!=Integration -p:GenerateNSwagClient=false"
+unit = "(cd crates && cargo build --release -p nocturne-alerts-ffi) && for p in tests/Unit/*/*.csproj; do case \"$p\" in */Nocturne.API.Tests/*) continue ;; esac; NOCTURNE_ALERTS_REQUIRE_NATIVE=1 dotnet test \"$p\" --filter Category!=Integration -p:GenerateNSwagClient=false || exit 1; done"
+alerts = "cd crates && cargo test --workspace --all-features"
+web = "(cd src/Web && pnpm install --frozen-lockfile) && dotnet build src/API/Nocturne.API/Nocturne.API.csproj -p:GenerateNSwagClient=true && cd src/Web && pnpm --filter @nocturne/bot exec vitest run && pnpm --filter @nocturne/bridge exec vitest run && pnpm --filter @nocturne/charts exec vitest run && pnpm --filter @nocturne/portal exec svelte-kit sync && pnpm --filter @nocturne/portal exec vitest run && cd packages/app && node tools/ensure-check-deps.mjs && pnpm exec svelte-kit sync && pnpm exec vitest --config vitest.config.ts --run"

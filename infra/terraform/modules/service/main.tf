@@ -105,14 +105,18 @@ locals {
     S3_REGION       = module.reports_bucket.region
     S3_BUCKET       = module.reports_bucket.name
     # The connections of webapp/config/projects.toml: App A (nightscout) signs people in and
-    # reads; App B (trio-harness) starts runs on the harness repository, from one installation
-    CONN_NIGHTSCOUT_APP_ID            = var.conn_nightscout_app_id
-    CONN_NIGHTSCOUT_INSTALLATION_ID   = var.conn_nightscout_installation_id
-    CONN_TRIO_HARNESS_APP_ID          = var.conn_trio_harness_app_id
-    CONN_TRIO_HARNESS_INSTALLATION_ID = var.conn_trio_harness_installation_id
-    GITHUB_APP_CLIENT_ID              = var.github_app_client_id
-    GITHUB_APP_SLUG                   = var.github_app_slug
-    ACCESS_PERMISSION_VIA_USER_TOKEN  = tostring(var.access_permission_via_user_token)
+    # reads; App B (trio-harness) starts runs on the harness repositories in jwoglom's account,
+    # and the same App B (nocturne-harness) on nightscout/nocturne-test-harness, from its
+    # installation in nightscout: one App, two installations, so two connections
+    CONN_NIGHTSCOUT_APP_ID                = var.conn_nightscout_app_id
+    CONN_NIGHTSCOUT_INSTALLATION_ID       = var.conn_nightscout_installation_id
+    CONN_TRIO_HARNESS_APP_ID              = var.conn_trio_harness_app_id
+    CONN_TRIO_HARNESS_INSTALLATION_ID     = var.conn_trio_harness_installation_id
+    CONN_NOCTURNE_HARNESS_APP_ID          = var.conn_trio_harness_app_id
+    CONN_NOCTURNE_HARNESS_INSTALLATION_ID = var.conn_nocturne_harness_installation_id
+    GITHUB_APP_CLIENT_ID                  = var.github_app_client_id
+    GITHUB_APP_SLUG                       = var.github_app_slug
+    ACCESS_PERMISSION_VIA_USER_TOKEN      = tostring(var.access_permission_via_user_token)
     # auto: the claude command when CLAUDE_CODE_OAUTH_TOKEN is set, else no Autofill button
     AUTOFILL_BACKEND = var.autofill_backend
   } : name => value if value != "" }
@@ -130,11 +134,12 @@ locals {
   # Set once the GitHub Apps exist (docs/deployment.md), or optional. Left out while empty, since
   # Secret Manager stores no empty versions. The app does not start without the App ones.
   optional_secret_values = {
-    CONN_NIGHTSCOUT_PRIVATE_KEY   = var.conn_nightscout_private_key
-    CONN_TRIO_HARNESS_PRIVATE_KEY = var.conn_trio_harness_private_key
-    GITHUB_APP_CLIENT_SECRET      = var.github_app_client_secret
-    GITHUB_READ_TOKEN             = var.github_read_token
-    CLAUDE_CODE_OAUTH_TOKEN       = var.claude_code_oauth_token
+    CONN_NIGHTSCOUT_PRIVATE_KEY       = var.conn_nightscout_private_key
+    CONN_TRIO_HARNESS_PRIVATE_KEY     = var.conn_trio_harness_private_key
+    CONN_NOCTURNE_HARNESS_PRIVATE_KEY = var.conn_trio_harness_private_key # the same App B
+    GITHUB_APP_CLIENT_SECRET          = var.github_app_client_secret
+    GITHUB_READ_TOKEN                 = var.github_read_token
+    CLAUDE_CODE_OAUTH_TOKEN           = var.claude_code_oauth_token
   }
 
   # Names are listed separately: for_each keys may not be sensitive
