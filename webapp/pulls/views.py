@@ -240,8 +240,8 @@ def _list_page(
 ) -> HttpResponse:
     """A list of open pull requests over `projects` and, for a group, the single repositories
     `repos` of any other project, filtered, sorted and cut into pages of PULLS_PAGE_SIZE rows
-    (`?page=`, kept with the filters in the page links). Where the background sync runs, it
-    reads only the database."""
+    (`?page=`, kept with the filters in the page links), or, grouped, all of them on one page
+    under their headings. Where the background sync runs, it reads only the database."""
     gateway = get_gateway()
     registry = get_registry()
     listings = listings_for(request, registry, gateway)
@@ -272,7 +272,13 @@ def _list_page(
     if only_tested:
         rows = [row for row in rows if row.has_strategy]
     rows = listing.grouped(rows, filters.group, projects, tested_only=only_tested)
-    page = Paginator(rows, settings.PULLS_PAGE_SIZE).get_page(request.GET.get("page"))
+    # A grouped list is one page: its groups fold, and the list of groups beside it names them all
+    sections = listing.sections(rows) if filters.group else []
+    page = (
+        None
+        if sections
+        else Paginator(rows, settings.PULLS_PAGE_SIZE).get_page(request.GET.get("page"))
+    )
     rest = request.GET.copy()
     rest.pop("page", None)
     return render(
@@ -280,8 +286,9 @@ def _list_page(
         "pulls/list.html",
         {
             **_list_context(request, current),
-            "rows": page.object_list,
+            "rows": page.object_list if page else rows,
             "page": page,
+            "sections": sections,
             "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
             "notice": _notice(shown),
