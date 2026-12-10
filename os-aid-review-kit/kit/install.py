@@ -8,7 +8,7 @@ exceptions are the kit's own files (`.review/bin/*`, `.review/README.md`), the m
 `AGENTS.md` and `CLAUDE.md`, and the `codegraphcontext` entry in `.mcp.json`, which are added or
 refreshed in place and reported as updated.
 
-    install.py TARGET [--preset auto|default|androidaps|trio|nightscout] [--hooks] [--dry-run]
+    install.py TARGET [--preset auto|default|androidaps|trio|nightscout|nocturne] [--hooks] [--dry-run]
 
 --hooks runs `lefthook install` afterwards, unless the repository already uses husky or pre-commit,
 in which case the report says so and leaves the hooks alone.
@@ -74,6 +74,8 @@ def detect_preset(root):
         return "trio"
     if os.path.exists(os.path.join(root, "lib", "server", "entries.js")):
         return "nightscout"
+    if os.path.isdir(os.path.join(root, "src", "API", "Nocturne.API")):
+        return "nocturne"
     return "default"
 
 
@@ -244,7 +246,8 @@ def main(argv=None):
         stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("target")
-    ap.add_argument("--preset", default="auto", choices=["auto", "default", "androidaps", "trio", "nightscout"])
+    ap.add_argument("--preset", default="auto",
+                    choices=["auto", "default", "androidaps", "trio", "nightscout", "nocturne"])
     ap.add_argument("--hooks", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--accept-existing-cves", action="store_true",

@@ -52,9 +52,9 @@ Ambient mode exists because most repositories here are forks of other people's p
 (AndroidAPS, Trio, Nightscout), where a `.review/` directory would travel into every pull request
 upstream. The records are kept outside the tree instead, in a ledger that is its own git repository
 and is committed each time a record is written or signed off. Each repository's tiers come from the
-preset that matches its layout (AndroidAPS, Trio, Nightscout or a default), copied into the ledger
-the first time and editable there. The three memory repositories are opted out because they commit
-on a timer and hold memory files rather than code.
+preset that matches its layout (AndroidAPS, Trio, Nightscout, Nocturne or a default), copied into the
+ledger the first time and editable there. The three memory repositories are opted out because they
+commit on a timer and hold memory files rather than code.
 
 ## The assistant guard
 
