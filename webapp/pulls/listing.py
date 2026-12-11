@@ -6,6 +6,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from urllib.parse import urlencode
 
+from django.utils.text import slugify
+
 from accounts.access import Decision
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
@@ -15,14 +17,25 @@ from .access import Action, action_for
 from .discovery import RepoEntry, project_repos
 from .membership import Listings, Member, is_through_ancestor
 from .models import PullRequest
-from .reviews import Reviews, for_row
+from .reviews import DECISIONS, NO_REVIEW, Reviews, for_row
 
+# What the list is ordered by; `dir=asc` turns the order round (newest first without it)
 SORTS = {
-    "updated": "Recently updated",
+    "updated": "Updated date",
+    "created": "Created date",
     "needs": "Needs a test first",
-    "oldest": "Least recently updated",
 }
 DEFAULT_SORT = "updated"
+# What the rows can be put under headings by ("" for no headings)
+GROUPS = {
+    "project": "Project",
+    "repo": "Repository",
+    "status": "Status",
+}
+# How many rows of a group a grouped list shows before its "Show all" (the rest are folded)
+GROUP_SHOWN = 10
+# The headings of a list grouped by status, in the order they come
+STATUSES = (*(words for words, _ in DECISIONS.values()), NO_REVIEW[0])
 MAX_SEARCH_LENGTH = 200
 
 
@@ -106,12 +119,20 @@ class Filters:
     hide_drafts: bool = False
     all_branches: bool = False  # also the pull requests into a branch the project does not follow
     sort: str = DEFAULT_SORT
+    ascending: bool = False  # oldest first
+    group: str = ""  # a key of GROUPS, or "" for no headings
     q: str = ""  # the search box: words that must each appear in the pull request's details
 
     @classmethod
     def from_query(cls, query) -> "Filters":
         sort = query.get("sort", "")
+        ascending = query.get("dir") == "asc"
+        if sort == "oldest":  # what "updated, oldest first" was called in older links
+            sort, ascending = "updated", True
+        group = query.get("group", "")
         return cls(
+            ascending=ascending,
+            group=group if group in GROUPS else "",
             q=" ".join(query.get("q", "").split())[:MAX_SEARCH_LENGTH],
             repo=query.get("repo", "").strip(),
             mine=query.get("mine") == "1",
@@ -127,6 +148,11 @@ class Filters:
         return bool(
             self.q or self.repo or self.mine or self.needs or self.hide_drafts or self.all_branches
         )
+
+    @property
+    def checked(self) -> int:
+        """How many boxes of the Filter menu are ticked."""
+        return sum((self.needs, self.mine, self.hide_drafts, self.all_branches))
 
     def keeps(self, pr: PullRequest, login: str) -> bool:
         """The filters that look at the pull request alone; "needs a test" is decided on the row."""
@@ -153,6 +179,8 @@ class Row:
     updated: str
     needs: bool = False  # set by `with_needs`
     fork: bool = False  # in a fork, listed as the repository it was forked from
+    group: str = ""  # the heading it is under, in a grouped list (set by `grouped`)
+    group_size: int = 0  # how many rows are under that heading
 
     @property
     def url(self) -> str:
@@ -312,13 +340,109 @@ def shown_repos(
     return list(names.values())
 
 
-def ordered(rows: list[Row], sort: str) -> list[Row]:
-    """The rows in the order asked for: by update time, and with "needs a test" first when asked
-    (the update order then decides within each half)."""
-    rows = sorted(rows, key=lambda r: (r.pr.updated_at, r.pr.number), reverse=sort != "oldest")
+def ordered(rows: list[Row], sort: str, ascending: bool = False) -> list[Row]:
+    """The rows in the order asked for: by when each was opened ("created") or last updated,
+    newest first unless `ascending`; with "needs a test" first when asked (the update order then
+    decides within each half). A pull request saved before its opening time was kept goes by its
+    update time until its list is next read."""
+
+    def moment(row: Row):
+        pr = row.pr
+        when = pr.created_at if sort == "created" and pr.created_at else pr.updated_at
+        return (when, pr.number)
+
+    rows = sorted(rows, key=moment, reverse=not ascending)
     if sort == "needs":
         rows.sort(key=lambda r: not r.needs)
     return rows
+
+
+def _status(row: Row) -> str:
+    """The row's heading in a list grouped by status: what its Reviews cell says, "No review"
+    when that cell is empty."""
+    reviews = row.reviews
+    return reviews.decision if reviews else NO_REVIEW[0]
+
+
+def _under(rows: Iterable[Row], heading: str) -> list[Row]:
+    rows = list(rows)
+    return [replace(row, group=heading, group_size=len(rows)) for row in rows]
+
+
+def grouped(
+    rows: list[Row], group: str, projects: list[Project], *, tested_only: bool = False
+) -> list[Row]:
+    """The rows put under headings, each knowing its heading and how many rows share it; within a
+    heading they keep the order they came in. With no `group`, the rows as they are.
+
+    "status": GitHub's review decision, in the order of STATUSES. "repo": the repository, by
+    name. "project": the page's projects in their order (those with a test, when `tested_only`);
+    a pull request of a repository several of them list is under each, and each of those rows is
+    about that project alone (its page for the pull request, its test)."""
+    if group == "status":
+        return [
+            row
+            for status in STATUSES
+            for row in _under((r for r in rows if _status(r) == status), status)
+        ]
+    if group == "repo":
+        names = sorted({row.pr.repo for row in rows}, key=str.lower)
+        return [
+            row for name in names for row in _under((r for r in rows if r.pr.repo == name), name)
+        ]
+    if group == "project":
+        found: list[Row] = []
+        for project in projects:
+            if tested_only and not project.strategies:
+                continue
+            found += _under(
+                (
+                    replace(row, cells=(cell,))
+                    for row in rows
+                    for cell in row.cells
+                    if cell.project.key == project.key
+                ),
+                project.name,
+            )
+        return found
+    return rows
+
+
+@dataclass(frozen=True)
+class Section:
+    """One heading of a grouped list and the rows under it. `anchor` is its id on the page, for
+    the list of groups beside it and for links."""
+
+    heading: str
+    anchor: str
+    rows: tuple[Row, ...]
+
+    @property
+    def shown(self) -> tuple[Row, ...]:
+        return self.rows[:GROUP_SHOWN]
+
+    @property
+    def rest(self) -> tuple[Row, ...]:
+        return self.rows[GROUP_SHOWN:]
+
+
+def sections(rows: list[Row]) -> list[Section]:
+    """The rows of a grouped list (`grouped`) as its headings in order, each with its rows and a
+    page id made from the heading ("group-changes-requested"), told apart by a number where two
+    headings make the same one."""
+    found: list[Section] = []
+    taken: set[str] = set()
+    for row in rows:
+        if found and found[-1].heading == row.group:
+            found[-1] = replace(found[-1], rows=(*found[-1].rows, row))
+            continue
+        base = f"group-{slugify(row.group) or 'other'}"
+        anchor, n = base, 2
+        while anchor in taken:
+            anchor, n = f"{base}-{n}", n + 1
+        taken.add(anchor)
+        found.append(Section(row.group, anchor, (row,)))
+    return found
 
 
 def build_rows(
@@ -352,4 +476,4 @@ def build_rows(
     )
     if filters.needs:
         rows = [r for r in rows if r.needs]
-    return ordered(rows, filters.sort)
+    return ordered(rows, filters.sort, filters.ascending)

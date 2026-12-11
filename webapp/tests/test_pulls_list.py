@@ -1,6 +1,7 @@
 """The pull request lists: / and /p/<project>/."""
 
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -10,6 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from github.fixtures import simulate_outage
 from github.gateway import Participant, RowFacts
 from pulls.models import PullRequest, Repository
+from registry import get_registry
 from runs.models import START_FAILED
 from tests.follow_helpers import make_run
 from tests.pulls_helpers import (
@@ -66,13 +68,14 @@ def row(html, number):
 
 
 def below_tabs(html):
-    """The page under its tab bar, whose menus are folded (<details>) too."""
-    return html.split('class="list-refresh"', 1)[-1]
+    """The page under its tab bar and its Filter menu, which are folded (<details>) too."""
+    return html.split('class="list-refresh"', 1)[-1].split('class="toolbar-end"', 1)[-1]
 
 
 def numbers(html):
     """The pull request numbers of the rows, in the order shown."""
-    main = below_tabs(html).split("<details")[0]
+    # the folded menus end it; a grouped list's own groups are details too, and are kept
+    main = re.split(r'<details(?! class="prgroup)', below_tabs(html))[0]
     return [int(n) for n in re.findall(r'<span class="muted mono">#(\d+)</span>', main)]
 
 
@@ -357,21 +360,19 @@ def test_the_needs_chip_and_the_sort_put_what_needs_a_test_first(local_client, s
     assert numbers(only) == [9004, 9020, 9002, 9005]
     assert 'name="needs" value="1" checked' in only
     assert numbers(page(local_client, "/all/?sort=needs")) == [9004, 9020, 9002, 9005, 9001, 9003]
-    assert numbers(page(local_client, "/all/?sort=updated")) == [
-        9004,
-        9001,
-        9020,
-        9002,
-        9003,
+    newest_first = [9004, 9001, 9020, 9002, 9003, 9005]
+    assert numbers(page(local_client, "/all/?sort=updated")) == newest_first
+    assert numbers(page(local_client, "/all/?dir=asc")) == newest_first[::-1]
+    # the older word for that order, as in a link saved before the direction was its own choice
+    assert numbers(page(local_client, "/all/?sort=oldest")) == newest_first[::-1]
+    # what needs a test stays first whichever way the rest run
+    assert numbers(page(local_client, "/all/?sort=needs&dir=asc")) == [
         9005,
-    ]
-    assert numbers(page(local_client, "/all/?sort=oldest")) == [
-        9005,
-        9003,
         9002,
         9020,
-        9001,
         9004,
+        9003,
+        9001,
     ]
 
 
@@ -399,7 +400,7 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     both = page(local_client, "/p/trio/?mine=1&hide_drafts=1")
     assert numbers(both) == [9004, 9001, 9005]
     unchecked = page(local_client)
-    assert " checked" not in unchecked.split('class="chips"')[1].split("</div>")[0]
+    assert " checked" not in unchecked.split("data-filter-menu")[1].split("</details>")[0]
     # the repository list holds every repository of the projects shown, whatever the filter: on
     # the home page, those with a test set up
     options = re.findall(r'<option value="([^"]+)"', by_repo.split('name="repo"')[1])
@@ -442,14 +443,14 @@ def test_a_search_with_no_match_says_so_and_offers_to_clear_it(local_client, spy
 
 
 def test_the_sort_menu_has_the_three_orders_and_keeps_the_one_chosen(local_client, spy):
-    html = page(local_client, "/all/?sort=oldest")
+    html = page(local_client, "/all/?sort=created")
     menu = html.split('name="sort"')[1].split("</select>")[0]
     assert re.findall(r'value="(\w+)"[^>]*>([^<]*)<', menu) == [
-        ("updated", "Recently updated"),
+        ("updated", "Updated date"),
+        ("created", "Created date"),
         ("needs", "Needs a test first"),
-        ("oldest", "Least recently updated"),
     ]
-    assert '<option value="oldest" selected>' in menu
+    assert '<option value="created" selected>' in menu
     assert '<option value="updated" selected>' in page(local_client).split('name="sort"')[1]
     # an order that does not exist is the default
     assert numbers(page(local_client, "/all/?sort=nonsense")) == numbers(page(local_client))
@@ -709,3 +710,194 @@ def test_the_repository_filter_is_a_select_that_app_js_makes_a_box_to_type_in(lo
     assert 'setAttribute("role", "combobox")' in combobox and "aria-activedescendant" in combobox
     # option text is put in as text, never as markup
     assert "innerHTML" not in combobox and "insertAdjacentHTML" not in combobox
+
+
+def created(number, days_ago):
+    """Say when a saved pull request was opened."""
+    moment = datetime(2026, 1, 1, tzinfo=UTC) - timedelta(days=days_ago)
+    PullRequest.objects.filter(number=number).update(created_at=moment)
+
+
+def test_the_created_order_goes_by_when_each_was_opened(local_client, spy):
+    page(local_client)
+    assert not PullRequest.objects.filter(state="open", created_at=None).exists()
+    opened = [9003, 9005, 9020, 9001, 9004, 9002]  # newest first
+    for days, number in enumerate(opened, start=40):
+        created(number, days)
+    assert numbers(page(local_client, "/all/?sort=created")) == opened
+    assert numbers(page(local_client, "/all/?sort=created&dir=asc")) == opened[::-1]
+
+
+def test_the_direction_link_turns_the_order_round_and_keeps_the_rest(local_client, spy):
+    html = page(local_client, "/all/?mine=1&sort=created&page=2")
+    assert 'class="tool-dir" href="/all/?mine=1&amp;sort=created&amp;dir=asc"' in html
+    assert 'name="dir"' not in html
+    html = page(local_client, "/all/?sort=created&dir=asc")
+    assert 'class="tool-dir" href="/all/?sort=created"' in html
+    assert '<input type="hidden" name="dir" value="asc">' in html  # kept when a menu changes
+    assert 'class="tool-dir" href="/all/?sort=updated"' in page(local_client, "/all/?sort=oldest")
+    assert 'class="tool-dir" href="/all/?dir=asc"' in page(local_client)
+
+
+def test_the_filter_menu_holds_the_four_boxes_and_counts_those_ticked(local_client, spy):
+    html = page(local_client, "/all/?mine=1&branches=all")
+    menu = html.split("data-filter-menu")[1].split("</details>")[0]
+    assert re.findall(r'name="(\w+)" value="\w+"( checked)?>([^<]+)<', menu) == [
+        ("needs", "", "Needs a test"),
+        ("mine", " checked", "Mine"),
+        ("hide_drafts", "", "Hide drafts"),
+        ("branches", " checked", "Show all branches"),
+    ]
+    assert 'class="tool-count">2<' in menu
+    assert "tool-count" not in page(local_client)
+
+
+def headings(html):
+    return re.findall(
+        r'<h2 class="prgroup-name">([^<]+) <span class="prgroup-count">(\d+)</span>', html
+    )
+
+
+def test_a_list_has_no_headings_unless_grouped(local_client, spy):
+    assert headings(page(local_client)) == []
+    assert headings(page(local_client, "/all/?group=nonsense")) == []
+    menu = page(local_client, "/all/?group=repo").split('name="group"')[1].split("</select>")[0]
+    assert re.findall(r'value="(\w*)"( selected)?>([^<]*)<', menu) == [
+        ("", "", "None"),
+        ("project", "", "Project"),
+        ("repo", " selected", "Repository"),
+        ("status", "", "Status"),
+    ]
+
+
+def test_grouped_by_status_the_headings_come_in_review_order(local_client, spy):
+    page(local_client)
+    for number, decision in (
+        (9001, "review_required"),
+        (9002, "approved"),
+        (9003, "changes_requested"),
+        (9004, ""),
+        (9005, "approved"),
+        (9020, "review_required"),
+    ):
+        pr = PullRequest.objects.get(number=number)
+        PullRequest.objects.filter(pk=pr.pk).update(
+            review_decision=decision, facts_sha=pr.head_sha, facts_at=pr.updated_at
+        )
+    html = page(local_client, "/all/?group=status")
+    assert headings(html) == [
+        ("Approved", "2"),
+        ("Changes requested", "1"),
+        ("Review required", "2"),
+        ("No review", "1"),
+    ]
+    # within a heading, the order asked for
+    assert numbers(html) == [9002, 9005, 9003, 9001, 9020, 9004]
+    assert numbers(page(local_client, "/all/?group=status&dir=asc")) == [
+        9005,
+        9002,
+        9003,
+        9020,
+        9001,
+        9004,
+    ]
+
+
+def test_grouped_by_repository_the_headings_are_the_repositories_by_name(local_client, spy):
+    html = page(local_client, "/all/?group=repo")
+    found = headings(html)
+    names = [name for name, _ in found]
+    assert len(names) > 1 and names == sorted(names, key=str.lower)
+    assert sum(int(count) for _, count in found) == len(numbers(html))
+
+
+def test_a_grouped_list_is_one_page_whose_groups_fold(local_client, spy, settings):
+    settings.PULLS_PAGE_SIZE = 2
+    assert 'class="pager"' in page(local_client)  # ungrouped, still cut into pages
+    html = page(local_client, "/all/?group=repo&page=2")
+    assert 'class="pager"' not in html
+    found = headings(html)
+    assert len(numbers(html)) == sum(int(count) for _, count in found) > 2
+    # each group is open until folded, under its heading
+    boxes = re.findall(
+        r'<details class="prgroup-box" id="([\w-]+)" open data-prgroup="([^"]+)">', html
+    )
+    assert [name for _, name in boxes] == [name for name, _ in found]
+    assert len({anchor for anchor, _ in boxes}) == len(boxes)
+
+
+def test_a_grouped_list_has_the_list_of_its_groups_beside_it(local_client, spy):
+    html = page(local_client, "/all/?group=repo")
+    index = html.split("data-prindex>")[1].split("</nav>")[0]
+    boxes = re.findall(r'<details class="prgroup-box" id="([\w-]+)"', html)
+    links = re.findall(
+        r'<a href="#([\w-]+)" data-prindex-link>'
+        r'<span class="prindex-name" title="[^"]*">([^<]+)</span> '
+        r'<span class="prindex-count">(\d+)</span>',
+        index,
+    )
+    assert [anchor for anchor, _, _ in links] == boxes
+    assert [(name, count) for _, name, count in links] == headings(html)
+    # A name too long for the list is cut short there, and shown whole on hover
+    assert re.findall(r'<span class="prindex-name" title="([^"]*)">([^<]+)</span>', index) == [
+        (name, name) for _, name, _ in links
+    ]
+    # Jump to, for a narrower screen, offers the same; it and the buttons wait for app.js
+    assert re.findall(r'<option value="([\w-]+)">', index) == boxes
+    assert index.count("hidden data-prindex-tool") == 3
+    assert "data-prindex" not in page(local_client)
+
+
+def test_a_long_group_shows_its_first_rows_and_folds_the_rest(local_client, spy, monkeypatch):
+    from pulls import listing
+
+    monkeypatch.setattr(listing, "GROUP_SHOWN", 1)
+    html = page(local_client, "/all/?group=repo")
+    found = headings(html)
+    long = [(name, int(count)) for name, count in found if int(count) > 1]
+    assert long
+    assert html.count('<details class="prgroup-more">') == len(long)
+    for _, count in long:
+        assert f'<summary class="prgroup-more-btn">Show all {count}</summary>' in html
+    # folded, the rest are still on the page
+    assert len(numbers(html)) == sum(int(count) for _, count in found)
+
+
+def test_each_group_gets_its_own_page_id():
+    from pulls import listing
+
+    def row(group):
+        return listing.Row(pr=None, cells=(), updated="", group=group)
+
+    found = listing.sections([row("A/B"), row("A/B"), row("a-b"), row("")])
+    assert [(s.heading, s.anchor, len(s.rows)) for s in found] == [
+        ("A/B", "group-ab", 2),
+        ("a-b", "group-a-b", 1),
+        ("", "group-other", 1),
+    ]
+    clash = listing.sections([row("A B"), row("a-b")])
+    assert [s.anchor for s in clash] == ["group-a-b", "group-a-b-2"]
+
+
+def test_grouped_by_project_a_shared_pull_request_is_under_each_project(
+    local_client, use_registry, spy
+):
+    # /all/ is the worklist of the projects with a test: no heading for one without
+    assert "Loop" not in [name for name, _ in headings(page(local_client, "/all/?group=project"))]
+    use_registry(WITH_ALL_STRATEGIES)
+    plain = numbers(page(local_client))
+    html = page(local_client, "/all/?group=project")
+    found = headings(html)
+    names = [name for name, _ in found]
+    assert names[:2] == ["Trio", "Loop"]
+    assert names == [p.name for p in get_registry().projects if p.name in names]
+    listed = numbers(html)
+    assert set(listed) == set(plain)
+    assert listed.count(9004) == 2  # TandemKit's, which Trio and Loop both list
+    assert sum(int(count) for _, count in found) == len(listed)
+    # each of its rows is about the project it is under, so neither says which project
+    assert 'class="cell-project"' not in html
+    trio, loop = (
+        part.split("#9004")[0].rsplit('<a href="', 1)[1] for part in html.split("</h2>")[1:3]
+    )
+    assert "project=trio" in trio and "project=loop" in loop

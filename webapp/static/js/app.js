@@ -9,6 +9,30 @@ document.addEventListener("change", (event) => {
   if (form) form.requestSubmit();
 });
 
+// The Filter menu of a pull request list (details[data-filter-menu]). Ticking a box submits the
+// form (above) and the page comes back with the menu closed, so the menu is reopened once after a
+// box in it was changed: several can be ticked one after the other. A press outside it, or
+// Escape, closes it. Without JavaScript it is a plain details element.
+const filterMenu = document.querySelector("details[data-filter-menu]");
+if (filterMenu) {
+  const key = "filter-menu-open";
+  try {
+    if (sessionStorage.getItem(key) === location.pathname) filterMenu.open = true;
+    sessionStorage.removeItem(key);
+  } catch (e) { /* stays closed */ }
+  filterMenu.addEventListener("change", () => {
+    try { sessionStorage.setItem(key, location.pathname); } catch (e) { /* stays closed */ }
+  }, true);
+  document.addEventListener("click", (event) => {
+    if (filterMenu.open && !filterMenu.contains(event.target)) filterMenu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !filterMenu.open) return;
+    filterMenu.open = false;
+    filterMenu.querySelector("summary").focus();
+  });
+}
+
 // A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
 // selected one's details, help and limits are shown (data-for-runner), and the one button takes
 // its words and is disabled while its limits are reached. Without JavaScript the server goes by
@@ -476,6 +500,154 @@ document.addEventListener("keydown", (event) => {
   search.focus();
   search.select();
 });
+
+// A grouped pull request list ([data-prgrouped]): each group is a details element under its
+// heading, and the list of groups ([data-prindex]) sits beside it on a wide screen and is a Jump to
+// menu over it on a narrower one. Here: Expand all and Collapse all, the group in view marked in
+// the list, Jump to, the keys [ and ] (previous and next group) and x (fold or open the group in
+// view), and the groups someone folded kept for the next visit (per list and kind of grouping, in
+// this browser). Without JavaScript every group is open and the list of groups is plain links.
+const grouped = document.querySelector("[data-prgrouped]");
+if (grouped) {
+  const root = document.documentElement;
+  const head = document.querySelector(".app-head");
+  const index = grouped.querySelector("[data-prindex]");
+  const list = grouped.querySelector(".prindex-list");
+  const jump = grouped.querySelector("select[data-prindex-jump]");
+  const boxes = [...grouped.querySelectorAll("details[data-prgroup]")];
+  const links = new Map([...grouped.querySelectorAll("a[data-prindex-link]")].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+  const wide = window.matchMedia("(min-width: 1300px)");
+  const key = `pr-groups-folded:${location.pathname}:${grouped.dataset.prgrouped}`;
+  grouped.querySelectorAll("[data-prindex-tool]").forEach((tool) => { tool.hidden = false; });
+
+  const save = () => {
+    try { localStorage.setItem(key, JSON.stringify(boxes.filter((box) => !box.open).map((box) => box.dataset.prgroup))); } catch { /* not kept */ }
+  };
+  let folded = null;
+  try { const kept = localStorage.getItem(key); if (kept !== null) folded = new Set(JSON.parse(kept)); } catch { /* none kept */ }
+  if (folded) boxes.forEach((box) => { box.open = !folded.has(box.dataset.prgroup); });
+  else if (window.matchMedia("(max-width: 760px)").matches) boxes.forEach((box, i) => { box.open = i === 0; });
+  const target = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (target && boxes.includes(target)) target.open = true;
+
+  // The nav band (pinned from 761px) and, on a narrower screen, the Jump to bar sit over the list
+  let top = 0;
+  const measure = () => {
+    const headHeight = head && getComputedStyle(head).position === "sticky" ? head.offsetHeight : 0;
+    const indexHeight = wide.matches ? 0 : index.offsetHeight;
+    root.style.setProperty("--head-h", `${headHeight}px`);
+    root.style.setProperty("--index-h", `${indexHeight}px`);
+    top = headHeight + indexHeight;
+  };
+
+  // The group in view: the last whose heading has reached the top of the list. The last few groups'
+  // headings may never get there, as the page ends first: there it is the group last moved to (by
+  // its link, Jump to or a key) while its heading is in sight, and otherwise, at the end of the page,
+  // the last group whose heading is in sight. Scrolling by hand lets go of the group moved to.
+  let current = null;
+  let pinned = null;
+  const inSight = (box) => {
+    const at = box.getBoundingClientRect().top;
+    return at >= top - 16 && at < window.innerHeight;
+  };
+  const mark = () => {
+    let found = boxes[0];
+    for (const box of boxes) {
+      if (box.getBoundingClientRect().top - top > 16) break;
+      found = box;
+    }
+    if (pinned && inSight(pinned)) found = pinned;
+    else if (window.scrollY + window.innerHeight >= root.scrollHeight - 2) {
+      for (const box of boxes) if (inSight(box)) found = box;
+    }
+    if (found === current) return;
+    current = found;
+    links.forEach((link, id) => {
+      if (id === found.id) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    });
+    if (jump) jump.value = found.id;
+    const link = links.get(found.id);
+    if (link && wide.matches && list.scrollHeight > list.clientHeight) {
+      const above = link.offsetTop - list.scrollTop;
+      if (above < 0 || above + link.offsetHeight > list.clientHeight) list.scrollTop = link.offsetTop - list.clientHeight / 2;
+    }
+  };
+  let queued = false;
+  const later = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; mark(); });
+  };
+
+  const show = (box, focus) => {
+    pinned = box;
+    box.open = true;
+    box.scrollIntoView({ block: "start" });
+    if (focus) box.querySelector("summary").focus({ preventScroll: true });
+    current = null;
+    mark();
+  };
+
+  // A heading pressed (by pointer or keyboard) changes what is kept, once its details has toggled
+  boxes.forEach((box) => {
+    box.querySelector(":scope > summary").addEventListener("click", () => window.setTimeout(save));
+  });
+  grouped.querySelectorAll("[data-fold-all]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const open = button.dataset.foldAll === "open";
+      boxes.forEach((box) => { box.open = open; });
+      save();
+      later();
+    });
+  });
+  links.forEach((link, id) => {
+    link.addEventListener("click", () => {
+      const box = document.getElementById(id);
+      if (!box) return;
+      box.open = true;
+      pinned = box;
+      current = null;
+      later();
+    });
+  });
+  if (jump) {
+    jump.addEventListener("change", () => {
+      const box = document.getElementById(jump.value);
+      if (box) show(box, false);
+    });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (!["[", "]", "x"].includes(event.key) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const at = event.target;
+    if (at instanceof HTMLElement && (at.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at.tagName))) return;
+    const here = (at instanceof HTMLElement && at.closest("details[data-prgroup]")) || current || boxes[0];
+    const i = boxes.indexOf(here);
+    event.preventDefault();
+    if (event.key === "x") {
+      here.open = !here.open;
+      save();
+      if (!here.open && here.getBoundingClientRect().top < top) show(here, true);
+      return;
+    }
+    const next = boxes[event.key === "]" ? Math.min(i + 1, boxes.length - 1) : Math.max(i - 1, 0)];
+    show(next, true);
+  });
+
+  new ResizeObserver(() => { measure(); later(); }).observe(index);
+  if (head) new ResizeObserver(measure).observe(head);
+  window.addEventListener("scroll", later, { passive: true });
+  const letGo = () => { if (pinned) { pinned = null; later(); } };
+  window.addEventListener("wheel", letGo, { passive: true });
+  window.addEventListener("touchmove", letGo, { passive: true });
+  document.addEventListener("keydown", (event) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) letGo();
+  });
+  window.addEventListener("resize", later);
+  boxes.forEach((box) => { box.addEventListener("toggle", later); });
+  measure();
+  mark();
+}
 
 // The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
 const comboMarked = (text, words) => {

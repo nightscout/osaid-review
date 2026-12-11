@@ -591,8 +591,9 @@ discover = "org"                    # every repository of Nascence-Biomed, so a 
                                     # only where App A is installed in the organisation.
 
 # The superproject and its submodules in Nascence-Biomed: a pull request on one of them is built as
-# the superproject with that submodule at the pull request's head. Not pebbleos (the harness never
-# checks it out) and not the organisation's other repositories (not part of the app).
+# the superproject with that submodule at the pull request's head. Not pebbleos, which has its own
+# test below (the watch's operating system: its firmware is built, not checked out with the rest),
+# and not the organisation's other repositories (not part of the app).
 [projects.rockit.strategies.e2e]
 label = "Emulator test"
 summary = "Builds the pull request, runs the phone app in an Android emulator or an iPhone Simulator and the Pebble watch app in its emulator, with made-up data and no real devices, and has an agent exercise what the pull request describes."
@@ -732,6 +733,80 @@ match_run_name = [
   "e2e (ios): main + {inputs.overrides}",
 ]
 
+# The watch's operating system (Nascence-Biomed/rockit-pebbleos, a fork of PebbleOS). The harness's
+# "PebbleOS (Linux)" workflow runs PebbleOS's own tests on the change (unit tests, the boards'
+# firmware, qemu_emery's integration tests), then the Android emulator test with the watch's
+# firmware built from the change. The verdict comes from the emulator test alone: PebbleOS's own
+# tests show in the run, and fail it, but are not part of the result.
+[projects.rockit.strategies.pebbleos]
+label = "PebbleOS test"
+summary = "Runs PebbleOS's own tests on the change, then the Rockit apps in an Android emulator beside the Pebble emulator running watch firmware built from the change, with made-up data and no real devices, and has an agent exercise what the pull request describes."
+result = "osaid_review_result"
+only_repos = ["Nascence-Biomed/rockit-pebbleos"]
+
+[projects.rockit.strategies.pebbleos.pr_inputs]
+other = { pebbleos = "{pr.repo}#{pr.number}" }
+
+[projects.rockit.strategies.pebbleos.autofill]
+facts = "autofill/rockit-pebbleos.md"   # relative to webapp/config/
+
+[[projects.rockit.strategies.pebbleos.fields]]
+input = "agent_instructions"
+label = "What to test"
+type = "text"
+max_length = 10000
+help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
+
+[[projects.rockit.strategies.pebbleos.fields]]
+input = "agent_minutes"
+label = "Agent time limit"
+type = "choice"
+default = "30"
+choices = [
+  { value = "15", label = "15 minutes" },
+  { value = "30", label = "30 minutes" },
+  { value = "45", label = "45 minutes" },
+  { value = "60", label = "60 minutes" },
+]
+
+[[projects.rockit.strategies.pebbleos.fields]]
+input = "claude_model"
+label = "Model"
+type = "choice"
+default = "sonnet"
+choices = [
+  { value = "sonnet", label = "Sonnet" },
+  { value = "opus",   label = "Opus" },
+]
+
+[[projects.rockit.strategies.pebbleos.fields]]
+input = "rockit"
+label = "Rockit branch"
+type = "branch"
+help = "The branch of the superproject (Nascence-Biomed/rockit) whose apps run beside the changed firmware. Blank: main."
+
+# GitHub-hosted Linux runners only. The harness's App on Nascence-Biomed reads rockit-pebbleos (and
+# rockit-nimble, its Bluetooth stack).
+[projects.rockit.strategies.pebbleos.runners.actions]
+driver = "github_workflow"
+label = "GitHub Actions"
+runs_on = "GitHub-hosted Linux runners, through jwoglom/rockit-test-harness"
+typical_minutes = [45, 90]
+max_per_user = 6
+limit_hours = 6
+can_read_private = ["Nascence-Biomed/rockit-pebbleos"]
+connection = "trio-harness"
+repo = "jwoglom/rockit-test-harness"
+workflow = "pebbleos.yml"
+ref = "main"
+job = "e2e"                         # the called job: GitHub names it "e2e / e2e"
+inputs = ["pebbleos", "rockit", "claude_model", "agent_instructions", "agent_minutes"]
+# The run name is "pebbleos: <pebbleos>", and " in rockit <rockit>" when that is not main
+match_run_name = [
+  "pebbleos: {inputs.pebbleos}",
+  "pebbleos: {inputs.pebbleos} in rockit {inputs.rockit}",
+]
+
 # ------------------------------------------------------------------ UnifiedAID
 [projects.unifiedaid]
 name = "UnifiedAID"
@@ -742,7 +817,109 @@ base_branch = "main"                # verified: its default branch is main
 discover = "org"                    # every repository of open-source-aid, so a new one is included
                                     # at the next housekeeping run. Its private ones are read only
                                     # where App A is installed in the organisation.
-# No strategies yet.
+
+# open-source-aid/pump-tandem, the Tandem pump library Rockit builds in as a submodule (its
+# rockit-driver-tandem uses it). Rockit's emulator test, on the same harness: the change is built
+# into the Rockit superproject as an override, and the run adds the library's own tests
+# (cargo test, all features) before the agent.
+[projects.unifiedaid.strategies.rockit-e2e]
+label = "Rockit emulator test"
+summary = "Builds the change into the Rockit apps and runs the library's own tests, then runs the phone app in an Android emulator or an iPhone Simulator and the Pebble watch app in its emulator, with made-up data and no real pump, and has an agent exercise what the pull request describes."
+result = "osaid_review_result"
+only_repos = ["open-source-aid/pump-tandem"]
+
+[projects.unifiedaid.strategies.rockit-e2e.pr_inputs]
+other = { overrides = "{pr.repo}#{pr.number}" }
+
+[projects.unifiedaid.strategies.rockit-e2e.autofill]
+facts = "autofill/unifiedaid-rockit-e2e.md"   # relative to webapp/config/
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "agent_instructions"
+label = "What to test"
+type = "text"
+max_length = 10000
+help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "platform"
+label = "Phone"
+type = "choice"
+default = "android"
+choices = [
+  { value = "android", label = "Android emulator" },
+  { value = "ios",     label = "iPhone Simulator" },
+]
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "watch"
+label = "Watch"
+type = "choice"
+default = "demo"
+choices = [
+  { value = "demo", label = "Pebble emulator (watch app demo)" },
+  { value = "none", label = "No watch" },
+]
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "agent_minutes"
+label = "Agent time limit"
+type = "choice"
+default = "30"
+choices = [
+  { value = "15", label = "15 minutes" },
+  { value = "30", label = "30 minutes" },
+  { value = "45", label = "45 minutes" },
+  { value = "60", label = "60 minutes" },
+]
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "claude_model"
+label = "Model"
+type = "choice"
+default = "sonnet"
+choices = [
+  { value = "sonnet", label = "Sonnet" },
+  { value = "opus",   label = "Opus" },
+]
+
+[[projects.unifiedaid.strategies.rockit-e2e.fields]]
+input = "rockit"
+label = "Rockit branch"
+type = "branch"
+help = "The branch of the Rockit superproject (Nascence-Biomed/rockit) to build this change into. Blank: main."
+
+# Rockit's runner: Android on GitHub-hosted Linux runners, the iPhone on the self-hosted macOS
+# workers. The harness clones pump-tandem through its own App on open-source-aid.
+[projects.unifiedaid.strategies.rockit-e2e.runners.actions]
+driver = "github_workflow"
+label = "GitHub Actions"
+runs_on = "GitHub-hosted Linux runners (Android, watch, the library's tests) and self-hosted macOS workers (iPhone), through jwoglom/rockit-test-harness"
+typical_minutes = [30, 75]
+max_per_user = 6
+limit_hours = 6
+can_read_private = ["open-source-aid/pump-tandem"]
+connection = "trio-harness"
+repo = "jwoglom/rockit-test-harness"
+ref = "main"
+job = "e2e"                         # the called job: GitHub names it "e2e / e2e"
+workflow_input = "platform"
+inputs = ["rockit", "overrides", "watch", "claude_model", "agent_instructions", "agent_minutes"]
+
+# The run name is "e2e (<phone>): <rockit, or main> + <overrides>"
+[projects.unifiedaid.strategies.rockit-e2e.runners.actions.workflows.android]
+file = "android-e2e.yml"
+match_run_name = [
+  "e2e (android): {inputs.rockit} + {inputs.overrides}",
+  "e2e (android): main + {inputs.overrides}",
+]
+
+[projects.unifiedaid.strategies.rockit-e2e.runners.actions.workflows.ios]
+file = "ios-e2e.yml"
+match_run_name = [
+  "e2e (ios): {inputs.rockit} + {inputs.overrides}",
+  "e2e (ios): main + {inputs.overrides}",
+]
 
 # ------------------------------------------------------------------ Simulators
 [projects.simulators]

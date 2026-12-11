@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db.models import Case, Q, When
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect, QueryDict
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_safe
 
@@ -197,6 +197,21 @@ def _yours(request: HttpRequest) -> HttpResponse:
     )
 
 
+def _turned(request: HttpRequest) -> str:
+    """The address of this list in the other direction, from its first page: what the toolbar's
+    form would send, and nothing else the address came with."""
+    query = QueryDict(mutable=True)
+    for key in ("q", "repo", "needs", "mine", "hide_drafts", "branches", "group", "sort"):
+        if request.GET.get(key):
+            query[key] = request.GET[key]
+    ascending = Filters.from_query(request.GET).ascending
+    if query.get("sort") == "oldest":  # the older word for "updated, oldest first"
+        query["sort"] = "updated"
+    if not ascending:
+        query["dir"] = "asc"
+    return f"{request.path}?{query.urlencode()}" if query else request.path
+
+
 def _list_context(request: HttpRequest, current: str) -> dict:
     return {
         "title": "Pull requests",
@@ -205,6 +220,8 @@ def _list_context(request: HttpRequest, current: str) -> dict:
         "page": None,
         "filters": Filters.from_query(request.GET),
         "sorts": listing.SORTS,
+        "groups": listing.GROUPS,
+        "dir_url": _turned(request),
         "repo_options": [],
         "clear_url": request.path,
     }
@@ -223,8 +240,8 @@ def _list_page(
 ) -> HttpResponse:
     """A list of open pull requests over `projects` and, for a group, the single repositories
     `repos` of any other project, filtered, sorted and cut into pages of PULLS_PAGE_SIZE rows
-    (`?page=`, kept with the filters in the page links). Where the background sync runs, it
-    reads only the database."""
+    (`?page=`, kept with the filters in the page links), or, grouped, all of them on one page
+    under their headings. Where the background sync runs, it reads only the database."""
     gateway = get_gateway()
     registry = get_registry()
     listings = listings_for(request, registry, gateway)
@@ -254,7 +271,14 @@ def _list_page(
     )
     if only_tested:
         rows = [row for row in rows if row.has_strategy]
-    page = Paginator(rows, settings.PULLS_PAGE_SIZE).get_page(request.GET.get("page"))
+    rows = listing.grouped(rows, filters.group, projects, tested_only=only_tested)
+    # A grouped list is one page: its groups fold, and the list of groups beside it names them all
+    sections = listing.sections(rows) if filters.group else []
+    page = (
+        None
+        if sections
+        else Paginator(rows, settings.PULLS_PAGE_SIZE).get_page(request.GET.get("page"))
+    )
     rest = request.GET.copy()
     rest.pop("page", None)
     return render(
@@ -262,8 +286,9 @@ def _list_page(
         "pulls/list.html",
         {
             **_list_context(request, current),
-            "rows": page.object_list,
+            "rows": page.object_list if page else rows,
             "page": page,
+            "sections": sections,
             "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
             "notice": _notice(shown),

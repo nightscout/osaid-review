@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load repo_tags %}
+{% block page_class %}{% if sections %} page-grouped{% endif %}{% endblock %}
 {% block content %}
   <div class="list-head">
     <div class="list-title">
@@ -18,12 +19,15 @@
       </form>
     </div>
     <form method="get" class="toolbar" id="pr-filters" data-autosubmit>
-      <div class="chips" role="group" aria-label="Show only">
-        <label class="chip-toggle"><input type="checkbox" name="needs" value="1"{% if filters.needs %} checked{% endif %}>Needs a test</label>
-        <label class="chip-toggle"><input type="checkbox" name="mine" value="1"{% if filters.mine %} checked{% endif %}>Mine</label>
-        <label class="chip-toggle"><input type="checkbox" name="hide_drafts" value="1"{% if filters.hide_drafts %} checked{% endif %}>Hide drafts</label>
-        <label class="chip-toggle" title="A project's submodule follows one branch of its repository; its pull requests into other branches are left out unless this is on"><input type="checkbox" name="branches" value="all"{% if filters.all_branches %} checked{% endif %}>Show all branches</label>
-      </div>
+      <details class="tool-pop" data-filter-menu>
+        <summary class="tool-btn">Filter{% if filters.checked %}<span class="tool-count">{{ filters.checked }}<span class="sr-only"> on</span></span>{% endif %}</summary>
+        <div class="tool-panel" role="group" aria-label="Show only">
+          <label class="tool-check"><input type="checkbox" name="needs" value="1"{% if filters.needs %} checked{% endif %}>Needs a test</label>
+          <label class="tool-check"><input type="checkbox" name="mine" value="1"{% if filters.mine %} checked{% endif %}>Mine</label>
+          <label class="tool-check"><input type="checkbox" name="hide_drafts" value="1"{% if filters.hide_drafts %} checked{% endif %}>Hide drafts</label>
+          <label class="tool-check" title="A project's submodule follows one branch of its repository; its pull requests into other branches are left out unless this is on"><input type="checkbox" name="branches" value="all"{% if filters.all_branches %} checked{% endif %}>Show all branches</label>
+        </div>
+      </details>
       <div class="toolbar-end">
         <label class="tool-select"><span>Repository</span>
           <select name="repo" data-combobox data-combobox-placeholder="Type to find a repository">
@@ -33,13 +37,29 @@
 {% endfor %}
           </select>
         </label>
-        <label class="tool-select"><span>Sort</span>
-          <select name="sort">
-{% for value, label in sorts.items %}
-            <option value="{{ value }}"{% if value == filters.sort %} selected{% endif %}>{{ label }}</option>
+        <label class="tool-select"><span>Group by</span>
+          <select name="group">
+            <option value="">None</option>
+{% for value, label in groups.items %}
+            <option value="{{ value }}"{% if value == filters.group %} selected{% endif %}>{{ label }}</option>
 {% endfor %}
           </select>
         </label>
+        <span class="tool-sort">
+          <label class="tool-select"><span>Sort</span>
+            <select name="sort">
+{% for value, label in sorts.items %}
+              <option value="{{ value }}"{% if value == filters.sort %} selected{% endif %}>{{ label }}</option>
+{% endfor %}
+            </select>
+          </label>
+{% if filters.ascending %}
+          <input type="hidden" name="dir" value="asc">
+          <a class="tool-dir" href="{{ dir_url }}" title="Oldest first. Press for newest first"><span aria-hidden="true">&uarr;</span><span class="sr-only">Oldest first. Press for newest first</span></a>
+{% else %}
+          <a class="tool-dir" href="{{ dir_url }}" title="Newest first. Press for oldest first"><span aria-hidden="true">&darr;</span><span class="sr-only">Newest first. Press for oldest first</span></a>
+{% endif %}
+        </span>
       </div>
       <noscript><button type="submit" class="btn quiet">Apply</button></noscript>
     </form>
@@ -48,7 +68,50 @@
   <p class="banner warn" role="status">{{ notice }}</p>
 {% endif %}
 
-{% if rows %}
+{% if sections %}
+  <div class="prgrouped" data-prgrouped="{{ filters.group }}">
+    <nav class="prindex" aria-label="Groups" data-prindex>
+      <div class="prindex-bar">
+        <label class="prindex-jump" hidden data-prindex-tool><span>Jump to</span>
+          <select data-prindex-jump>
+{% for section in sections %}
+            <option value="{{ section.anchor }}">{{ section.heading }} ({{ section.rows|length }})</option>
+{% endfor %}
+          </select>
+        </label>
+        <span class="prindex-fold" hidden data-prindex-tool>
+          <button type="button" class="linkbtn" data-fold-all="open">Expand all</button>
+          <button type="button" class="linkbtn" data-fold-all="close">Collapse all</button>
+        </span>
+      </div>
+      <ol class="prindex-list">
+{% for section in sections %}
+        <li><a href="#{{ section.anchor }}" data-prindex-link><span class="prindex-name" title="{{ section.heading }}">{{ section.heading }}</span> <span class="prindex-count">{{ section.rows|length }}</span></a></li>
+{% endfor %}
+      </ol>
+      <p class="prindex-keys" hidden data-prindex-tool><span><kbd>[</kbd> <kbd>]</kbd> previous and next group</span> <span><kbd>x</kbd> fold or open the group</span></p>
+    </nav>
+    <div class="prlist">
+      <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>
+{% for section in sections %}
+      <details class="prgroup-box" id="{{ section.anchor }}" open data-prgroup="{{ section.heading }}">
+        <summary class="prgroup"><h2 class="prgroup-name">{{ section.heading }} <span class="prgroup-count">{{ section.rows|length }}</span></h2></summary>
+{% for row in section.shown %}
+{% include "pulls/_prrow.html" %}
+{% endfor %}
+{% if section.rest %}
+        <details class="prgroup-more">
+          <summary class="prgroup-more-btn">Show all {{ section.rows|length }}</summary>
+{% for row in section.rest %}
+{% include "pulls/_prrow.html" %}
+{% endfor %}
+        </details>
+{% endif %}
+      </details>
+{% endfor %}
+    </div>
+  </div>
+{% elif rows %}
   <div class="prlist">
     <div class="prlist-head" aria-hidden="true"><span>Pull request</span><span>Reviews</span><span>CI checks</span><span>Agentic tests</span></div>
 {% for row in rows %}

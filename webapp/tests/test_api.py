@@ -272,7 +272,7 @@ def test_projects_with_their_strategies_and_your_access(api):
     nocturne = get(api, "projects/nocturne/")["strategies"]
     assert [s["key"] for s in nocturne] == ["browser"]
     assert [r["key"] for r in nocturne[0]["runners"]] == ["actions", "local", "command"]
-    assert get(api, "projects/unifiedaid/")["strategies"] == []
+    assert get(api, "projects/simulators/")["strategies"] == []
     get(api, "projects/nope/", 404)
 
 

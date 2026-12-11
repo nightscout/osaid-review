@@ -1,10 +1,15 @@
 """The saved copy of each repository's open pull requests, and keeping it fresh.
 
 A repository is read again once its copy is older than settings.PULLS_FRESH_SECONDS (or when
-asked to), with the saved ETag so an unchanged list costs almost nothing. Reads run in a small
-thread pool and touch no database; every write happens on the calling thread. A pull request
-that is no longer in a complete open list is marked closed, never deleted: runs refer to it. If
-GitHub cannot be reached the saved copy stays and the failure is recorded, for the page to say so.
+asked to), with the saved ETag so an unchanged list costs almost nothing. GitHub answers "not
+modified" only to the token the ETag was given to, so a list read with another token (another
+worker's, or this one's next) comes back whole: a pull request in it that is as it was saved is
+not written again, only marked seen with the others in one query. Reads run in a small thread
+pool and touch no database (where the Apps are installed, which chooses the token, is read once
+before them: housekeeping.state.snapshot); every write happens on the calling thread. A pull
+request that is no longer in a complete open list is marked closed, never deleted: runs refer to
+it. If GitHub cannot be reached the saved copy stays and the failure is recorded, for the page
+to say so.
 
 The facts the lists show beside each pull request (checks, review, size, comments) are one
 GraphQL query per repository, and GraphQL has no "not modified": every query costs points. So
@@ -40,6 +45,7 @@ from django.db import connections, transaction
 
 from github import GitHubError, PullInfo, PullPage, get_gateway
 from github.gateway import Gateway, RowFactsPage
+from housekeeping import state as housekeeping_state
 from osaid_review import timing
 
 from . import clock, repositories
@@ -101,14 +107,8 @@ def is_stale(row: Repository | None) -> bool:
     return row is None or is_stale_at(row.fetched_at)
 
 
-def store_pull(
-    info: PullInfo, *, asked: str = "", repository: Repository | None = None
-) -> PullRequest:
-    """Save one pull request as GitHub described it (a new one or an update), in `repository`,
-    else in the repository GitHub named with it (which was asked for as `asked`: see
-    `repositories.learn`)."""
-    if repository is None:
-        repository = repositories.learn(info.repo, info.repo_id, asked=asked or info.repo)
+def _values(info: PullInfo) -> dict:
+    """What is saved of a pull request as GitHub described it (all but when it was seen)."""
     head = info.head_repo or ""
     values = {
         "title": info.title,
@@ -127,16 +127,60 @@ def store_pull(
         "html_url": info.html_url,
         "state": info.state,
         "merged": info.merged,
-        "seen_at": clock.now(),
     }
-    existing = PullRequest.objects.filter(repository=repository, number=info.number).first()
+    if info.created_at is not None:  # a source that does not say leaves what is saved
+        values["created_at"] = info.created_at
+    return values
+
+
+def _write(
+    repository: Repository, number: int, values: dict, existing: PullRequest | None
+) -> PullRequest:
     if existing is None:
-        return PullRequest.objects.create(repository=repository, number=info.number, **values)
+        return PullRequest.objects.create(
+            repository=repository, number=number, seen_at=clock.now(), **values
+        )
     existing.repository = repository
+    existing.seen_at = clock.now()
     for field, value in values.items():
         setattr(existing, field, value)
     existing.save()
     return existing
+
+
+def store_pull(
+    info: PullInfo, *, asked: str = "", repository: Repository | None = None
+) -> PullRequest:
+    """Save one pull request as GitHub described it (a new one or an update), in `repository`,
+    else in the repository GitHub named with it (which was asked for as `asked`: see
+    `repositories.learn`)."""
+    if repository is None:
+        repository = repositories.learn(info.repo, info.repo_id, asked=asked or info.repo)
+    existing = PullRequest.objects.filter(repository=repository, number=info.number).first()
+    return _write(repository, info.number, _values(info), existing)
+
+
+def _store_list(row: Repository, pulls: list[PullInfo]) -> None:
+    """Save a repository's listed pull requests. The saved ones are read in one query; one that
+    is as GitHub describes it is not written, only marked seen now, all of those in one query."""
+    saved = {
+        pr.number: pr
+        for pr in PullRequest.objects.filter(
+            repository=row, number__in=[info.number for info in pulls]
+        )
+    }
+    unchanged: list[int] = []
+    for info in pulls:
+        values = _values(info)
+        existing = saved.get(info.number)
+        if existing is not None and all(
+            getattr(existing, field) == value for field, value in values.items()
+        ):
+            unchanged.append(existing.pk)
+        else:
+            _write(row, info.number, values, existing)
+    if unchanged:
+        PullRequest.objects.filter(pk__in=unchanged).update(seen_at=clock.now())
 
 
 def _apply(row: Repository, page: PullPage) -> Repository:
@@ -148,8 +192,7 @@ def _apply(row: Repository, page: PullPage) -> Repository:
             first = page.pulls[0]  # every pull request of a list names the same repository
             row = repositories.learn(first.repo, first.repo_id, asked=row.full_name)
         if page.pulls is not None:
-            for info in page.pulls:
-                store_pull(info, repository=row)
+            _store_list(row, page.pulls)
             if page.complete:
                 # Only a whole list can say a pull request is gone; a cut-off one cannot
                 listed = {info.number for info in page.pulls}
@@ -277,6 +320,7 @@ def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None
     gateway = gateway or get_gateway()
     saved = _saved(etags)
     names = {pk: rows[pk].full_name for pk in etags}  # the reads touch no database
+    installed = housekeeping_state.snapshot()  # nor to choose each repository's token
 
     def fetch(pk: int) -> _Read:
         try:
@@ -296,10 +340,10 @@ def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None
 
     def fetch_counted(pk: int) -> _Read:
         try:
-            with timing.attached(stats):
+            with timing.attached(stats), housekeeping_state.using(installed):
                 return fetch(pk)
         finally:
-            connections.close_all()  # this thread's connection back to the pool
+            connections.close_all()  # a connection the gateway took after all, back to the pool
 
     results = list(zip(etags, _executor().map(fetch_counted, etags), strict=True))
     for pk, result in results:

@@ -224,3 +224,46 @@ def test_with_nothing_that_reads_it_the_organisation_lists_nothing_and_asks_noth
     rockit = get_registry().project("rockit")
     assert discovery.refresh(rockit) == ()
     assert not [c for c in mocked.calls if "/orgs/Nascence-Biomed/repos" in c.request.url]
+
+
+# ---------------------------------------------------------------- a snapshot
+
+
+def test_inside_a_snapshot_the_questions_are_answered_without_the_database(
+    db, django_assert_num_queries
+):
+    state.save_installations(
+        "nightscout",
+        [
+            {"id": 7, "account": "Nightscout", "selection": "all"},
+            {
+                "id": 8,
+                "account": "someone",
+                "selection": "selected",
+                "repositories": ["someone/trio"],
+            },
+        ],
+    )
+    state.save_home_reads_public("nightscout", True)
+    with django_assert_num_queries(2):
+        held = state.snapshot()
+    with django_assert_num_queries(0), state.using(held):
+        assert state.installation_for_repo("nightscout", "nightscout/Trio") == 7
+        assert state.installation_for_repo("nightscout", "Someone/Trio") == 8
+        assert state.installation_for_repo("nightscout", "someone/other") is None
+        assert state.installation_for_repo("another", "nightscout/Trio") is None
+        assert state.installation_for_account("nightscout", "NIGHTSCOUT") == 7
+        assert state.installation_for_account("nightscout", "nobody") is None
+        assert state.home_reads_public("nightscout") is True
+        assert state.home_reads_public("another") is False
+    # the same answers as the database gives
+    assert state.installation_for_repo("nightscout", "Someone/Trio") == 8
+    assert state.installation_for_account("nightscout", "NIGHTSCOUT") == 7
+
+
+def test_a_snapshot_is_what_was_saved_when_it_was_taken(db):
+    held = state.snapshot()
+    state.save_installations("nightscout", [{"id": 7, "account": "nightscout", "selection": "all"}])
+    with state.using(held):
+        assert state.installation_for_account("nightscout", "nightscout") is None
+    assert state.installation_for_account("nightscout", "nightscout") == 7
