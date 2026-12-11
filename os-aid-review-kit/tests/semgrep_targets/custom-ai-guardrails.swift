@@ -11,3 +11,11 @@ func dose() -> Double {
 }
 
 func risky() throws {}
+
+// ruleid: hardcoded-ip-address
+let host = "35.212.238.205"
+// ok: hardcoded-ip-address
+/// development versions increment with a fourth component (e.g., `0.5.0.1`, `0.5.0.2`)
+let n = 2
+    // ruleid: hardcoded-ip-address
+    * ("10.0.0.1".count)

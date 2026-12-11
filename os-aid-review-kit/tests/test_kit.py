@@ -786,6 +786,8 @@ def guard(tool, **tool_input):
     "echo update | xargs python3 kit/global.py", "find ~/.review-kit -name DEPLOYED -delete",
     "sed --in-place s/a/b/ .review/records/x.md", "python3 -m global off", "tar -xCf ~/.review-kit x.tar",
     "trash ~/.review-kit", "rmdir ~/.review-kit",
+    "printf '114\\n' | python3 tools/signoff_all.py --by Tim",
+    "python3 ~/os-aid-review-kit/tools/signoff_all.py --by T",
 ])
 def test_guard_refuses_ways_round_the_gate(command):
     assert guard("Bash", command=command) == 2
@@ -794,6 +796,7 @@ def test_guard_refuses_ways_round_the_gate(command):
 @pytest.mark.parametrize("command", [
     'git commit -am "fix n"', "git commit -m ok", "git status && git commit -m ok",
     "git config --global --get core.hooksPath", "python3 .review/bin/review.py status", "git push origin main",
+    "python3 tools/signoff_all.py --by Tim --dry-run",
     'git commit -m "Refuse --no-verify in the guard"', "wget --no-verbose https://example.org/x",
     "cat .git/hooks/pre-commit", "ls .git/hooks", 'git add kit/review.py && git commit -m "fix signoff"',
     "git add .review/records/a.md", "cp ~/.codex/hooks.json /tmp/backup.json",
@@ -1438,7 +1441,7 @@ def test_a_staged_rename_is_not_taken_for_a_dirty_tree(repo):
     with_tests(repo, "true")
     sh(repo, "git", "mv", "app.py", "renamed.py")
     p = review(repo, "checks")
-    assert "whole working tree" not in p.stderr, p.stderr
+    assert "whole working tree" not in p.stderr and "tests: unit" in p.stdout, p.stdout + p.stderr
 
 
 # A kit moved into a subdirectory of a larger repository, as this one was moved into another
@@ -1521,3 +1524,283 @@ def test_secrets_in_a_subdirectory_reads_paths_from_where_it_was_started(nested)
     p = sh(nested / ".review", PY, "bin/review.py", "secrets", "planted.env", check=False)
     assert p.returncode == 1 and "SECRET" in p.stdout, p.stdout + p.stderr
     assert ".review/planted.env" in p.stdout.replace("\\", "/")  # TruffleHog prints \ on Windows
+
+
+def test_a_sync_merge_in_a_subdirectory_is_checked_on_the_forks_files_only(nested, tmp_path):
+    # the two features met in the 30 Nov 2026 merge: upstream's paths are read from the kit's directory
+    top = nested.parent
+    with_tests(nested, "true")
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(top), str(up))
+    (up / "tool" / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(top, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(top, "git", "remote", "add", "upstream", str(up))
+    sh(top, "git", "fetch", "-q", "upstream")
+    sh(top, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (nested / "mine.py").write_text("x = 1\n")
+    sh(top, "git", "add", "tool/mine.py")
+    sh(top, "git", "commit", "-qm", "merge", "--no-verify")
+    p = review(nested, "checks", "--base", before)
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+def test_a_sync_merge_is_checked_and_recorded_on_the_forks_files_only(plain, tmp_path):
+    # upstream changes app.py; the fork, merging it, also adds mine.py. Measured from before the merge,
+    # only mine.py is the fork's change, so only mine.py is linted and recorded (29 Nov 2026).
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    (up / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    sh(plain, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (plain / "mine.py").write_text("x = 1\n")
+    sh(plain, "git", "add", "mine.py")
+    sh(plain, "git", "commit", "-qm", "merge", "--no-verify")
+    p = ambient(plain, "checks", "--base", before)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "1 file(s) checked" in p.stdout, p.stdout
+    (tmp_path / "exp.txt").write_text("Adds mine.py while taking upstream's app.py.\n")
+    p = ambient(plain, "record", "--base", before, "--author", "claude-opus-5-5",
+                "--reviewer", "claude-opus-5-5, fresh context", "--explanation", str(tmp_path / "exp.txt"))
+    assert p.returncode == 0, p.stdout + p.stderr
+    text = open(p.stdout.strip().splitlines()[-1], encoding="utf-8").read()
+    rec = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
+    assert [f["path"] for f in rec["files"]] == ["mine.py"], rec["files"]
+
+
+def test_a_fork_edit_made_inside_a_sync_merge_stays_in_scope(plain, tmp_path):
+    # the fork changes app.py while merging upstream's change to it: that edit is the fork's, not upstream's
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    (up / "app.py").write_text("import os\n\n\ndef f():\n    return 5\n")
+    sh(up, "git", "commit", "-qam", "upstream work", "--no-verify")
+    before = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    sh(plain, "git", "merge", "-q", "--no-verify", "--no-commit", "--no-ff", "upstream/main")
+    (plain / "app.py").write_text("import os\n\n\ndef f():\n    return 6\n")
+    sh(plain, "git", "commit", "-qam", "merge", "--no-verify")
+    p = ambient(plain, "checks", "--base", before)
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+def test_checks_from_the_root_work_with_an_upstream_remote(plain, tmp_path):
+    # a first push is measured from the empty tree, which is not a commit; with an upstream remote that
+    # once crashed in merge-base. Upstream's unchanged files are its own; the fork's file is in scope.
+    up = tmp_path / "up"
+    sh(tmp_path, "git", "clone", "-q", str(plain), str(up))
+    sh(plain, "git", "remote", "add", "upstream", str(up))
+    sh(plain, "git", "fetch", "-q", "upstream")
+    (plain / "mine.py").write_text("x = 1\n")
+    sh(plain, "git", "add", "mine.py")
+    sh(plain, "git", "commit", "-qm", "mine", "--no-verify")
+    p = ambient(plain, "checks", "--base", ":root")
+    assert p.returncode == 0 and "1 file(s) checked" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_rules_match_their_annotated_targets(tmp_path):
+    # the targets hold every violation on purpose, and the commit hook skips them; this is what checks
+    # that each `ruleid` line is still found and each `ok` line is not. The rules leave out paths with
+    # "test" in them, so the copies go to a directory without it.
+    work = tmp_path / "rules"
+    work.mkdir()
+    shutil.copy(os.path.join(KIT, "templates", ".semgrep", "custom-ai-guardrails.yml"), work)
+    targets = os.path.join(KIT, "tests", "semgrep_targets")
+    for name in os.listdir(targets):
+        shutil.copy(os.path.join(targets, name), work)
+    p = subprocess.run(["semgrep", "--test", "--metrics=off", str(work)], capture_output=True, **UTF8)
+    assert p.returncode == 0 and "All tests passed" in p.stdout, p.stdout + p.stderr
+
+
+def _branch_from_pushed_feature(plain, tmp_path):
+    """main and an unreviewed feat on origin (gated when it was pushed), then next made from feat."""
+    remote = tmp_path / "remote.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", str(remote))
+    sh(plain, "git", "remote", "add", "origin", str(remote))
+    sh(plain, "git", "push", "-q", "--no-verify", "origin", "main")
+    sh(plain, "git", "remote", "set-head", "origin", "main")
+    sh(plain, "git", "checkout", "-qb", "feat")
+    stage_change(plain)
+    sh(plain, "git", "commit", "-qm", "on origin", "--no-verify")
+    sh(plain, "git", "push", "-q", "--no-verify", "origin", "feat")
+    sh(plain, "git", "checkout", "-qb", "next")
+    return sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+
+
+def test_new_branch_is_measured_from_the_origin_branch_it_grew_from(plain, tmp_path):
+    tip = _branch_from_pushed_feature(plain, tmp_path)
+    line = f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n"
+    p = ambient(plain, "check-push", stdin=line)
+    assert p.returncode == 0, p.stdout + p.stderr  # app.py is feat's, already on origin
+    (plain / "notes.md").write_text("changed on next\n")
+    sh(plain, "git", "commit", "-qam", "next's own", "--no-verify")
+    tip = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    p = ambient(plain, "check-push", stdin=f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n")
+    assert p.returncode == 1 and "unreviewed: notes.md" in p.stdout and "app.py" not in p.stdout, p.stdout
+
+
+def test_a_hand_set_remote_tracking_ref_exempts_nothing(plain, tmp_path):
+    tip = _branch_from_pushed_feature(plain, tmp_path)
+    (plain / "notes.md").write_text("never pushed\n")
+    sh(plain, "git", "commit", "-qam", "local only", "--no-verify")
+    tip = sh(plain, "git", "rev-parse", "HEAD").stdout.strip()
+    sh(plain, "git", "update-ref", "refs/remotes/origin/fake", tip)  # origin has no such branch
+    p = ambient(plain, "check-push", stdin=f"refs/heads/next {tip} refs/heads/next {'0' * 40}\n")
+    assert p.returncode == 1 and "unreviewed: notes.md" in p.stdout, p.stdout
+
+
+SQL_FINDING = "FINDING  sql-string-interpolation-kotlin-swift"
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_reports_upstreams_lines_and_fails_only_on_the_forks(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL("DROP TABLE $t")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's line", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    with open(plain / "Db.kt", "a") as f:
+        f.write('fun b(t: String) = db.execSQL("DELETE FROM $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's line", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:2" in p.stdout, p.stdout + p.stderr
+    assert "Db.kt:1" not in p.stdout.split("semgrep:")[0]
+    report = p.stdout.rsplit("reported in ", 1)[1].strip()
+    text = open(report, encoding="utf-8").read()
+    assert "`Db.kt:1`" in text and "upstream's line" in text and "Db.kt:2" not in text
+    assert 'execSQL("DROP TABLE $t")' in text
+    assert str(tmp_path / "ledger") in report and not (plain / ".review").exists()
+    sh(plain, "git", "reset", "-q", "--hard", "HEAD~1")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 0 and "1 also in upstream's copy" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_edit_inside_an_upstream_finding(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE fixed")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's line", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # the fork interpolates into the call's second line; the finding starts on line 1, which blames to upstream
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's edit", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_line_its_own_when_it_reached_an_upstream_branch(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    (plain / "Db.kt").write_text('fun b(t: String) = db.execSQL("DELETE FROM $t")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "the fork's line", "--no-verify")
+    # the same line cherry-picked onto the branch named as upstream: same content, a different commit
+    sh(plain, "git", "checkout", "-qb", "released", "HEAD~1")
+    sh(plain, "git", "cherry-pick", "-x", "main")
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "released:main")
+    sh(plain, "git", "checkout", "-q", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_keeps_the_forks_copy_of_an_upstream_finding_its_own(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE fixed")\n'
+        '}\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # the second call copies the first one's pattern: identical text, so only one of the two is upstream's
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "commit", "-qam", "the fork's copy", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:4" in p.stdout, p.stdout + p.stderr
+    assert "Db.kt:2" not in p.stdout.split("semgrep:")[0] and "1 also in upstream's copy" in p.stdout
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_counts_upstreams_findings_so_a_deletion_cannot_borrow_one(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    )\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    # deleting line 5 joins two of upstream's lines into a second finding with the first one's text
+    (plain / "Db.kt").write_text(
+        'fun a(t: String) {\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '    db.execSQL(\n'
+        '    "DROP TABLE $t")\n'
+        '}\n')
+    sh(plain, "git", "commit", "-qam", "the fork's deletion", "--no-verify")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1, p.stdout + p.stderr
+    assert "1 finding(s) of this change, 1 also in upstream's copy" in p.stdout, p.stdout
+
+
+@pytest.mark.skipif(shutil.which("semgrep") is None, reason="semgrep not installed")
+def test_semgrep_blames_every_line_of_a_finding(plain, tmp_path):
+    up = tmp_path / "up.git"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(up))
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE fixed")\n')
+    sh(plain, "git", "add", "Db.kt")
+    sh(plain, "git", "commit", "-qm", "upstream's lines", "--no-verify")
+    sh(plain, "git", "remote", "add", "up", str(up))
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "main")
+    # the fork writes the second line, then the same change is cherry-picked onto the branch named as upstream
+    (plain / "Db.kt").write_text('fun a(t: String) = db.execSQL(\n    "DROP TABLE $t")\n')
+    sh(plain, "git", "commit", "-qam", "the fork's line", "--no-verify")
+    sh(plain, "git", "checkout", "-qb", "released", "HEAD~1")
+    sh(plain, "git", "cherry-pick", "-x", "main")
+    sh(plain, "git", "push", "-q", "--no-verify", "up", "released:main")
+    sh(plain, "git", "checkout", "-q", "main")
+    sh(plain, "git", "fetch", "-q", "up")
+    sh(plain, "git", "config", "review.upstream", "refs/remotes/up/main")
+    p = ambient(plain, "semgrep", "Db.kt")
+    assert p.returncode == 1 and f"{SQL_FINDING} Db.kt:1" in p.stdout, p.stdout + p.stderr

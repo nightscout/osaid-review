@@ -42,6 +42,7 @@ directory; its tiers come from the preset that matches its layout, copied into t
 time and editable there, and the commit trailers name the ledger directory.
 """
 import argparse
+import collections
 import datetime
 import fnmatch
 import json
@@ -51,6 +52,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 # git and the tools print UTF-8; Windows would otherwise decode their output as cp1252
@@ -366,6 +368,11 @@ def scope(a, cfg):
     span = span_of(a.base)
     files = reviewable(span, cfg)
     spec = span[1]
+    if a.base is not None and spec:
+        # Upstream's own content, as the push hook judges it, is not the fork's change: a sync merge is
+        # checked and recorded on the files the fork changed, never on upstream's (29 Nov 2026).
+        upstream = published({p: blob(p, spec, st) for p, st in files.items()}, span[0], [spec])
+        files = {p: st for p, st in files.items() if p not in upstream}
     if spec == "":
         dirty = unstaged(list(files))
         if dirty:
@@ -400,8 +407,6 @@ def cmd_checks(a):
     cfg = config()
     here = os.path.dirname(os.path.abspath(__file__))
     lint = [sys.executable, os.path.join(here, "lintgate.py"), "--mode", cfg.get("mode", "adopt")]
-    tpl = os.path.join(KIT, "templates")
-    rules = os.path.join(tpl, ".semgrep") if AMBIENT else ".semgrep/"
     if cfg.get("tests"):
         dirty = tree_dirty("index" if a.base is None else "HEAD")
         if dirty:
@@ -412,26 +417,35 @@ def cmd_checks(a):
     span, files, blobs = scope(a, cfg)
     # a symlink's content is its target's path; semgrep refuses one as a scan root
     live = [p for p, s in files.items() if s != "D" and not os.path.islink(p)]
-    checks = [("lint (new findings)", [*lint, *(["--staged"] if a.base is None else ["--base", a.base])])]
+    only = []
+    if a.base is not None:
+        fd, listing = tempfile.mkstemp(prefix="review-lint-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("".join(f"{p}\0" for p in files))  # NUL: a path may hold a newline
+        only = ["--only", listing]
+    checks = [("lint (new findings)", [*lint, *(["--staged"] if a.base is None else ["--base", a.base]), *only])]
     if live:
         checks.append(("secrets (trufflehog)", [sys.executable, os.path.join(here, "review.py"), "secrets", *live]))
-        checks.append(("semgrep (kit rules)", ["semgrep", "scan", "--metrics=off", "--error", "--quiet",
-                                               "--config", rules, *live]))
+        checks.append(("semgrep (kit rules)", [sys.executable, os.path.join(here, "review.py"), "semgrep", *live]))
     for name, command in cfg.get("tests", {}).items():
         # sh where there is one (Git for Windows provides it); otherwise the platform's own shell
         checks.append((f"tests: {name}", ["sh", "-c", command] if shutil.which("sh") else command))
     results = []
-    for name, command in checks:
-        try:
-            if isinstance(command, list):
-                command = [shutil.which(command[0]) or command[0], *command[1:]]  # finds .cmd shims on Windows
-            p = subprocess.run(command, capture_output=True, **UTF8, shell=isinstance(command, str))  # noqa: S602 nosemgrep
-            result = "pass" if p.returncode == 0 else "fail"
-            tail = (p.stdout + p.stderr).strip().splitlines()[-1:] or [""]
-            results.append({"name": name, "result": result, "detail": tail[0][:200].replace("|", "/")})
-        except FileNotFoundError:
-            results.append({"name": name, "result": "not run", "detail": f"{command[0]} is not installed"})
-        print(f"{results[-1]['result']:8} {name}  {results[-1]['detail']}")
+    try:
+        for name, command in checks:
+            try:
+                if isinstance(command, list):
+                    command = [shutil.which(command[0]) or command[0], *command[1:]]  # finds .cmd shims on Windows
+                p = subprocess.run(command, capture_output=True, **UTF8, shell=isinstance(command, str))  # noqa: S602 nosemgrep
+                result = "pass" if p.returncode == 0 else "fail"
+                tail = (p.stdout + p.stderr).strip().splitlines()[-1:] or [""]
+                results.append({"name": name, "result": result, "detail": tail[0][:200].replace("|", "/")})
+            except FileNotFoundError:
+                results.append({"name": name, "result": "not run", "detail": f"{command[0]} is not installed"})
+            print(f"{results[-1]['result']:8} {name}  {results[-1]['detail']}")
+    finally:
+        if only:  # the scope list, written above for lintgate
+            os.unlink(only[1])
     if not cfg.get("tests"):
         # said in the record, so a reader is not left to infer it from a test row that is missing
         results.append({"name": "tests", "result": "not configured", "detail": "no [tests] in tiers.toml"})
@@ -439,6 +453,116 @@ def cmd_checks(a):
     with open(LAST_CHECKS, "w", encoding="utf-8") as f:
         json.dump({"base": a.base, "blobs": blobs, "checks": results}, f, indent=1)
     return 1 if any(r["result"] not in ("pass", "not configured") for r in results) else 0
+
+
+def cmd_semgrep(a):
+    """The kit's Semgrep rules on the named files. A finding the same rule also makes, on the same text,
+    in upstream's copy of the file (a branch of upstream_refs) is written to a report to send upstream
+    and does not fail: the fork did not introduce it, and changing upstream's lines here would only
+    conflict with upstream later. Both must hold: the content match keeps the fork's edit to one line of
+    a multi-line finding, or its removal of a guard, its own, and the blame keeps the fork's own lines its
+    own where they also reached a branch named as upstream. Every other finding fails, and so does a scan
+    that errors or prints no report."""
+    ambient = AMBIENT or not os.path.exists(DIR)  # a child of `checks`: the repository says, as for cmd_secrets
+    rules = os.path.join(KIT, "templates", ".semgrep") if ambient else ".semgrep/"
+    results = semgrep_results(rules, a.paths)
+    upstream = {}
+    for ref in upstream_refs():
+        with tempfile.TemporaryDirectory(prefix="review-upstream-") as tmp:
+            copied = []
+            for path in sorted({r["path"] for r in results}):
+                text = subprocess.run(["git", "show", f"{ref}:{path}"], capture_output=True).stdout
+                if text:
+                    os.makedirs(os.path.dirname(os.path.join(tmp, path)) or tmp, exist_ok=True)
+                    with open(os.path.join(tmp, path), "wb") as f:
+                        f.write(text)
+                    copied.append(path)
+            if copied:
+                found = semgrep_results(rules, copied, cwd=tmp)
+                upstream[ref] = collections.Counter(finding_key(r, tmp) for r in found)
+    own, theirs = [], []
+    for r in results:
+        key = finding_key(r)
+        # each finding upstream has covers one here, so a copy the fork made of upstream's pattern is its own;
+        # and upstream wrote every line of it, so the fork's work cherry-picked onto a branch named as upstream,
+        # or its edit to one line of the span, stays the fork's
+        ref = next((u for u, found in upstream.items() if found[key] and upstream_wrote(r, u)), None)
+        if ref:
+            upstream[ref][key] -= 1
+        (theirs if ref else own).append((r, ref))
+    for r, _ in own:
+        print(f"FINDING  {r['check_id'].rsplit('.', 1)[-1]} {r['path']}:{r['start']['line']}")
+    report = ""
+    if theirs:
+        folder = os.path.join(ambient_dir(os.getcwd()) if ambient else DIR, "upstream-findings")
+        os.makedirs(folder, exist_ok=True)
+        report = os.path.join(folder, datetime.datetime.now(datetime.UTC).strftime("%Y%m%d-%H%M%S-%f") + ".md")
+        with open(report, "w", encoding="utf-8") as f:
+            f.write(upstream_report(theirs))
+    print(f"semgrep: {len(own)} finding(s) of this change" +
+          (f", {len(theirs)} also in upstream's copy, reported in {report}" if theirs else ""))
+    return 1 if own else 0
+
+
+def upstream_wrote(r, ref):
+    """Whether every line of the finding blames to a commit that ref contains (an uncommitted line never does)."""
+    out = git("blame", "--porcelain", "-L", f"{r['start']['line']},{r['end']['line']}", "--", r["path"], check=False)
+    header = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})? \d+ \d+")  # SHA-1 or SHA-256
+    shas = {line.split(" ", 1)[0] for line in out.splitlines() if header.match(line)}
+    return bool(shas) and all(sha.strip("0") and subprocess.run(
+        ["git", "merge-base", "--is-ancestor", sha, ref], capture_output=True).returncode == 0 for sha in shas)
+
+
+def semgrep_results(rules, paths, cwd=None):
+    exe = shutil.which("semgrep")
+    if exe is None:
+        raise SystemExit("review: semgrep is not installed, so the rule scan cannot run")
+    p = subprocess.run([exe, "scan", "--metrics=off", "--json", "--quiet", "--config", os.path.abspath(rules), *paths],
+                       capture_output=True, cwd=cwd, **UTF8)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        raise SystemExit(f"review: semgrep printed no report: {p.stderr.strip()[-300:]}") from None
+    if p.returncode != 0 or out.get("errors"):
+        why = json.dumps(out["errors"]) if out.get("errors") else p.stderr.strip()[-300:]
+        raise SystemExit(f"review: semgrep failed: {why}")
+    return out["results"]
+
+
+def finding_key(r, root="."):
+    """A finding by rule, file and the text it spans, whitespace collapsed, so it matches wherever the line moved."""
+    with open(os.path.join(root, r["path"]), encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()[r["start"]["line"] - 1:r["end"]["line"]]
+    return r["check_id"].rsplit(".", 1)[-1], r["path"], " ".join(" ".join(lines).split())
+
+
+def upstream_report(findings):
+    """Markdown for upstream: each finding with its rule, its line and the commit that last wrote that line."""
+    head = git("rev-parse", "--short", "HEAD", check=False)
+    lines = ["# Semgrep findings on upstream's lines", "",
+             f"Repository {os.path.basename(os.getcwd())}, branch {git('branch', '--show-current', check=False)}, "
+             f"HEAD {head}. These lines were written upstream and were not changed here; the kit lists them "
+             "to send upstream and does not block on them.", ""]
+    by_rule = {}
+    for r, ref in findings:
+        by_rule.setdefault((r["check_id"].rsplit(".", 1)[-1], r["extra"]["message"]), []).append((r, ref))
+    for (rule, message), items in sorted(by_rule.items()):
+        lines += [f"## {rule} ({len(items)})", "", message, ""]
+        for r, ref in items:
+            line = r["start"]["line"]
+            sha = git("blame", "--porcelain", "-L", f"{line},{line}", "--", r["path"], check=False).split(" ", 1)[0]
+            who = (git("log", "-1", "--date=short", "--format=%h %ad %an: %s", sha, check=False)
+                   if sha.strip("0") else "uncommitted")
+            lines += [f"- `{r['path']}:{line}`, last written in {who} (also in {ref.removeprefix('refs/remotes/')})",
+                      f"  `{source_line(r['path'], line)[:160]}`"]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def source_line(path, n):
+    """The line itself, read from the file: Semgrep without a login prints `requires login` in its place."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return next((line.strip() for i, line in enumerate(f, 1) if i == n), "")
 
 
 def cmd_secrets(a):
@@ -568,10 +692,16 @@ def published(pairs, base, tips):
     for r in upstream_refs():
         for t in tips:
             m = git("merge-base", r, t, check=False)
-            if not left or not m or subprocess.run(["git", "merge-base", "--is-ancestor", m, base]).returncode == 0:
+            # captured: with a tree base (`:root`) git prints an error, which is not a failure here
+            contained = subprocess.run(["git", "merge-base", "--is-ancestor", m, base], capture_output=True)
+            if not left or not m or contained.returncode == 0:
                 continue
-            fork = git("merge-base", m, base)
-            at_m, at_fork, at_base = (blobs_at(c, list(left)) for c in (m, fork, base))
+            at_m = blobs_at(m, list(left))
+            if has_commit(f"{base}^{{commit}}"):
+                fork = git("merge-base", m, base)
+                at_fork, at_base = (blobs_at(c, list(left)) for c in (fork, base))
+            else:  # `:root`, measured from the empty tree: the fork held nothing before the span
+                at_fork = at_base = {}
             for path, b in list(left.items()):
                 ours = None if b == DELETED else b
                 if at_base.get(path) == at_fork.get(path) and at_m.get(path) == ours:
@@ -638,6 +768,26 @@ def cmd_check(a):
     return report(missing)
 
 
+def nearest_origin_branch(tip):
+    """The origin branch the fewest of tip's commits are missing from, so a branch made from a feature
+    branch is measured from that branch and not the default one; ':root' when there is none. Only
+    refs whose commit origin still has count, since a local remote-tracking ref can be set by hand."""
+    p = subprocess.run(["git", "ls-remote", "--heads", "origin"], capture_output=True, **UTF8)
+    if p.returncode != 0:  # origin unreachable: the default branch, as before, rather than exempting more
+        return next((r for r in ("origin/HEAD", "origin/main", "origin/master") if has_commit(r)), ":root")
+    live = {line.split()[0] for line in p.stdout.splitlines() if line.strip()}
+    best = None
+    for ref in git("for-each-ref", "--format=%(refname)", "refs/remotes/origin", check=False).split():
+        sha = git("rev-parse", ref, check=False)
+        if sha not in live:
+            continue
+        mb = subprocess.run(["git", "merge-base", ref, tip], capture_output=True, **UTF8).stdout.strip()
+        if mb:
+            n = int(git("rev-list", "--count", f"{mb}..{tip}"))
+            best = min(best or (n, ref), (n, ref))
+    return best[1] if best else ":root"
+
+
 def cmd_check_push(a):
     """Lines on stdin are '<local ref> <local sha> <remote ref> <remote sha>', one per ref pushed."""
     cfg = config()
@@ -650,11 +800,11 @@ def cmd_check_push(a):
         if remote != ZERO and has_commit(remote):
             base = remote
         else:
-            # a new branch: measure from the remote's default branch, or from nothing on a first push
-            base = next((r for r in ("origin/HEAD", "origin/main", "origin/master") if has_commit(r)), ":root")
+            # a new branch: measure from the origin branch it grew from, or from nothing on a first push
+            base = nearest_origin_branch(local)
             if base == ":root":
-                print(f"review: no remote sha or origin default branch for {parts[0]}, so it is measured from "
-                      "the empty tree and every file it holds needs a record", file=sys.stderr)
+                print(f"review: no remote sha, and no origin branch shares history with {parts[0]}, so it is "
+                      "measured from the empty tree and every file it holds needs a record", file=sys.stderr)
         missing += [f"{p} (in {parts[0]})" for p in uncovered(span_of(base, local), cfg)]
     return report(missing)
 
@@ -815,6 +965,7 @@ def main(argv=None):
     s = sub.add_parser("check"); s.add_argument("--base")
     sub.add_parser("check-push")
     s = sub.add_parser("secrets"); s.add_argument("paths", nargs="+")
+    s = sub.add_parser("semgrep"); s.add_argument("paths", nargs="+")
     s = sub.add_parser("status"); s.add_argument("--all", action="store_true")
     s = sub.add_parser("signoff"); s.add_argument("id"); s.add_argument("--by", required=True)
     s.add_argument("--verdict", choices=["approved", "changes-requested"], default="approved")
@@ -838,7 +989,8 @@ def main(argv=None):
         enter_ambient(os.getcwd())
     return {"tier": cmd_tier, "checks": cmd_checks, "record": cmd_record, "check": cmd_check,
             "check-push": cmd_check_push, "status": cmd_status, "signoff": cmd_signoff,
-            "pr-body": cmd_pr_body, "trailers": cmd_trailers, "base": cmd_base, "secrets": cmd_secrets}[a.cmd](a) or 0
+            "pr-body": cmd_pr_body, "trailers": cmd_trailers, "base": cmd_base, "secrets": cmd_secrets,
+            "semgrep": cmd_semgrep}[a.cmd](a) or 0
 
 
 if __name__ == "__main__":

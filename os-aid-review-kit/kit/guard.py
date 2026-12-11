@@ -169,7 +169,7 @@ def check_segment(seg):
         targets += rest[1:]
     if any(protected(t) for t in targets):
         return "writes to a review record, a hook or a setting the gate depends on"
-    if "review.py" in names and "signoff" in rest:
+    if ("review.py" in names and "signoff" in rest) or ("signoff_all.py" in names and "--dry-run" not in rest):
         return "enters a human sign-off, which only the person who read the code may do"
     g = rest[names.index("git") + 1 :] if "git" in names else []
     words_ = iter(g)

@@ -14,3 +14,8 @@ try { JSON.parse('x'); } catch (e) { console.error(e); }
 const u = 'http://example.org/api';
 // ok: insecure-http-url
 const v = 'http://localhost:1337/api';
+
+const pool = {
+  // ruleid: hardcoded-ip-address
+  *hosts() { yield "10.0.0.3"; },
+};
