@@ -246,14 +246,14 @@ choices = [{ value = "loop", label = "Loop" }, { value = "workspace", label = "L
 # ------------------------------------------------------------------ Nocturne
 [projects.nocturne]
 name = "Nocturne"
-access = [{ permission = "write" }]   # D1: or { team = "nightscout/nocturne-maintainers" }, undecided
+access = [{ permission = "write" }]   # on root, as Rockit's
 root = "nightscout/nocturne"
 base_branch = "main"                # verified: its default branch is main
 discover = "none"                   # its .gitmodules names only a vendored UI library
 # DEMO: the two strategies the interface design invents for another kind of project (a different
 # set of fields, no steps, a report without a verdict).
 
-[projects.nocturne.strategies.browser]
+[projects.nocturne.strategies.walkthrough]
 label = "Browser walkthrough"
 summary = "Starts the pull request's build with a demo dataset and has an agent use the web interface in a browser."
 runs_on = "GitHub-hosted runners"
@@ -262,27 +262,27 @@ max_per_user = 10
 driver = "fake"
 result = "osaid_review_result"
 
-[[projects.nocturne.strategies.browser.fields]]
+[[projects.nocturne.strategies.walkthrough.fields]]
 input = "notes"
 label = "What to check"
 type = "text"
 max_length = 1000
 
-[[projects.nocturne.strategies.browser.fields]]
+[[projects.nocturne.strategies.walkthrough.fields]]
 input = "dataset"
 label = "Demo dataset"
 type = "choice"
 default = "small"
 choices = [{ value = "small", label = "Small" }, { value = "large", label = "Large" }]
 
-[[projects.nocturne.strategies.browser.fields]]
+[[projects.nocturne.strategies.walkthrough.fields]]
 input = "browser"
 label = "Browser"
 type = "choice"
 default = "chromium"
 choices = [{ value = "chromium", label = "Chromium" }, { value = "firefox", label = "Firefox" }]
 
-[[projects.nocturne.strategies.browser.fields]]
+[[projects.nocturne.strategies.walkthrough.fields]]
 input = "window"
 label = "Window"
 type = "choice"

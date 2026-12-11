@@ -109,7 +109,7 @@ def with_facts(spy, number, repo=TRIO, **values):
 def test_one_row_per_pull_request_newest_update_first(local_client, spy):
     html = page(local_client)
     # TandemKit's pull request is listed by Trio and Loop: still one row. OmnipodKit's too.
-    assert numbers(html) == [9004, 9001, 9002, 9003, 9005]
+    assert numbers(html) == [9004, 9001, 9020, 9002, 9003, 9005]
     assert html.count("Settings screen: show time of last pump contact") == 1
     assert 'aria-current="page">All projects</a>' in html
     for heading in ("Pull request", "Reviews", "CI checks", "Agentic tests"):
@@ -276,7 +276,8 @@ def test_rows_have_no_test_button_or_view_only_whoever_looks(local_client, use_r
 
 def test_a_project_with_no_test_is_left_off_the_home_page_and_listed_on_its_own(local_client, spy):
     html = page(local_client)
-    assert "#9010" not in html and "#9020" not in html
+    assert "#9010" not in html
+    assert "#9020" in html  # Nocturne has its browser test, so it is on the home page
     assert "no test set up yet" not in html and "<details" not in below_tabs(html)
     assert "No test set up</span>" not in html  # the rows shown have one
     # they are still read, so search finds them
@@ -286,7 +287,7 @@ def test_a_project_with_no_test_is_left_off_the_home_page_and_listed_on_its_own(
     assert "<details" not in below_tabs(own)
     loop = row(own, 9010)
     assert "No test set up</span>" in loop
-    assert "No test set up</span>" in row(page(local_client, "/p/nocturne/"), 9020)
+    assert "Not tested</span>" in row(page(local_client, "/p/nocturne/"), 9020)
     # a repository Trio lists too has a test there, but this page shows Loop's side only
     assert "No test set up</span>" not in row(page(local_client, "/p/trio/"), 9004)
 
@@ -330,15 +331,15 @@ def test_a_pull_request_needs_a_test_until_one_was_started_at_its_head(local_cli
     html = page(local_client)
     assert 'class="needs"' not in html  # the rows carry no label: the chip and the sort use it
     # open, not a draft (9003), and a project with a test lists it
-    assert needing(local_client) == [9004, 9001, 9002, 9005]
+    assert needing(local_client) == [9004, 9001, 9020, 9002, 9005]
 
     run_at(9001, state="completed", conclusion="success")
     run_at(9002, head_sha_at_request="c" * 40)  # tested, but before the latest push
     run_at(9004, repo="jwoglom/TandemKit", state=START_FAILED)  # never started
     run_at(9005, repo="loopandlearn/OmnipodKit", state="completed", conclusion="cancelled")
-    assert needing(local_client) == [9004, 9002, 9005]
+    assert needing(local_client) == [9004, 9020, 9002, 9005]
     run_at(9002, state="in_progress")  # a test under way counts
-    assert needing(local_client) == [9004, 9005]
+    assert needing(local_client) == [9004, 9020, 9005]
 
 
 def test_one_query_decides_which_rows_need_a_test(local_client, spy):
@@ -356,15 +357,23 @@ def test_the_needs_chip_and_the_sort_put_what_needs_a_test_first(local_client, s
     page(local_client)
     run_at(9001, state="completed", conclusion="success")
     only = page(local_client, "/all/?needs=1")
-    assert numbers(only) == [9004, 9002, 9005]
+    assert numbers(only) == [9004, 9020, 9002, 9005]
     assert 'name="needs" value="1" checked' in only
-    assert numbers(page(local_client, "/all/?sort=needs")) == [9004, 9002, 9005, 9001, 9003]
-    assert numbers(page(local_client, "/all/?sort=updated")) == [9004, 9001, 9002, 9003, 9005]
-    assert numbers(page(local_client, "/all/?dir=asc")) == [9005, 9003, 9002, 9001, 9004]
+    assert numbers(page(local_client, "/all/?sort=needs")) == [9004, 9020, 9002, 9005, 9001, 9003]
+    newest_first = [9004, 9001, 9020, 9002, 9003, 9005]
+    assert numbers(page(local_client, "/all/?sort=updated")) == newest_first
+    assert numbers(page(local_client, "/all/?dir=asc")) == newest_first[::-1]
     # the older word for that order, as in a link saved before the direction was its own choice
-    assert numbers(page(local_client, "/all/?sort=oldest")) == [9005, 9003, 9002, 9001, 9004]
+    assert numbers(page(local_client, "/all/?sort=oldest")) == newest_first[::-1]
     # what needs a test stays first whichever way the rest run
-    assert numbers(page(local_client, "/all/?sort=needs&dir=asc")) == [9005, 9002, 9004, 9003, 9001]
+    assert numbers(page(local_client, "/all/?sort=needs&dir=asc")) == [
+        9005,
+        9002,
+        9020,
+        9004,
+        9003,
+        9001,
+    ]
 
 
 # ---------------------------------------------------------------- filters and sort
@@ -382,7 +391,7 @@ def test_filters_narrow_the_list_and_live_in_the_address(local_client, spy):
     assert numbers(mine) == [9004, 9001, 9005]  # example-dev's
     assert 'name="mine" value="1" checked' in mine
     switch(local_client, "sample-contributor")
-    assert numbers(page(local_client, "/all/?mine=1")) == [9002]
+    assert numbers(page(local_client, "/all/?mine=1")) == [9020, 9002]
 
     no_drafts = page(local_client, "/all/?hide_drafts=1")
     assert 9003 not in numbers(no_drafts) and 9001 in numbers(no_drafts)
@@ -411,7 +420,7 @@ def test_the_search_box_narrows_the_list_by_what_the_rows_say(local_client, spy)
     assert numbers(page(local_client, "/all/?q=%239002")) == [9002]
     assert numbers(page(local_client, "/all/?q=Trio%239002")) == [9002]
     # by author, and by a pull request's title
-    assert numbers(page(local_client, "/all/?q=sample-contributor")) == [9002]
+    assert numbers(page(local_client, "/all/?q=sample-contributor")) == [9020, 9002]
     title = PullRequest.objects.get(number=9001).title
     assert 9001 in numbers(page(local_client, "/all/?q=" + title.split()[0].upper()))
     # every word has to be found; the words may be anywhere in the details
@@ -712,16 +721,11 @@ def created(number, days_ago):
 def test_the_created_order_goes_by_when_each_was_opened(local_client, spy):
     page(local_client)
     assert not PullRequest.objects.filter(state="open", created_at=None).exists()
-    for days, number in enumerate((9003, 9005, 9001, 9004, 9002), start=40):
+    opened = [9003, 9005, 9020, 9001, 9004, 9002]  # newest first
+    for days, number in enumerate(opened, start=40):
         created(number, days)
-    assert numbers(page(local_client, "/all/?sort=created")) == [9003, 9005, 9001, 9004, 9002]
-    assert numbers(page(local_client, "/all/?sort=created&dir=asc")) == [
-        9002,
-        9004,
-        9001,
-        9005,
-        9003,
-    ]
+    assert numbers(page(local_client, "/all/?sort=created")) == opened
+    assert numbers(page(local_client, "/all/?sort=created&dir=asc")) == opened[::-1]
 
 
 def test_the_direction_link_turns_the_order_round_and_keeps_the_rest(local_client, spy):
@@ -774,6 +778,7 @@ def test_grouped_by_status_the_headings_come_in_review_order(local_client, spy):
         (9003, "changes_requested"),
         (9004, ""),
         (9005, "approved"),
+        (9020, "review_required"),
     ):
         pr = PullRequest.objects.get(number=number)
         PullRequest.objects.filter(pk=pr.pk).update(
@@ -783,15 +788,16 @@ def test_grouped_by_status_the_headings_come_in_review_order(local_client, spy):
     assert headings(html) == [
         ("Approved", "2"),
         ("Changes requested", "1"),
-        ("Review required", "1"),
+        ("Review required", "2"),
         ("No review", "1"),
     ]
     # within a heading, the order asked for
-    assert numbers(html) == [9002, 9005, 9003, 9001, 9004]
+    assert numbers(html) == [9002, 9005, 9003, 9001, 9020, 9004]
     assert numbers(page(local_client, "/all/?group=status&dir=asc")) == [
         9005,
         9002,
         9003,
+        9020,
         9001,
         9004,
     ]

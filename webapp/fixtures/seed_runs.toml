@@ -86,17 +86,17 @@ field_values = { devices = "phone" }
 
 # None of the runs that are still going ran on this computer, which takes one test at a time, so
 # none of them stops a test from being started (a demo that blocked starting a test would be no
-# demo). Most of them, and the invented strategy below, share a project that has no strategy of
-# its own, so they are not the same run as one started on a real strategy either.
+# demo). Most of them use the invented strategy below, under a key no shipped strategy has, so
+# they are not the same run as one started on a real strategy either.
 [[runs]]
 key = "starting"
 pull = "nightscout/nocturne#9020"
 project = "nocturne"
-strategy = "browser"
+strategy = "walkthrough"
 user = "example-dev"
 hours_ago = 0.02
 state = "starting"
-snapshot_from = "browser"
+snapshot_from = "walkthrough"
 options = [{ label = "Window", value_label = "Phone-sized" }]
 field_values = { window = "phone" }
 
@@ -136,11 +136,11 @@ field_values = { devices = "phone" }
 key = "queued"
 pull = "nightscout/nocturne#9020"
 project = "nocturne"
-strategy = "browser"
+strategy = "walkthrough"
 user = "sample-contributor"
 hours_ago = 0.1
 state = "queued"
-snapshot_from = "browser"
+snapshot_from = "walkthrough"
 options = [{ label = "Window", value_label = "Desktop" }]
 field_values = { window = "desktop" }
 
@@ -148,13 +148,13 @@ field_values = { window = "desktop" }
 key = "browser-running"
 pull = "nightscout/nocturne#9020"
 project = "nocturne"
-strategy = "browser"
+strategy = "walkthrough"
 user = "example-dev"
 hours_ago = 0.12
 state = "running"
 at_step = 1
 running_minutes = 6
-snapshot_from = "browser"
+snapshot_from = "walkthrough"
 options = [
   { label = "Demo dataset", value_label = "Small" },
   { label = "Window", value_label = "Phone-sized" },
@@ -165,7 +165,7 @@ field_values = { dataset = "small", window = "phone" }
 key = "browser-works"
 pull = "nightscout/nocturne#9020"
 project = "nocturne"
-strategy = "browser"
+strategy = "walkthrough"
 user = "sample-contributor"
 hours_ago = 8
 state = "finished"
@@ -173,7 +173,7 @@ outcome = "works"
 queued_minutes = 2
 took_minutes = 14
 request_sha = "9a1c0e5b7d3f4826a0b1c2d3e4f5061728394a5b"
-snapshot_from = "browser"
+snapshot_from = "walkthrough"
 options = [{ label = "Demo dataset", value_label = "Small" }]
 field_values = { dataset = "small" }
 
@@ -249,10 +249,11 @@ took_minutes = 19
 options = [{ label = "Devices", value_label = "iPhone" }]
 field_values = { devices = "phone" }
 
-# An invented strategy for a project that has none (the design's example of a second kind): it
-# gives a verdict, a summary and a report but no comment, and cannot report steps or be
-# cancelled. A run names it with `snapshot_from`.
-[snapshots.browser]
+# An invented strategy (the design's example of a second kind), under a key the shipped config does
+# not use, so its runs are never taken for runs of Nocturne's real browser test: it gives a
+# verdict, a summary and a report but no comment, and cannot report steps or be cancelled. A run
+# names it with `snapshot_from`.
+[snapshots.walkthrough]
 project_name = "Nocturne"
 label = "Browser walkthrough"
 summary = "Starts the pull request's build with a demo dataset and has an agent use the web interface in a browser."

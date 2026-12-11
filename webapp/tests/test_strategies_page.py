@@ -98,6 +98,12 @@ def test_the_shipped_projects_are_described(local_client):
         "</span></dd>" in html
     )
     assert "A fork of this counts as Nocturne." in html
+    # Nocturne: the browser test, on GitHub-hosted runners through its harness, nothing private
+    nocturne = html.split(">Nocturne</h2>")[1].split(">Rockit</h2>")[0]
+    assert "Browser test" in nocturne
+    assert "GitHub-hosted Linux runners, through nightscout/nocturne-test-harness" in nocturne
+    assert "<dt>Limits</dt><dd>6 per person every 6 hours</dd>" in nocturne
+    assert "Private repositories its machines can read" not in nocturne
     # Rockit: the emulator test, on the harness's two workflows, reading its private repositories
     rockit = html.split(">Rockit</h2>")[1].split(">UnifiedAID</h2>")[0]
     assert "Emulator test" in rockit
@@ -141,17 +147,14 @@ def test_a_runner_that_can_read_a_private_repository_names_it(local_client, use_
 
 def test_projects_without_a_strategy_say_so(local_client):
     html = page(local_client)
-    assert (
-        "No test strategy is set up for Nocturne yet. Its pull requests are listed, "
-        "and tests cannot be started."
-    ) in html
+    assert "No test strategy is set up for Nocturne yet." not in html  # it has one
     assert "No test strategy is set up for Rockit yet." not in html  # it has two
     assert "No test strategy is set up for UnifiedAID yet." not in html  # it has one
     assert (
         "No test strategy is set up for Simulators yet. Its pull requests are listed, "
         "and tests cannot be started."
     ) in html
-    assert html.count("How a strategy is added ↗") == 2  # Nocturne, Simulators
+    assert html.count("How a strategy is added ↗") == 1  # Simulators
     assert (
         'href="https://github.com/nightscout/osaid-review/blob/main/docs/adding-a-strategy.md"'
         in html

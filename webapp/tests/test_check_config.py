@@ -17,7 +17,10 @@ def test_the_shipped_config_passes(capsys):
         in out
     )
     assert "loop: Loop" in out
-    assert "nocturne: Nocturne" in out
+    assert (
+        "nocturne: Nocturne, root nightscout/nocturne, 1 strategy (browser with autofill), "
+        "1 access rule" in out
+    )
     assert (
         "rockit: Rockit, root Nascence-Biomed/rockit, 2 strategies (e2e with autofill, "
         "pebbleos with autofill), 1 access rule" in out
@@ -30,7 +33,7 @@ def test_the_shipped_config_passes(capsys):
         "simulators: Simulators, root nightscout/ESP-Sim, 0 strategies (none), 3 access rules"
         in out
     )
-    assert "OK: 6 projects, 2 connections" in out
+    assert "OK: 6 projects, 3 connections" in out
 
 
 def test_a_bad_file_fails_and_lists_every_problem(tmp_path):
