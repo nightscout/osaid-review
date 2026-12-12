@@ -17,6 +17,7 @@ Three local modes:
 Wherever the GitHub data is real, a start is real: nothing is faked on a real pull request.
 """
 
+import os
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -111,7 +112,9 @@ def assert_local_safe(
     engines = {config.get("ENGINE") for config in databases.values()}
     if engines != {SQLITE_ENGINE}:
         raise ImproperlyConfigured("Local mode needs every database to be SQLite.")
-    foreign = sorted(set(allowed_hosts) - LOCAL_HOSTS)
+    # LOCAL_LAN_HOSTS (uncommitted, this worktree only): hosts deliberately opened to the network
+    lan = {h.strip() for h in os.environ.get("LOCAL_LAN_HOSTS", "").split(",") if h.strip()}
+    foreign = sorted(set(allowed_hosts) - LOCAL_HOSTS - lan)
     if foreign:
         raise ImproperlyConfigured(
             f"Local mode needs ALLOWED_HOSTS to be localhost only, not {', '.join(foreign)}."

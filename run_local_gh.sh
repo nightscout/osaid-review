@@ -67,4 +67,4 @@ mkdir -p data
 account="$(gh api user --jq .login 2>/dev/null || echo 'your gh account')"
 echo "Real GitHub data, read as $account. Starting a test starts a real run on real machines, as $account."
 echo "Open http://localhost:$port/"
-exec .venv/bin/python manage.py runserver "$port"
+exec .venv/bin/python manage.py runserver "${BIND_HOST:-127.0.0.1}:$port"
