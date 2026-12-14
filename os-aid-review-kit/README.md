@@ -153,7 +153,8 @@ since the review.
 
 Tiers come from what a file can affect, never from who wrote it. The presets in `templates/tiers/`
 put the dose path, limits, pump and sensor drivers, treatment and glucose data handling, and the
-wiring between them in the high tier for AndroidAPS, Trio and Nightscout.
+wiring between them in the high tier for AndroidAPS, Trio and Nightscout. The Nocturne preset adds
+its alert engine, its tenancy and row-level security, and the connectors that bring data in.
 
 ## Tests
 

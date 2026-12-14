@@ -1,9 +1,11 @@
 """End-to-end tests: each builds a throwaway git repository, installs the kit and runs the real tools."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -212,6 +214,105 @@ def test_install_never_overwrites(repo):
     sh(repo, PY, os.path.join(KIT, "kit", "install.py"), str(repo))
     assert (repo / "trivy.yaml").read_text() == "# the team's own\n"
     assert (repo / "trivy.yaml.kit-proposed").exists()
+
+
+def test_every_preset_is_offered_and_nocturne_is_recognised(tmp_path):
+    sys.path.insert(0, os.path.join(KIT, "kit"))
+    try:
+        import install
+    finally:
+        sys.path.pop(0)
+    tiers = os.path.join(KIT, "templates", "tiers")
+    presets = {name[:-5] for name in os.listdir(tiers) if name.endswith(".toml")}
+    usage = sh(KIT, PY, os.path.join(KIT, "kit", "install.py"), "--help").stdout
+    choices = set(re.search(r"--preset \{([a-z,]+)\}", usage).group(1).split(","))
+    assert choices == presets | {"auto"}
+    (tmp_path / "src" / "API" / "Nocturne.API").mkdir(parents=True)
+    assert install.detect_preset(str(tmp_path)) == "nocturne"
+    assert install.detect_preset(str(tmp_path / "src")) == "default"
+
+
+def test_nocturne_preset_tiers_what_can_hurt_someone_high():
+    sys.path.insert(0, os.path.join(KIT, "kit"))
+    try:
+        import review
+    finally:
+        sys.path.pop(0)
+    with open(os.path.join(KIT, "templates", "tiers", "nocturne.toml"), "rb") as f:
+        cfg = tomllib.load(f)
+    migrations = "src/Infrastructure/Nocturne.Infrastructure.Data.Migrations/Migrations/"
+    api = "src/API/Nocturne.API/"
+    expected = {
+        "src/Core/Nocturne.Core.Oref/OrefService.cs": "high",
+        "src/Core/Nocturne.Core.Constants/GlucoseConstants.cs": "high",
+        api + "Services/BolusWizard/BolusWizardService.cs": "high",
+        api + "Program.cs": "high",
+        api + "Services/Caching/TenantCache.cs": "high",
+        api + "Services/BackgroundServices/AapsIcfgInsulinRepairJob.cs": "high",
+        migrations + "20261208064217_ReclassifyAutomaticBoluses.Designer.cs": "high",
+        migrations + "NocturneDbContextModelSnapshot.cs": "high",
+        "src/Web/packages/portal/src/lib/components/docs/install/KeyFields.svelte": "high",
+        "src/Web/packages/app/src/lib/stores/alarm-state.svelte.ts": "high",
+        "src/Web/.npmrc": "high",
+        "src/Web/packages/desktop/src-tauri/src/alert_actuation.rs": "high",
+        api + "Services/SetupHub/AlertSetupService.cs": "high",
+        "src/DoubleRoundingBan.props": "high",
+        # the Nightscout-compatible APIs, the stored data, connectors, the engine, auth and schema
+        api + "Controllers/V1/EntriesController.cs": "high",
+        api + "Controllers/V3/TreatmentsController.cs": "high",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs": "high",
+        "src/Connectors/Nocturne.Connectors.Dexcom/Services/DexcomConnectorService.cs": "high",
+        "src/Infrastructure/Nocturne.Infrastructure.Outbound/OutboundAddressPolicy.cs": "high",
+        "crates/nocturne-alerts-core/src/lib.rs": "high",
+        api + "Controllers/Authentication/OidcController.cs": "high",
+        migrations + "20261208064217_ReclassifyAutomaticBoluses.cs": "high",
+        # units, therapy settings and treatments, what answers without signing in, the desktop
+        # apps, and the gate that keeps the engine's tests from skipping
+        api + "Helpers/LegacyMmol.cs": "high",
+        "src/Web/packages/ui/src/lib/glucose.ts": "high",
+        "src/Taskbar/mod.wh.cpp": "high",
+        "src/Web/packages/app/src/lib/components/treatments/TreatmentEditDialog.svelte": "high",
+        "src/Web/packages/app/src/lib/components/profile/ProfileEditDialog.svelte": "high",
+        api + "Services/SetupHub/TherapySetupService.cs": "high",
+        api + "Controllers/V4/SetupController.cs": "high",
+        api + "Controllers/V4/Wrapped/WrappedPublicController.cs": "high",
+        "src/Web/packages/app/server.js": "high",
+        "src/Desktop/Nocturne.Desktop.Tray/Services/NocturneClient.cs": "high",
+        "src/Web/packages/desktop/src-tauri/tauri.conf.json": "high",
+        "tests/Unit/Nocturne.API.Tests/Services/Alerts/Engines/EngineTestHarness.cs": "high",
+        "tests/Unit/Nocturne.Core.Constants.Tests/GlucoseMirrorTests.cs": "high",
+        "src/Web/packages/app/src/lib/components/entries/EntryEditDialog.svelte": "high",
+        api + "Models/Requests/V4/CreateBolusRequest.cs": "high",
+        "src/Core/Nocturne.Core.Contracts/Alerts/AlertAcknowledgementAuthority.cs": "high",
+        api + "Services/Docs/ScalarAuthProvider.cs": "high",
+        "src/Web/packages/app/src/lib/components/clock/staleness.ts": "high",
+        "src/Web/packages/desktop/src/lib/GlucoseReadout.svelte": "high",
+        "src/Web/packages/app/src/routes/(unauthenticated)/tenant/inactive/+page.server.ts": "high",
+        "src/Web/packages/app/src/lib/components/settings/ApiTokenCreateDialog.svelte": "high",
+        "src/Core/Nocturne.Core.Clinical/LoopAnalysis/ObservedIsf.cs": "high",
+        "src/Web/packages/app/src/lib/components/charts/ChartSummary.svelte": "medium",
+        "src/Web/packages/app/static/icons/aaps/activity.svg": "medium",
+        # shipped or run, so never low: translations and their loaders, the docs site's pages, the
+        # API descriptions and diagrams the API serves, the screenshot and video packages' code
+        "src/Web/locales/js.loader.js": "medium",
+        "src/Web/packages/portal/src/content/blog/hello-world.svx": "medium",
+        "docs/api-descriptions/nightscout/V1.md": "medium",
+        "docs/diagrams/request-flow.mmd": "medium",
+        "src/Web/packages/screenshots/src/capture.ts": "medium",
+        "src/Web/packages/video/published/manifest.json": "medium",
+        "docs/alerts/engine-semantics.md": "low",
+        "src/Web/packages/app/static/favicon.png": None,
+    }
+    assert {path: review.tier_of(path, cfg)[0] for path in expected} == expected
+    # every unit assembly, the engine through its native library (failing, not skipping, without
+    # it), the Rust engine, and the web suites
+    tests = cfg["tests"]
+    assert "NOCTURNE_ALERTS_REQUIRE_NATIVE=1" in tests["api"] and "nocturne-alerts-ffi" in tests["api"]
+    assert "tests/Unit/*/*.csproj" in tests["unit"] and "NOCTURNE_ALERTS_REQUIRE_NATIVE=1" in tests["unit"]
+    assert "|| exit 1" in tests["unit"]
+    assert tests["alerts"] == "cd crates && cargo test --workspace --all-features"
+    assert all(f"@nocturne/{p}" in tests["web"] for p in ("bot", "bridge", "charts", "portal"))
+    assert "vitest.config.ts --run" in tests["web"]
 
 
 def test_install_tailors_languages(repo):

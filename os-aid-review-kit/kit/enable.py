@@ -99,7 +99,10 @@ def main(argv=None):
 
     run = f'sh "{os.path.join(hooks.RUNTIME, "kit", "py")}" "{script}"' if not installed else f"python3 {script}"
     print(f"\nThe review gate is on for {top}, set in this repository's own git config; nothing was committed.")
-    print(f"Tiers: the {install.detect_preset(top)} settings, in {tiers}.")
+    if installed:  # install.py wrote it, perhaps with a --preset of its own
+        print(f"Tiers: {tiers}.")
+    else:  # a tiers file already in the ledger is kept, whichever preset matches the layout now
+        print(f"Tiers: {tiers} (made from the {install.detect_preset(top)} settings if it was new).")
     if not cfg.get("tests"):
         print(
             "Tests: none configured, and every record will say so. A change to a high-tier path (the dose "

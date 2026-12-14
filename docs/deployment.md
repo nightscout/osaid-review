@@ -75,6 +75,7 @@ environment):
 | `TF_CONN_TRIO_HARNESS_APP_ID` | variable | App B's ID. |
 | `TF_CONN_TRIO_HARNESS_PRIVATE_KEY` | secret | App B's private key, the whole PEM. |
 | `TF_CONN_TRIO_HARNESS_INSTALLATION_ID` | variable | App B's installation on the harness repository. |
+| `TF_CONN_NOCTURNE_HARNESS_INSTALLATION_ID` | variable | App B's installation on `nightscout/nocturne-test-harness`. Its App ID and key are App B's. |
 | `TF_CLAUDE_CODE_OAUTH_TOKEN` | secret | Optional: from `claude setup-token`. Without it there is no Autofill button. |
 | `TF_GITHUB_READ_TOKEN` | secret | Optional: `GITHUB_READ_TOKEN`, public read only (README, "To verify once the GitHub Apps exist"). |
 | `TF_DOMAIN_OWNER_CONTACT` | secret | Optional: the registrant of `osaidprojects.org`, as JSON. Setting it buys the domain at the next apply. See [The domain](#the-domain). |
@@ -212,9 +213,10 @@ verify once the GitHub Apps exist".
 
 ### App B: `osaid-review-harness`
 
-Connection `trio-harness`. It starts the harnesses' workflows (Trio's and Loop's in
-`jwoglom/trio-test-harness`, Rockit's in `jwoglom/rockit-test-harness`) and reads their results,
-and nothing else.
+Connections `trio-harness` and `nocturne-harness`. It starts the harnesses' workflows (Trio's and
+Loop's in `jwoglom/trio-test-harness`, Rockit's in `jwoglom/rockit-test-harness`, Nocturne's in
+`nightscout/nocturne-test-harness`) and reads their results, and nothing else. A connection is one
+installation, and those repositories are in two accounts, so the one App is two connections.
 
 **1. Create it** the same way, with these differences:
 
@@ -245,8 +247,32 @@ owner of that account opens `github.com/apps/osaid-review-harness`, then Install
 Only select repositories ▸ `trio-test-harness` and `rockit-test-harness` (one installation; adding
 a repository later is Configure on that installation). The installation's ID is the number at the end of
 `github.com/settings/installations/<ID>` (a personal account's installations). It becomes the
-variable `TF_CONN_TRIO_HARNESS_INSTALLATION_ID`. It is required: App B uses this installation and
-no other.
+variable `TF_CONN_TRIO_HARNESS_INSTALLATION_ID`. It is required: the `trio-harness` connection uses
+this installation and no other.
+
+**4. Install it again** in `nightscout`, only on `nocturne-test-harness`: an owner of the
+organisation opens `github.com/apps/osaid-review-harness`, then Install ▸ `nightscout` ▸ Only
+select repositories ▸ `nocturne-test-harness`. The ID at the end of
+`github.com/organizations/nightscout/settings/installations/<ID>` becomes the variable
+`TF_CONN_NOCTURNE_HARNESS_INSTALLATION_ID`. Terraform gives the `nocturne-harness` connection App
+B's ID and key with it.
+
+The app does not start while a connection in `webapp/config/projects.toml` lacks its credentials,
+and a deploy migrates with the new image before Terraform applies (the apply waits for it). So a
+new connection lands in this order:
+
+1. The Terraform that passes the connection's variables, on its own: a push that changes only
+   `infra/`, docs and the like deploys nothing, so Terraform applies straight away.
+2. The installation, and its variable set (`gh variable set` below).
+3. Terraform applied again with it: Actions ▸ terraform ▸ Run workflow on `main`.
+4. Then the change to `projects.toml` that names the connection. Merged before step 3, its deploy
+   fails at the migration and prod keeps the old image; the fix is step 3, then re-running that
+   deploy.
+
+That repository runs Claude on a pull request's code, and needs one of its own secrets for it,
+set in its settings, never here: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or
+`ANTHROPIC_API_KEY`. Only the step that runs the agent reads it; the step that builds the pull
+request has no secrets (that repository's README).
 
 ### Setting the secrets and variables
 
@@ -262,6 +288,7 @@ gh secret set TF_CONN_NIGHTSCOUT_PRIVATE_KEY < ~/Downloads/osaid-review.<date>.p
 gh variable set TF_CONN_TRIO_HARNESS_APP_ID --body <App B's App ID>
 gh variable set TF_CONN_TRIO_HARNESS_INSTALLATION_ID --body <its installation on the harness>
 gh secret set TF_CONN_TRIO_HARNESS_PRIVATE_KEY < ~/Downloads/osaid-review-harness.<date>.private-key.pem
+gh variable set TF_CONN_NOCTURNE_HARNESS_INSTALLATION_ID --body <its installation on nocturne-test-harness>
 
 claude setup-token                             # for Autofill: prints a long-lived token
 gh secret set TF_CLAUDE_CODE_OAUTH_TOKEN       # paste it at the prompt
