@@ -16,6 +16,11 @@ description = "Starts runs on the test harness repository"
                                     # nocturne-test-harness: starts the Nocturne browser test there
 description = "Starts runs on Nocturne's test harness repository"
 
+[connections.osaid-review-bot]      # App C: posts agentic reviews and test comments on pull
+comments = true                     # requests, as osaid-review-bot[bot]; looked up per repository.
+                                    # Until its credentials are set, nothing is posted.
+description = "Posts comments on pull requests"
+
 # ------------------------------------------------------------------ Trio
 [projects.trio]
 name = "Trio"
@@ -27,6 +32,16 @@ extra_repos = ["jwoglom/TandemKit"]
 # Off until the test harness is confirmed to build a pull request that lives in a fork
 # (plan section 11). With this off, a pull request in a fork is not offered for testing.
 forks = false
+
+# Agentic reviews may be posted on the pull request, by the bot, when the person asking ticks it
+[projects.trio.review]
+comment = true
+
+# A finished test's comment may be posted on the pull request, by the bot. Its screenshots are
+# uploaded to the private harness repository, so they are inline only on jwoglom's pull requests
+[projects.trio.run_comments]
+post = true
+inline_images = ["jwoglom"]
 
 [projects.trio.strategies.simulator]
 label = "Simulator test"
@@ -222,6 +237,13 @@ base_branch = "dev"
 discover = "gitmodules"
 extra_repos = ["jwoglom/TandemKit"]
 forks = false                       # as Trio's: the same harness builds its pull requests
+
+[projects.loop.review]
+comment = true
+
+[projects.loop.run_comments]          # as Trio's: the same harness and its private uploads
+post = true
+inline_images = ["jwoglom"]
 
 # The same harness and machines as Trio's, in its Loop mode (app = "loop"): it builds
 # LoopWorkspace with the pull request, or with the submodule pull request on the LoopWorkspace
@@ -435,6 +457,10 @@ test_paths = [
 # connectors, tenancy and the build are high)
 [projects.nocturne.review]
 preset = "nocturne"
+comment = true
+
+[projects.nocturne.run_comments]
+post = true
 
 # The pull request's production images on Nocturne's own e2e stack (docker compose: the API, the
 # web app, Postgres and fake vendors), a tenant of made-up data, and an agent in a browser. The

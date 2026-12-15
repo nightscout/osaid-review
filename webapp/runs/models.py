@@ -84,6 +84,12 @@ class TestRun(models.Model):
     verdict = models.CharField(max_length=16, blank=True, default="")
     summary = models.TextField(blank=True, default="")
     comment = models.TextField(blank=True, default="")
+    # The comment posted on the pull request by the bot App (runs/comment.py): its address, who
+    # asked for it and when, or why it could not be posted. Posted once.
+    comment_url = models.CharField(max_length=500, blank=True, default="")
+    comment_error = models.TextField(blank=True, default="")
+    comment_login = models.CharField(max_length=200, blank=True, default="")
+    comment_at = models.DateTimeField(null=True, blank=True)
     tested = models.JSONField(default=list)
     results_state = models.CharField(max_length=16, default="pending")
     report_key = models.CharField(max_length=300, blank=True, default="")
@@ -173,6 +179,11 @@ class TestRun(models.Model):
         return self.external_url if self.external_url.startswith("https://") else ""
 
     @property
+    def safe_comment_url(self) -> str:
+        """The posted comment's address, only when it is a GitHub https link."""
+        return self.comment_url if self.comment_url.startswith("https://github.com/") else ""
+
+    @property
     def state_display(self) -> tuple[str, str]:
         """(label, chip class) for the run state, in the interface's words."""
         if self.state == START_FAILED:
@@ -242,9 +253,9 @@ class TestRun(models.Model):
 
 class AuditEvent(models.Model):
     """Every start, refused start, cancel and refused cancel, every autofill asked for, every
-    agentic review asked for, refused or posted, and every API token made or revoked: who, when,
-    where, and exactly what. `via_token` is the API token the request came with (never its
-    secret), empty for a browser session's."""
+    agentic review asked for, refused or posted, every run comment posted or refused, and every
+    API token made or revoked: who, when, where, and exactly what. `via_token` is the API token
+    the request came with (never its secret), empty for a browser session's."""
 
     START = "start"
     START_REFUSED = "start_refused"
@@ -259,6 +270,9 @@ class AuditEvent(models.Model):
     REVIEW = "review"
     REVIEW_REFUSED = "review_refused"
     REVIEW_COMMENT = "review_comment"
+    # a finished run's comment posted on its pull request by the bot, or refused (runs/comment.py)
+    RUN_COMMENT = "run_comment"
+    RUN_COMMENT_REFUSED = "comment_refused"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

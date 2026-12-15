@@ -76,6 +76,8 @@ environment):
 | `TF_CONN_TRIO_HARNESS_PRIVATE_KEY` | secret | App B's private key, the whole PEM. |
 | `TF_CONN_TRIO_HARNESS_INSTALLATION_ID` | variable | App B's installation on the harness repository. |
 | `TF_CONN_NOCTURNE_HARNESS_INSTALLATION_ID` | variable | App B's installation on `nightscout/nocturne-test-harness`. Its App ID and key are App B's. |
+| `TF_CONN_OSAID_REVIEW_BOT_APP_ID` | variable | Optional: App C's ID. Without it and its key, nothing is posted on pull requests. |
+| `TF_CONN_OSAID_REVIEW_BOT_PRIVATE_KEY` | secret | Optional: App C's private key, the whole PEM. |
 | `TF_CLAUDE_CODE_OAUTH_TOKEN` | secret | Optional: from `claude setup-token`. Without it there is no Autofill button. |
 | `TF_GITHUB_READ_TOKEN` | secret | Optional: `GITHUB_READ_TOKEN`, public read only (README, "To verify once the GitHub Apps exist"). |
 | `TF_DOMAIN_OWNER_CONTACT` | secret | Optional: the registrant of `osaidprojects.org`, as JSON. Setting it buys the domain at the next apply. See [The domain](#the-domain). |
@@ -132,12 +134,13 @@ After that, merging to `main` is the whole process.
 
 ## The GitHub Apps
 
-There are two, because they need different powers. App A only reads, for everyone who signs in.
+There are three, because they need different powers. App A only reads, for everyone who signs in.
 App B can start workflows, on one repository. ([Adding a strategy](adding-a-strategy.md) says why
-a strategy that runs code gets its own App.)
+a strategy that runs code gets its own App.) App C, the bot, can only comment on pull requests,
+and only when a person asks it to.
 
-Both are created under the `nightscout` organisation, by one of its owners or a GitHub App manager:
-**github.com/organizations/nightscout/settings/apps ▸ New GitHub App**. Both are set to
+All three are created under the `nightscout` organisation, by one of its owners or a GitHub App manager:
+**github.com/organizations/nightscout/settings/apps ▸ New GitHub App**. All are set to
 "Any account", because App B goes on a personal account's repository
 (`jwoglom/trio-test-harness`) and App A may go on repositories outside `nightscout`. Anyone could
 then install them, but an installation only lets the App into that account's repositories, and
@@ -274,6 +277,50 @@ set in its settings, never here: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-t
 `ANTHROPIC_API_KEY`. Only the step that runs the agent reads it; the step that builds the pull
 request has no secrets (that repository's README).
 
+### App C: `osaid-review-bot`
+
+Connection `osaid-review-bot`, the one with `comments = true` in `webapp/config/projects.toml`.
+It posts an agentic review ([agentic review](agentic-review.md)) or a finished test run's comment
+([result contract](result-contract.md#posting-the-comment)) on the pull request, as
+`osaid-review-bot[bot]`, when a person who may start that project's tests asks and the project
+allows it. It reads nothing and starts nothing, and no strategy may use its connection. It is
+optional: without its credentials the app starts, and each place a comment is asked for says no
+bot is set up.
+
+**1. Create it** the same way as App B, with these differences:
+
+| Field | Value |
+|---|---|
+| GitHub App name | `osaid-review-bot`. Comments show as `osaid-review-bot[bot]`. |
+| Homepage URL | The address. |
+| Callback URL | Empty: nobody signs in with App C. |
+| Request user authorization (OAuth) during installation, Enable Device Flow | Off. |
+| Webhook ▸ Active | Off. |
+| Where can this GitHub App be installed? | Any account. |
+
+Permissions, everything else at "No access":
+
+| Repository permission | Access | What the app does with it |
+|---|---|---|
+| Pull requests | Read and write | Posts a comment on a pull request (`POST /repos/{repo}/issues/{n}/comments`) |
+| Metadata | Read-only (always on) | |
+
+No organization or account permissions.
+
+**2. Collect its credentials**: App ID becomes the variable `TF_CONN_OSAID_REVIEW_BOT_APP_ID`.
+Private keys ▸ Generate a private key becomes the secret `TF_CONN_OSAID_REVIEW_BOT_PRIVATE_KEY`.
+App C has no client secret and no fixed installation.
+
+**3. Install it** on each account whose pull requests it may comment on: Install ▸ the account ▸
+All repositories, or Only select repositories with the ones the projects list. Today that is
+`nightscout` (Trio, Nocturne), `jwoglom` (TandemKit) and `LoopKit` (Loop), each by an owner of
+that account. Like App A, the installation that covers a repository is the one housekeeping last
+found, so a new installation is used after the next housekeeping run. Where it is not installed,
+the comment is refused and the review or run says so.
+
+Unlike App A and App B, the app starts without App C, so its Terraform, its variables and the
+change to `projects.toml` can land in any order. Only half of its credentials stops start-up.
+
 ### Setting the secrets and variables
 
 At the repository level (`gh`'s default, not `--env prod`), from a checkout:
@@ -290,11 +337,14 @@ gh variable set TF_CONN_TRIO_HARNESS_INSTALLATION_ID --body <its installation on
 gh secret set TF_CONN_TRIO_HARNESS_PRIVATE_KEY < ~/Downloads/osaid-review-harness.<date>.private-key.pem
 gh variable set TF_CONN_NOCTURNE_HARNESS_INSTALLATION_ID --body <its installation on nocturne-test-harness>
 
+gh variable set TF_CONN_OSAID_REVIEW_BOT_APP_ID --body <App C's App ID>
+gh secret set TF_CONN_OSAID_REVIEW_BOT_PRIVATE_KEY < ~/Downloads/osaid-review-bot.<date>.private-key.pem
+
 claude setup-token                             # for Autofill: prints a long-lived token
 gh secret set TF_CLAUDE_CODE_OAUTH_TOKEN       # paste it at the prompt
 ```
 
-Then delete the two `.pem` files. GitHub never shows a private key again, so a lost one is
+Then delete the `.pem` files. GitHub never shows a private key again, so a lost one is
 replaced, not recovered: generate a new key, set the secret, apply, and delete the old key in
 the App's settings.
 

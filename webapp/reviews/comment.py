@@ -1,38 +1,25 @@
 """Posting a finished review on its pull request, when the person who asked for it chose to and
-the project allows it ([projects.<key>.review] comment = true). The app posts it, with the
-GitHub App's installation on that repository; the reviewing model never has a token or a tool that
-writes anywhere.
-
-App A ("osaid-review") has Pull requests: Read-only today (docs/deployment.md), so GitHub refuses
-the comment until the App is given Pull requests: Read and write (or Issues: Read and write) and
-the installation accepts it. The refusal is saved on the review and shown; the review stands.
+the project allows it ([projects.<key>.review] comment = true). The bot GitHub App posts it
+(github/commenter.py), with its installation on that repository; the reviewing model never has a
+token or a tool that writes anywhere. The refusal, if GitHub refuses, is saved on the review and
+shown; the review stands.
 """
 
-import logging
-
-from django.conf import settings
-
-from github import GitHubUnavailable
+from github import commenter
 from registry import get_registry
 from runs.models import AuditEvent
 from runs.start import audit
 
 from .models import AgenticReview
 
-logger = logging.getLogger(__name__)
-
 BODY_MAX = 60_000
-NOT_HERE = "Comments are posted only by the GitHub App, which this server does not sign in as."
-NOT_INSTALLED = "The GitHub App is not installed on this repository, so it cannot comment there."
-REFUSED = (
-    "GitHub refused the comment: the GitHub App needs Pull requests: Read and write to comment."
-)
-UNREACHABLE = "GitHub could not be reached to post the comment."
+NOT_HERE = commenter.NOT_HERE
+NO_BOT = commenter.NO_BOT
+NOT_INSTALLED = commenter.NOT_INSTALLED
+REFUSED = commenter.REFUSED
+UNREACHABLE = commenter.UNREACHABLE
 
-
-def _quiet(text: str) -> str:
-    """No @mentions (the text names files and repeats the model's words, which may hold one)."""
-    return str(text).replace("@", "@​")
+_quiet = commenter.quiet
 
 
 def body(review: AgenticReview, page_url: str) -> str:
@@ -79,44 +66,14 @@ def post(review: AgenticReview, page_url: str = "") -> None:
     """Posts it once; saves the comment's address or why it could not be posted."""
     if review.comment_url or not review.post_comment or not allowed(review.project_key):
         return
-    error = ""
-    url = ""
-    if getattr(settings, "LOCAL_MODE", None):
-        error = NOT_HERE
-    else:
-        from github import apps
-
-        try:
-            app = apps.default_app()
-            token = app.token_for_repo(review.repo)
-            if not token:
-                error = NOT_INSTALLED
-            else:
-                response = app._send(
-                    "POST",
-                    f"/repos/{review.repo}/issues/{int(review.number)}/comments",
-                    token,
-                    json={"body": body(review, page_url)},
-                    raise_on_trouble=False,
-                )
-                if response.status_code == 201:
-                    url = str(response.json().get("html_url", ""))[:500]
-                elif response.status_code in (401, 403, 404):
-                    error = REFUSED
-                else:
-                    error = f"GitHub answered {response.status_code} to the comment."
-        except GitHubUnavailable:
-            error = UNREACHABLE
-        except Exception as problem:  # never lose the review over its comment
-            logger.warning(
-                "agentic review %s: comment failed: %s", review.pk, type(problem).__name__
-            )
-            error = "The comment could not be posted."
-    AgenticReview.objects.filter(pk=review.pk).update(comment_url=url, comment_error=error)
+    posted = commenter.post(review.repo, review.number, body(review, page_url))
+    AgenticReview.objects.filter(pk=review.pk).update(
+        comment_url=posted.url, comment_error=posted.error
+    )
     audit(
         AuditEvent.REVIEW_COMMENT,
         review.requested_login or "osaid-review",
         project_key=review.project_key,
         pr=review.pull,
-        detail=url or error,
+        detail=posted.url or posted.error,
     )

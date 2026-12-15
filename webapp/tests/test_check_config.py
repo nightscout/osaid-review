@@ -33,7 +33,7 @@ def test_the_shipped_config_passes(capsys):
         "simulators: Simulators, root nightscout/ESP-Sim, 0 strategies (none), 3 access rules"
         in out
     )
-    assert "OK: 6 projects, 3 connections" in out
+    assert "OK: 6 projects, 4 connections" in out
 
 
 def test_a_bad_file_fails_and_lists_every_problem(tmp_path):

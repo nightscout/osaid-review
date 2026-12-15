@@ -75,7 +75,8 @@ def test_without_the_apps_credentials_each_connection_says_so(gateway):
     record, succeeded = housekeeping.run(["installations"])
     assert succeeded and record.ok
     assert record.steps[0]["detail"] == (
-        "nightscout: not configured; trio-harness: not configured; nocturne-harness: not configured"
+        "nightscout: not configured; trio-harness: not configured; "
+        "nocturne-harness: not configured; osaid-review-bot: not configured"
     )
 
 

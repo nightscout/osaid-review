@@ -19,6 +19,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from accounts.access import start_projects
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
 from pulls.pr_views import manual_url, render_test_form
@@ -27,7 +28,7 @@ from registry import repo_names
 from registry.describe import minutes_words
 from runs.pageforms import Bound
 
-from . import execution, flow, listing, progress, results, sync
+from . import comment, execution, flow, listing, progress, results, sync
 from .flow import CANCEL_NO_ACCESS, CANCEL_UNCONFIRMED, UNCONFIRMED
 from .models import TestRun
 from .start import Prepared, Refused, command_for
@@ -263,6 +264,11 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "retired": not _strategy_exists(run),
         # a comment written for a verdict that could not be read would contradict the page
         "show_comment": not (run.results_state == "too_large" and not run.verdict),
+        # the button that posts it as the bot; the server checks the person's access again
+        "comment_offered": comment.offered(run),
+        "can_post_comment": comment.offered(run)
+        and not run.comment_url
+        and run.project_key in start_projects(request),
         "rerun_url": _rerun_url(run),
         **extra,
     }
@@ -305,6 +311,20 @@ def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
     if done.status == 502:  # the backend would not take it: the run's page, saying so
         context = _run_context(request, run, cancel_error=done.message)
         return render(request, "runs/run.html", context, status=502)
+    return HttpResponse(done.message, status=done.status)
+
+
+@require_POST
+def run_comment(request: HttpRequest, run_id: int) -> HttpResponse:
+    """Post the run's comment on its pull request as the bot App (runs/comment.py). For people
+    who may start the project's tests, asked of GitHub now; posted once."""
+    run = get_object_or_404(TestRun.objects.select_related("pull__repository"), pk=run_id)
+    done = comment.post(request, run, request.build_absolute_uri(run.path))
+    if done.ok:
+        return HttpResponseRedirect(run.path + "#comment")
+    if done.status == 502:  # GitHub would not take it: the run's page, saying why
+        run.refresh_from_db()
+        return render(request, "runs/run.html", _run_context(request, run), status=502)
     return HttpResponse(done.message, status=done.status)
 
 

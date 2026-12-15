@@ -16,6 +16,11 @@ description = "Optional: what this connection is for"
 
 [connections.runner]    # a connection a strategy names to start its runs through
 
+[connections.bot]       # optional: the bot App that posts comments on pull requests
+comments = true         # at most one; never the default and never a strategy's connection.
+                        # Installed in several places and looked up per repository; without
+                        # its keys nothing is posted (github/commenter.py)
+
 # ------------------------------------------------------------------ a project
 # A project is a product: who may start tests, which repositories belong to it, its strategies.
 [projects.example-project]
@@ -56,12 +61,23 @@ access = [{ team = "example-org/maintainers" }, { permission = "admin", repo = "
 #            os-aid-review-kit/templates/tiers/*.toml (default, trio, nightscout, androidaps,
 #            nocturne)
 #   auto     start a review by itself for an open pull request that changes a high-tier file
-#   comment  let a person asking for a review have the app post it on the pull request (needs
-#            the GitHub App to have Pull requests: Read and write)
+#   comment  let a person asking for a review have the bot post it on the pull request (needs
+#            a connection with comments = true)
 [projects.example-project.review]
 preset = "default"
 auto = false
 comment = false
+
+# Posting a finished test's comment on its pull request, as the bot (runs/comment.py). Optional;
+# without it, the comment is only shown for copying.
+#   post           offer "Post on the pull request" on a finished run's page, to people who may
+#                  start the project's tests (needs a connection with comments = true)
+#   inline_images  the accounts whose pull requests get the comment's screenshots inline. A
+#                  harness that uploads them to a private repository leaves them readable only to
+#                  its readers, so a pull request elsewhere gets their captions only
+[projects.example-project.run_comments]
+post = false
+inline_images = []
 
 # A project may have no strategies. Its pull requests are listed and tests cannot be started.
 # A strategy is a test: what it is, which pull requests it applies to, the inputs it takes, and how

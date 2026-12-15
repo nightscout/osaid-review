@@ -47,7 +47,7 @@ def deployed(settings, monkeypatch):
     settings.GITHUB_STARTUP_CHECKS = True
     for name in (*FULL, "GITHUB_APP_SLUG"):
         monkeypatch.delenv(name, raising=False)
-    for prefix in ("NIGHTSCOUT", "TRIO_HARNESS", "NOCTURNE_HARNESS"):
+    for prefix in ("NIGHTSCOUT", "TRIO_HARNESS", "NOCTURNE_HARNESS", "OSAID_REVIEW_BOT"):
         for suffix in ("APP_ID", "PRIVATE_KEY", "INSTALLATION_ID"):
             monkeypatch.delenv(f"CONN_{prefix}_{suffix}", raising=False)
     settings.SESSION_TOKEN_KEY = ""
@@ -99,6 +99,20 @@ def test_the_default_connection_needs_no_fixed_installation_but_the_others_do(de
     configure(deployed, "nocturne-harness", app_id="2002", installation=None)
     assert "CONN_NOCTURNE_HARNESS_INSTALLATION_ID" in " ".join(startup.problems())
     assert "NIGHTSCOUT" not in " ".join(startup.problems())
+
+
+def test_the_comment_bot_is_optional_but_not_half_set_up(deployed, settings):
+    configure_everything(deployed, settings)
+    assert startup.problems() == []  # no bot: nothing is posted, and that is said where asked
+    configure(deployed, "osaid-review-bot", app_id="3003", installation=None, key="")
+    deployed.delenv("CONN_OSAID_REVIEW_BOT_PRIVATE_KEY")
+    assert startup.problems() == [
+        "the connection 'osaid-review-bot' needs CONN_OSAID_REVIEW_BOT_PRIVATE_KEY"
+    ]
+    configure(deployed, "osaid-review-bot", app_id="3003", installation=None)
+    assert startup.problems() == []
+    configure(deployed, "osaid-review-bot", app_id="3003", installation=None, key="not-a-key")
+    assert "CONN_OSAID_REVIEW_BOT_PRIVATE_KEY" in " ".join(startup.problems())
 
 
 def test_a_malformed_key_or_session_key_stops_start_up_without_showing_them(deployed, settings):
