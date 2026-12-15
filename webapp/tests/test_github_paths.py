@@ -7,7 +7,15 @@ from django.urls import URLPattern, URLResolver, get_resolver
 from github.fixtures import simulate_outage
 from pulls.github_paths import RESERVED, tab_for
 from pulls.models import PullRequest
-from tests.pulls_helpers import FORKS_ON, Spy, body, gateway_from, shipped_data
+from tests.pulls_helpers import (
+    FORKS_ON,
+    STRANGER_FORK,
+    Spy,
+    body,
+    gateway_from,
+    shipped_data,
+    with_stranger_fork,
+)
 
 TRIO_PR = "/pr/nightscout/Trio/9001/"
 
@@ -93,9 +101,12 @@ def test_a_repository_in_no_project_is_a_404_with_the_reason_and_githubs_link(lo
     assert not PullRequest.objects.filter(number=1).exists()
 
 
-def test_a_fork_of_a_project_that_takes_no_forks_says_so(local_client, spy):
-    html = body(local_client.get("/example-dev/Trio/pull/12"))
-    assert "Pull requests in forks of Trio are not offered" in html
+def test_a_fork_of_a_project_that_takes_no_forks_says_so(local_client, use_gateway):
+    # its owner cannot use osaid-review (one whose owner can opens: test_fork_by_address)
+    use_gateway(gateway_from(with_stranger_fork(shipped_data())))
+    response = local_client.get(f"/{STRANGER_FORK}/pull/5")
+    assert response.status_code == 404
+    assert "Pull requests in forks of Trio are not offered" in body(response)
 
 
 def test_a_repository_the_app_cannot_read_is_a_404_with_the_install_link(local_client, spy):

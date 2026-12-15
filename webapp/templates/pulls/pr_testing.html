@@ -39,6 +39,8 @@
         <p class="banner warn" role="alert">{{ error }}</p>
 {% endif %}
 {% include "pulls/_picker.html" %}
+{% elif forks_off %}
+        <p class="banner">{{ forks_off }}</p>
 {% else %}
         <p class="banner">No test is set up for this repository yet. <a href="{% url 'strategies' %}">See Test strategies</a>.</p>
 {% endif %}

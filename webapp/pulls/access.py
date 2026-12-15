@@ -21,8 +21,19 @@ class Action:
 
 def applicable(project: Project, member: Member) -> list[Strategy]:
     """The project's strategies that apply to a repository in this role. A fork counts as the
-    repository it was forked from."""
+    repository it was forked from. None in a fork that is only shown because its owner may use
+    osaid-review (Member.forks_off): the project takes no forks."""
+    if member.forks_off:
+        return []
     return [s for s in project.strategies if s.applies_to(member.counts_as, member.role)]
+
+
+def forks_off_reason(*projects: Project) -> str:
+    """Why nothing is offered on a fork that is only shown (Member.forks_off), in the projects
+    it is shown under."""
+    names = [project.name for project in projects]
+    named = " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+    return f"Pull requests in forks of {named} are not offered for testing here."
 
 
 def owns(login: str, repo: str) -> bool:

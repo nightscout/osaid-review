@@ -130,7 +130,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] A link opens the pull request (`https://github.com/nightscout/Trio/pull/9001`) or says why not:
   - `https://github.com/example-dev/private-kit/pull/1`: cannot read it, may be private, install link.
   - `https://github.com/example-org/sample-cli-tool/pull/1`: not part of any project.
-  - `https://github.com/example-dev/Trio/pull/12`: shipped, refused because Trio takes no forks yet; demo configuration, opens.
+  - `https://github.com/example-dev/Trio/pull/12`: shipped, Trio takes no forks yet, but example-dev can use osaid-review, so it opens with no test offered ("Pull requests in forks of Trio are not offered for testing here" on Agentic tests, and no agentic review); demo configuration, opens as any fork does.
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
 **Your tabs** (the bar over every pull request list). Each person arranges their own; nobody else's changes.

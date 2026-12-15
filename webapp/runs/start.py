@@ -34,7 +34,7 @@ from accounts.access import Decision, decide_now, project_decisions
 from adapters import get_adapter
 from drivers import Started, get_driver
 from github import GitHubUnavailable
-from pulls.access import applicable, view_only_reason
+from pulls.access import applicable, forks_off_reason, view_only_reason
 from pulls.membership import Member, Resolution
 from pulls.models import PullRequest
 from registry import get_registry
@@ -120,6 +120,8 @@ def prepare(
     except KeyError:
         raise Refused("That test strategy does not exist.") from None
     member = resolution.member(project.key)
+    if member is not None and member.forks_off:
+        raise Refused(forks_off_reason(project), status=403)
     if member is None or strategy not in applicable(project, member):
         raise Refused(f"The {strategy.label} does not apply to this pull request.")
     decision = project_decisions(request).get(project.key)

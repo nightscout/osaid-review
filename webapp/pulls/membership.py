@@ -7,7 +7,9 @@ three steps) that some project lists, in the ancestor's role, to the projects th
 said about the repository and its parents is saved, so the walk happens once, and it takes no
 call at all when GitHub already named the parents (RepoInfo.parents, as the forks query does).
 `could_belong` answers from those alone, so a person's forks that cannot belong to any project
-are never looked up.
+are never looked up. A fork whose nearest listed ancestor's projects all take no forks belongs to
+none; its pull requests may still be shown by their address (lookup.shown_by_address), which
+nothing here saves.
 
 A repository is listed under every name it has had: the config and `.gitmodules` may still name
 a repository GitHub has since renamed or transferred, and the pull requests in it (saved under
@@ -40,6 +42,10 @@ class Member:
     # Every name of that repository when it has had more than one (it was renamed): a pull
     # request under any of them is in the repository itself, not in a fork of it
     names: tuple[str, ...] = ()
+    # A fork in a project that takes no forks, opened by its address only because its owner may
+    # use osaid-review (lookup.shown_by_address): shown, and nothing is offered on it. Never
+    # saved, and never given by `resolve`
+    forks_off: bool = False
 
 
 @dataclass(frozen=True)
@@ -50,10 +56,19 @@ class Resolution:
     fork: bool
     parent: str
     members: tuple[Member, ...]
+    # The nearest of its parents that some project lists, "" for none (or for one it is not
+    # through, because a project lists the repository itself)
+    ancestor: str = ""
 
     @property
     def project_keys(self) -> tuple[str, ...]:
         return tuple(m.project for m in self.members)
+
+    @property
+    def forks_off(self) -> bool:
+        """Whether it is only shown: a fork opened by its address in projects that take no
+        forks (Member.forks_off), where nothing is offered."""
+        return bool(self.members) and all(m.forks_off for m in self.members)
 
     def member(self, project_key: str) -> Member | None:
         return next((m for m in self.members if m.project == project_key), None)
@@ -131,14 +146,21 @@ def listings_for(request, registry: Registry | None = None, gateway: Gateway | N
     return listings
 
 
+def _nearest(chain: list[str], repo: str, listings: Listings) -> str:
+    """The nearest ancestor in `chain` that a project lists, "" when there is none or a project
+    lists `repo` itself."""
+    if listings.listing(repo):
+        return ""
+    return next((ancestor for ancestor in chain if listings.listing(ancestor)), "")
+
+
 def _members(chain: list[str], repo: str, listings: Listings) -> list[Member]:
     own = listings.listing(repo)
     if own:
         return own
-    for ancestor in chain:
-        if listings.listing(ancestor):
-            return listings.through(ancestor)  # the nearest one decides, even if it gives none
-    return []
+    ancestor = _nearest(chain, repo, listings)
+    # the nearest one decides, even if it gives none
+    return listings.through(ancestor) if ancestor else []
 
 
 def _known_parents(info: RepoInfo | None) -> tuple[str, ...] | None:
@@ -207,7 +229,8 @@ def _is_fresh(row: Repository) -> bool:
 
 
 def _result(row: Repository, listings: Listings) -> Resolution:
-    members = _members(list(row.chain), row.full_name, listings)
+    chain = list(row.chain)
+    members = _members(chain, row.full_name, listings)
     return Resolution(
         repo=row.full_name,
         readable=row.readable,
@@ -215,6 +238,7 @@ def _result(row: Repository, listings: Listings) -> Resolution:
         fork=row.fork,
         parent=row.parent,
         members=tuple(members),
+        ancestor=_nearest(chain, row.full_name, listings),
     )
 
 

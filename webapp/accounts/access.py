@@ -22,6 +22,7 @@ import time
 from dataclasses import asdict, dataclass
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.http import HttpRequest
 
 from github import CannotCheck, Gateway, GitHubUnavailable, get_gateway, personal
@@ -222,6 +223,23 @@ def decide_all(
         p.key: granted.get(p.key) or decide(p, gateway, login, token)
         for p in get_registry().projects
     }
+
+
+def may_use(gateway: Gateway, login: str) -> bool:
+    """Whether the GitHub account `login`, someone other than the person asking, may use
+    osaid-review: whether the gate would let them in now, by an administrator's grant or by one
+    project's rule. It is asked about the owner of a fork (pulls.lookup.shown_by_address).
+
+    Their own GitHub token is not at hand, so a rule is answered as for an API token: a team's
+    membership always, a repository permission only where the GitHub App is installed on the
+    repository. A rule only their own sign-in could answer is a no. A grant is read for the user
+    of that name (a user's name is their GitHub login, kept so at every sign-in), or the one an
+    administrator added under it. Stops at the first project that lets them in. Raises
+    GitHubUnavailable when GitHub has to be asked and cannot be reached."""
+    users = get_user_model().objects.filter(username__iexact=login, is_active=True)
+    if any(grants.grants_for(user) for user in users):
+        return True
+    return any(decide(project, gateway, login, None).allowed for project in get_registry().projects)
 
 
 def remember(session, login: str, decisions: dict[str, Decision], checked: float) -> None:
