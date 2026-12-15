@@ -55,7 +55,7 @@ def test_the_demo_configuration_is_valid_and_adds_what_the_shipped_one_lacks():
     shipped = load_path(ROOT / "config" / "projects.toml")
     assert [p.key for p in demo.projects] == [p.key for p in shipped.projects]
     assert demo.project("trio").forks and not shipped.project("trio").forks
-    assert [s.key for s in demo.project("nocturne").strategies] == ["browser", "compare"]
+    assert [s.key for s in demo.project("nocturne").strategies] == ["walkthrough", "compare"]
     assert [s.key for s in demo.project("loop").strategies] == ["build"]
     assert not demo.project("loop").strategy("build").runners[0].can_read_private
     # Trio's strategy is the shipped one, word for word, but that its machines can read the

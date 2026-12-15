@@ -74,7 +74,9 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
 def test_without_the_apps_credentials_each_connection_says_so(gateway):
     record, succeeded = housekeeping.run(["installations"])
     assert succeeded and record.ok
-    assert record.steps[0]["detail"] == "nightscout: not configured; trio-harness: not configured"
+    assert record.steps[0]["detail"] == (
+        "nightscout: not configured; trio-harness: not configured; nocturne-harness: not configured"
+    )
 
 
 def test_expired_sessions_are_deleted_and_the_others_kept(gateway):

@@ -47,7 +47,7 @@ def deployed(settings, monkeypatch):
     settings.GITHUB_STARTUP_CHECKS = True
     for name in (*FULL, "GITHUB_APP_SLUG"):
         monkeypatch.delenv(name, raising=False)
-    for prefix in ("NIGHTSCOUT", "TRIO_HARNESS"):
+    for prefix in ("NIGHTSCOUT", "TRIO_HARNESS", "NOCTURNE_HARNESS"):
         for suffix in ("APP_ID", "PRIVATE_KEY", "INSTALLATION_ID"):
             monkeypatch.delenv(f"CONN_{prefix}_{suffix}", raising=False)
     settings.SESSION_TOKEN_KEY = ""
@@ -60,6 +60,8 @@ def configure_everything(monkeypatch, settings):
     settings.SESSION_TOKEN_KEY = FULL["SESSION_TOKEN_KEY"]
     configure(monkeypatch, "nightscout", app_id=SECRETS[1], installation=None)
     configure(monkeypatch, "trio-harness", app_id="2002", installation="55")
+    # the same App B, its installation on nightscout/nocturne-test-harness
+    configure(monkeypatch, "nocturne-harness", app_id="2002", installation="56")
 
 
 # ---------------------------------------------------------------- start-up checks
@@ -75,6 +77,7 @@ def test_start_up_stops_and_names_every_missing_variable(deployed):
         "CONN_TRIO_HARNESS_APP_ID",
         "CONN_TRIO_HARNESS_PRIVATE_KEY",
         "CONN_TRIO_HARNESS_INSTALLATION_ID",
+        "CONN_NOCTURNE_HARNESS_INSTALLATION_ID",
         "GITHUB_APP_CLIENT_ID",
         "GITHUB_APP_CLIENT_SECRET",
         "GITHUB_APP_SLUG",
@@ -93,6 +96,8 @@ def test_the_default_connection_needs_no_fixed_installation_but_the_others_do(de
     configure_everything(deployed, settings)
     configure(deployed, "trio-harness", app_id="2002", installation=None)
     assert "CONN_TRIO_HARNESS_INSTALLATION_ID" in " ".join(startup.problems())
+    configure(deployed, "nocturne-harness", app_id="2002", installation=None)
+    assert "CONN_NOCTURNE_HARNESS_INSTALLATION_ID" in " ".join(startup.problems())
     assert "NIGHTSCOUT" not in " ".join(startup.problems())
 
 
@@ -168,6 +173,9 @@ def test_it_starts_with_them_and_the_commands_that_serve_nothing_need_none():
         "CONN_TRIO_HARNESS_APP_ID": "2002",
         "CONN_TRIO_HARNESS_PRIVATE_KEY": PRIVATE_KEY,
         "CONN_TRIO_HARNESS_INSTALLATION_ID": "55",
+        "CONN_NOCTURNE_HARNESS_APP_ID": "2002",
+        "CONN_NOCTURNE_HARNESS_PRIVATE_KEY": PRIVATE_KEY,
+        "CONN_NOCTURNE_HARNESS_INSTALLATION_ID": "56",
     }
     assert run_manage("check", **env).returncode == 0
     assert run_manage("check_config").returncode == 0  # no credentials at all

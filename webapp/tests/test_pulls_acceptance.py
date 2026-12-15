@@ -61,23 +61,18 @@ def test_1_a_project_with_no_strategy_lists_its_pull_requests_and_says_so(local_
     # the home page leaves them out
     home = page(local_client, "/all/")
     assert "Tidy the carb entry sheet layout" not in home
-    assert "Reports page: keep the date range when switching tabs" not in home
+    # Nocturne's has its browser test, so it is listed there
+    assert "Reports page: keep the date range when switching tabs" in home
     # (the tab bar's menus and the Filter menu fold too)
     below_tabs = home.split('class="list-refresh"', 1)[-1].split('class="toolbar-end"', 1)[-1]
     assert "no test set up yet" not in home and "<details" not in below_tabs
     # on the project's own page they are rows like any other, with nothing to start
-    for path, title in (
-        ("/p/loop/", "Tidy the carb entry sheet layout"),
-        ("/p/nocturne/", "Reports page: keep the date range when switching tabs"),
-    ):
+    for path, title in (("/p/loop/", "Tidy the carb entry sheet layout"),):
         html = page(local_client, path)
         assert title in html and "No test set up</span>" in html
         assert "Test</a>" not in html and "View only" not in html
     # their pages render, with no picker and nothing to start
-    for path in (
-        "/pr/LoopKit/Loop/9010/testing/?project=loop",
-        "/pr/nightscout/nocturne/9020/testing/",
-    ):
+    for path in ("/pr/LoopKit/Loop/9010/testing/?project=loop",):
         html = page(local_client, path)
         assert "No test is set up for this repository yet." in html
         assert listed_tests(html) == [] and "strategy-form" not in html

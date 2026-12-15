@@ -128,6 +128,7 @@ GitHub, and what has only met mocks and fixtures:
 | GitHub App credentials, sign-in, installation tokens | Mocks only |
 | Team and permission checks for the access rules | Mocks and invented fixtures only |
 | `trio_harness` result adapter | The shape of one real downloaded run, not end to end |
+| Nocturne's browser test (`nightscout/nocturne-test-harness`) | The strategy's form against a summary of the harness workflow's inputs (`webapp/tests/fixtures/nocturne-browser-test.toml`). The harness's own tests are in its repository. It has not run: that repository does not exist yet |
 | Every screen and state in the interface design | The seeded demo data (`docs/local-development.md`) |
 | Autofill's `claude -p` session | One small real call with the same flags and another prompt, which showed where `--json-schema`'s answer comes in the stream; a real autofill has not run. Its tests play a recorded stream |
 | Autofill's tarball of the head commit | Mocked HTTP only |
@@ -153,6 +154,11 @@ Each is one branch in the code, so either answer needs a setting at most:
   `GITHUB_READ_TOKEN` (public read only), which is used for them as it is for the rest.
 - Whether the `private-user-images` addresses in a description's `body_html` load through the
   media proxy within their expiry (about five minutes; the pull request is cached for four).
+- Nocturne's browser test, once `nightscout/nocturne-test-harness` exists and App B is installed
+  on it: that Nocturne's e2e images build on a GitHub-hosted runner within the job's time, that the
+  agent signs in with the login link, and that the report and verdict come back. The strategy and
+  its connection go in only after that repository, its installation and its variable exist
+  (`docs/deployment.md`, App B).
 
 ## Not done yet
 

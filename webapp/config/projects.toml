@@ -12,6 +12,10 @@ description = "Reads pull requests and checks access"
                                     # Rockit's), nothing else
 description = "Starts runs on the test harness repository"
 
+[connections.nocturne-harness]      # App B again, its installation on nightscout's
+                                    # nocturne-test-harness: starts the Nocturne browser test there
+description = "Starts runs on Nocturne's test harness repository"
+
 # ------------------------------------------------------------------ Trio
 [projects.trio]
 name = "Trio"
@@ -413,11 +417,168 @@ input_flag = "-f"
 # ------------------------------------------------------------------ Nocturne
 [projects.nocturne]
 name = "Nocturne"
-access = [{ permission = "write" }]   # D1: or { team = "nightscout/nocturne-maintainers" }, undecided
+access = [{ permission = "write" }]   # on root, as Rockit's
 root = "nightscout/nocturne"
 base_branch = "main"                # verified: its default branch is main
-discover = "none"                   # its .gitmodules names only a vendored UI library
-# No strategies yet.
+discover = "none"                   # one repository: the API, the web app, the alert engine
+# Its web tests sit beside the code (*.test.ts, *.svelte.test.ts, *.test.svelte), its end-to-end
+# suite in e2e/ (*.e2e-spec.ts) and the .NET tests under tests/. These replace the built-in list.
+test_paths = [
+  "tests/*", "*/tests/*", "*Tests/*", "e2e/*", "*/e2e/*",
+  "*.test.[jt]s", "*.spec.[jt]s", "*.e2e-spec.ts", "*.test.svelte", "*.test-harness.svelte",
+  "*.test.[cm]js", "*/test-utils/*", "*/test-fixtures/*", "*/test-stubs/*", "*_tests.rs",
+]
+# forks stays at its default (on): the harness builds a fork's pull request in a job with no secret
+# and takes the stack's files from nightscout/nocturne's main, never from the pull request
+
+# Agentic review: the kit's Nocturne preset (dosing, alerts, the Nightscout-compatible APIs,
+# connectors, tenancy and the build are high)
+[projects.nocturne.review]
+preset = "nocturne"
+
+# The pull request's production images on Nocturne's own e2e stack (docker compose: the API, the
+# web app, Postgres and fake vendors), a tenant of made-up data, and an agent in a browser. The
+# harness is nightscout/nocturne-test-harness; webapp/tests/test_nocturne_harness.py checks this form
+# against a summary of its workflow's inputs (webapp/tests/fixtures/nocturne-browser-test.toml).
+[projects.nocturne.strategies.browser]
+label = "Browser test"
+summary = "Builds the pull request's API and web app, starts them with a throwaway database and made-up data, and has an agent use the web app in a browser to test what the pull request describes."
+result = "osaid_review_result"
+
+[projects.nocturne.strategies.browser.pr_inputs]
+root = { nocturne = "{pr.url}" }
+
+# An agent reads the pull request and its code and fills in the form for the person to check
+# (README "Autofill"). The facts are what it cannot learn from the pull request.
+[projects.nocturne.strategies.browser.autofill]
+facts = "autofill/nocturne-browser.md"   # relative to webapp/config/
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "agent_instructions"
+label = "What to test"
+type = "text"
+max_length = 10000
+help = "Numbered steps, the result you expect from each, and what to screenshot. The agent sees only this and the pull request."
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "window"
+label = "Window"
+type = "choice"
+default = "desktop"
+choices = [
+  { value = "desktop", label = "Desktop (1440 by 900)" },
+  { value = "phone",   label = "Phone (390 by 844, touch)" },
+]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "dataset"
+label = "Data"
+type = "choice"
+default = "sample"
+choices = [
+  { value = "sample",    label = "14 days of made-up history" },
+  { value = "sample-90", label = "90 days of made-up history" },
+  { value = "empty",     label = "A new, empty tenant" },
+]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "color_scheme"
+label = "Colour scheme"
+type = "choice"
+default = "dark"
+choices = [
+  { value = "dark",  label = "Dark" },
+  { value = "light", label = "Light" },
+]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "locale"
+label = "Language"
+type = "choice"
+default = "en"
+choices = [
+  { value = "en", label = "English" },
+  { value = "es", label = "Español" },
+  { value = "fr", label = "Français" },
+  { value = "de", label = "Deutsch" },
+  { value = "it", label = "Italiano" },
+  { value = "pt", label = "Português" },
+  { value = "nl", label = "Nederlands" },
+  { value = "ru", label = "Русский" },
+  { value = "zh", label = "中文" },
+  { value = "ja", label = "日本語" },
+  { value = "ko", label = "한국어" },
+  { value = "cs", label = "Čeština" },
+]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "agent_minutes"
+label = "Agent time limit"
+type = "choice"
+default = "30"
+choices = [
+  { value = "15", label = "15 minutes" },
+  { value = "30", label = "30 minutes" },
+  { value = "45", label = "45 minutes" },
+  { value = "60", label = "60 minutes" },
+]
+
+[[projects.nocturne.strategies.browser.fields]]
+input = "claude_model"
+label = "Model"
+type = "choice"
+default = "sonnet"
+choices = [
+  { value = "sonnet", label = "Sonnet" },
+  { value = "opus",   label = "Opus" },
+]
+
+# GitHub-hosted Linux runners, three jobs: one reads the pull request, one builds its images with no
+# secret, and a fresh one starts the stack from the base commit's compose file and runs the agent.
+# The repository is public and so is every image it builds; nothing private is read.
+[projects.nocturne.strategies.browser.runners.actions]
+driver = "github_workflow"
+label = "GitHub Actions"
+runs_on = "GitHub-hosted Linux runners, through nightscout/nocturne-test-harness"
+typical_minutes = [30, 75]
+max_per_user = 6
+limit_hours = 6
+connection = "nocturne-harness"
+repo = "nightscout/nocturne-test-harness"
+workflow = "browser-test.yml"
+ref = "main"
+job = "test"                        # the job with the stack and the agent; the build comes first
+match_run_name = "Nocturne browser: {inputs.nocturne}"
+
+# On the computer osaid-review itself runs on, through its own nocturne-test-harness checkout: the
+# same stages in one go (the build, the stack, the agent, the report), with that computer's Docker
+# and logins. Offered only where LOCAL_RUNS is on (local mode, unless LOCAL_RUNS=0).
+[projects.nocturne.strategies.browser.runners.local]
+driver = "local_process"
+label = "This computer"
+runs_on = "This computer's Docker, through its nocturne-test-harness checkout"
+help = "Needs nocturne-test-harness set up with ./install.sh in ~/repos/nocturne-test-harness (or the folder NOCTURNE_TEST_HARNESS_DIR names): Docker, the .NET SDK, Node 24, pnpm and Claude Code signed in. The pull request's build runs here as you, with your home folder, logins and Docker: start it only on a pull request you would build yourself."
+typical_minutes = [25, 75]
+max_per_user = 6
+limit_hours = 6
+directory = "~/repos/nocturne-test-harness"
+directory_env = "NOCTURNE_TEST_HARNESS_DIR"
+command = ["./nocturne-test-harness", "job", "run"]
+input_flag = "-f"
+output_flag = "--output"
+
+# Nothing runs here: the person gets a command for a terminal on their own computer
+[projects.nocturne.strategies.browser.runners.command]
+driver = "command"
+label = "Command to copy"
+runs_on = "A computer with Docker, the .NET SDK, Node 24, pnpm, the GitHub CLI and Claude Code signed in"
+setup = [
+  "[ -d nocturne-test-harness ] || gh repo clone nightscout/nocturne-test-harness",
+  "cd nocturne-test-harness",
+  "./install.sh",
+]
+command = ["./nocturne-test-harness", "job", "run", "--output", "nocturne-test-run"]
+input_flag = "-f"
 
 # ------------------------------------------------------------------ Rockit
 [projects.rockit]

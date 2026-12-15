@@ -179,9 +179,15 @@ def test_12_the_owner_of_a_fork_with_no_access_to_the_original_cannot_start_a_te
     use_registry(WITH_ALL_STRATEGIES)
     path = "/pr/example-dev/nocturne/3/"  # example-dev owns this fork: admin there, read upstream
     html = body(local_client.get(path + "testing/?project=nocturne"))
-    assert listed_tests(html) == [("nocturne/check", False, False)]  # nothing to fill in
+    # the browser test's form can be read; the invented check has nothing to fill in
+    assert listed_tests(html) == [
+        ("nocturne/browser", True, False),
+        ("nocturne/check", False, False),
+    ]
     form = body(local_client.get(path + "testing/new/?project=nocturne&strategy=check"))
     assert 'class="strategy-form' not in form and "Owning this fork does not count." in form
+    form = body(local_client.get(path + "testing/new/?project=nocturne&strategy=browser"))
+    assert "Owning this fork does not count." in form and "Review and start" not in form
     assert "Owning this fork does not count." in html
     data = {"project": "nocturne", "strategy": "check"}
     for suffix in ("test/", "test/start/"):

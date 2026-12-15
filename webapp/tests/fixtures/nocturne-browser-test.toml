@@ -1,0 +1,47 @@
+# What osaid-review relies on in nightscout/nocturne-test-harness: its workflow's file, run-name, jobs
+# and dispatch inputs (from .github/workflows/browser-test.yml, the inputs' descriptions left out),
+# and the limits its harness/inputs.py enforces. webapp/tests/test_nocturne_harness.py checks the
+# Nocturne strategy's form against this, and against the workflow itself where a checkout of the
+# harness is found (NOCTURNE_TEST_HARNESS_DIR, else ~/repos/nocturne-test-harness). Change this, the
+# harness and the strategy together.
+workflow = "browser-test.yml"
+run-name = "Nocturne browser: ${{ inputs.nocturne || 'main' }}"
+jobs = ["resolve", "build", "test"]
+
+[inputs.nocturne]
+type = "string"
+
+[inputs.window]
+type = "choice"
+options = ["desktop", "phone"]
+default = "desktop"
+
+[inputs.dataset]
+type = "choice"
+options = ["sample", "sample-90", "empty"]
+default = "sample"
+
+[inputs.color_scheme]
+type = "choice"
+options = ["dark", "light"]
+default = "dark"
+
+[inputs.locale]
+type = "choice"
+options = ["en", "es", "fr", "de", "it", "pt", "nl", "ru", "zh", "ja", "ko", "cs"]
+default = "en"
+
+[inputs.agent_minutes]
+type = "number"
+default = 30
+
+[inputs.claude_model]
+type = "string"
+default = "sonnet"
+
+[inputs.agent_instructions]
+type = "string"
+
+[limits]
+agent_minutes = [5, 90]
+agent_instructions_max = 10000
