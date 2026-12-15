@@ -113,6 +113,7 @@ ul.plain { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-di
 .btn.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; filter: none; }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 0.16em; }
+.linkbtn[disabled] { opacity: 0.5; cursor: not-allowed; }
 select, input[type="text"], input[type="url"], input[type="number"], textarea { font: 400 14px/1.4 var(--sans); color: var(--ink); background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: 5px; padding: 7px 10px; max-width: 100%; }
 label { font-weight: 600; }
