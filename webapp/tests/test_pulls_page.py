@@ -56,6 +56,16 @@ def page(client, path, status=200):
     return body(response)
 
 
+def state_label(html: str) -> str:
+    """The heading's one state label ("open", "draft", "merged" or "closed"), which comes before
+    the title."""
+    head = html.split('class="m-h1 pr-pin-title"')[0]
+    assert head.count('class="pr-state ') == 1
+    state = head.split('class="pr-state pr-state-')[1].split('"')[0]
+    assert head.endswith(f"{state.capitalize()}</span>\n      <h1 ")
+    return state
+
+
 def manual(pull: str, project: str = "trio", strategy: str = "simulator") -> str:
     """The address of a strategy's form on pull request "owner/repo/number"."""
     return f"/pr/{pull}/testing/new/?project={project}&strategy={strategy}"
@@ -109,8 +119,8 @@ def test_a_first_time_contributor_is_tagged_and_a_fork_is_not(local_client, spy)
     html = page(local_client, "/pr/nightscout/Trio/9002/")  # from a fork: most are
     assert ">Fork</span>" not in html
     assert '<span class="tag alert">First-time contributor</span>' in html
-    assert '<span class="tag">Draft</span>' not in html
-    assert '<span class="tag">Draft</span>' in page(local_client, "/pr/nightscout/Trio/9003/")
+    assert state_label(html) == "open"
+    assert state_label(page(local_client, "/pr/nightscout/Trio/9003/")) == "draft"
 
 
 def test_a_pull_request_in_a_repository_of_no_project_is_not_found(local_client, spy):
@@ -157,7 +167,7 @@ def test_a_closed_pull_request_keeps_its_page_and_loses_the_picker(local_client,
     use_registry(WITH_SECOND_STRATEGY)
     html = page(local_client, "/pr/nightscout/Trio/8990/testing/?project=trio")
     assert "This pull request is closed." in html
-    assert '<span class="tag">Merged</span>' in html
+    assert state_label(html) == "merged"
     assert listed_tests(html) == [] and "Run a test" in html
     assert ">Manual</a>" not in html and "Autofill" not in html
     assert "Tests of this pull request" in html
