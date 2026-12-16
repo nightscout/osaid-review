@@ -74,9 +74,11 @@ def test_an_unauthenticated_address_lands_on_sign_in_then_returns(client):
 def test_the_sign_in_page(client, db, gateway):
     page = body(client.get("/accounts/login/"))
     assert '<h1 id="sign-in-title">osaid-review</h1>' in page
-    # Not Rockit: its repositories are private, and nobody signed in can read them
-    projects = "Trio, Loop, Nocturne, UnifiedAID and Simulators"
-    assert f"Manage agentic tests of pull requests for {projects}." in page
+    assert (
+        "Manage code reviews and agentic tests of pull requests for open-source AID projects."
+        in page
+    )
+    assert "Rockit" not in page  # no project is named here
     assert "Sign in with GitHub" in page
     assert '<form method="post" action="/accounts/github/login/">' in page
     assert 'name="csrfmiddlewaretoken"' in page
@@ -85,7 +87,7 @@ def test_the_sign_in_page(client, db, gateway):
     assert 'class="app-nav"' not in page  # no navigation on this page
 
 
-def test_the_sign_in_page_lists_the_projects_the_config_names(client, db, gateway, use_registry):
+def test_the_sign_in_page_names_no_project(client, db, gateway, use_registry):
     roots = ["nightscout/Trio", "LoopKit/LoopWorkspace"]  # public, so shown to anyone
     use_registry(
         CONNECTIONS
@@ -96,8 +98,8 @@ def test_the_sign_in_page_lists_the_projects_the_config_names(client, db, gatewa
         )
     )
     page = body(client.get("/accounts/login/"))
-    assert "for One &lt;b&gt; and Two." in page
-    assert "<b>" not in page
+    assert "One &lt;b&gt;" not in page and "<b>" not in page and "Two" not in page
+    assert "for open-source AID projects." in page
 
 
 def test_a_signed_in_person_is_sent_on_from_the_sign_in_page(client, django_user_model, gateway):

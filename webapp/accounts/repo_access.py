@@ -285,8 +285,9 @@ class RepoAccess:
 
     def hidden_strategies(self) -> frozenset[tuple[str, str]]:
         """The (project key, strategy key) of every strategy the person may not see: each of a
-        hidden project, and each whose words name a repository they may not see (one that builds
-        a change into a private superproject, say). Such a strategy is not offered, listed or
+        hidden project, each whose words name a repository they may not see (one that builds a
+        change into a private superproject, say), and each offered only for repositories they may
+        not see. Such a strategy is not offered, listed or
         started, and its runs and autofills are left out like those of a hidden repository."""
         if self.everything:
             return frozenset()
@@ -308,6 +309,10 @@ class RepoAccess:
                 for strategy in project.strategies
                 if project.key in hidden_projects
                 or (pattern is not None and pattern.search(_strategy_text(strategy)))
+                or (
+                    strategy.only_repos
+                    and all(self.name_hidden(name) for name in strategy.only_repos)
+                )
             )
         return self._hidden_strategies
 

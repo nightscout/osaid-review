@@ -145,13 +145,16 @@ def forks_sentence(project: Project) -> str:
     return f"Pull requests in forks of {which} are not offered for testing."
 
 
-def applies_to_words(project: Project, strategy: Strategy) -> tuple[Part, ...]:
+def applies_to_words(
+    project: Project, strategy: Strategy, shown: Callable[[str], bool] = lambda name: True
+) -> tuple[Part, ...]:
     """Which repositories a strategy applies to, as a sentence whose repositories are named in
-    full, for the page to show as names."""
+    full, for the page to show as names. A repository `shown` says no to is left out."""
     clauses: list[tuple[Part, ...]] = []
-    if strategy.only_repos:
+    only_repos = tuple(repo for repo in strategy.only_repos if shown(repo))
+    if only_repos:
         named: list[Part] = [Part("only ")]
-        for index, repo in enumerate(strategy.only_repos):
+        for index, repo in enumerate(only_repos):
             named += [Part(", ")] if index else []
             named.append(Part(repo, repo))
         clauses.append(tuple(named))
@@ -219,7 +222,7 @@ def strategy_card(
         key=strategy.key,
         label=strategy.label,
         summary=strategy.summary,
-        applies_to=applies_to_words(project, strategy),
+        applies_to=applies_to_words(project, strategy, shown),
         gives=gives_words(strategy),
         runners=tuple(runner_card(r, shown) for r in strategy.runners),
     )

@@ -19,6 +19,7 @@ from github.fixtures import Identity
 from housekeeping import state
 from pulls import background
 from pulls.models import Repository
+from registry.describe import applies_to_words
 from runs.models import TestRun
 from tests.autofill_helpers import make_autofill, person
 from tests.conftest import make_gateway
@@ -133,6 +134,69 @@ def test_the_strategies_page_does_not_name_it(outsider):
     page = body(outsider.get("/strategies/"))
     assert "private-kit" not in page
     assert "Nascence-Biomed" not in page
+
+
+ONLY_PRIVATE = f"""
+[projects.trio.strategies.kit-only]
+label = "Kit check"
+summary = "Opens the kit and looks around."
+only_repos = ["{PRIVATE}"]
+runs_on = "A cloud runner"
+typical_minutes = [3, 6]
+max_per_user = 5
+driver = "fake"
+result = "osaid_review_result"
+
+[projects.trio.strategies.kit-and-tandemkit]
+label = "Library check"
+summary = "Builds the library and looks around."
+only_repos = ["jwoglom/TandemKit", "{PRIVATE}"]
+runs_on = "A cloud runner"
+typical_minutes = [3, 6]
+max_per_user = 5
+driver = "fake"
+result = "osaid_review_result"
+"""
+
+
+def test_the_strategies_page_names_no_repository_they_cannot_read(outsider, rf):
+    request = rf.get("/")
+    request.user = person(OUTSIDER)
+    request.session = {}
+    hidden = repo_access.RepoAccess(request).hidden_names()
+    assert PRIVATE in hidden and "nascence-biomed/rockit" in hidden
+    page = body(outsider.get("/strategies/")).lower()
+    for name in hidden:
+        assert name not in page, name
+
+
+def test_a_strategy_only_for_repositories_they_cannot_read_is_not_shown(
+    local_client, use_registry, use_gateway
+):
+    use_registry(PRIVATE_FORKS_ON + ONLY_PRIVATE)
+    use_gateway(gateway_from(shipped_data()))
+    discover()
+    switch(local_client, OUTSIDER)
+    page = body(local_client.get("/strategies/"))
+    assert "Kit check" not in page  # only for the private repository: not there at all
+    assert "Library check" in page  # also for a public one: shown, naming only that one
+    assert "jwoglom/TandemKit" in page and "private-kit" not in page
+    switch(local_client, READER)
+    page = body(local_client.get("/strategies/"))
+    assert "Kit check" in page and "private-kit" in page
+
+
+def test_where_a_strategy_applies_leaves_out_what_they_cannot_read():
+    class Scope:
+        only_repos = ("example-org/a", "example-org/b")
+        only_roles = ()
+
+    class Where:
+        name = "Demo"
+        root = "example-org/demo"
+
+    words = applies_to_words(Where, Scope, lambda name: name != "example-org/b")
+    assert [p.repo for p in words if p.repo] == ["example-org/a"]
 
 
 def test_the_tab_editor_does_not_offer_the_project(outsider):

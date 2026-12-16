@@ -5,15 +5,6 @@ from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST, require_safe
 
-from . import repo_access
-
-
-def names_sentence(names: list[str]) -> str:
-    """ "A", "A and B", "A, B and C"."""
-    if len(names) < 2:
-        return "".join(names)
-    return ", ".join(names[:-1]) + " and " + names[-1]
-
 
 def safe_next(request: HttpRequest, value: str) -> str:
     return value if url_has_allowed_host_and_scheme(value, {request.get_host()}) else "/"
@@ -25,8 +16,6 @@ def sign_in(request: HttpRequest) -> HttpResponse:
     routed (not in the local modes that sign people in automatically)."""
     if request.user.is_authenticated:
         return HttpResponseRedirect(safe_next(request, request.GET.get("next", "")))
-    # Only the projects anyone may see: one whose repository is private is not named here
-    names = [p.name for p in repo_access.for_request(request).visible_projects()]
     try:
         github_login_url = reverse("github_login")
     except NoReverseMatch:
@@ -36,7 +25,6 @@ def sign_in(request: HttpRequest) -> HttpResponse:
         "accounts/sign_in.html",
         {
             "title": "Sign in",
-            "projects_sentence": names_sentence(names),
             "github_login_url": github_login_url,
             "next": safe_next(request, request.GET.get("next", "")),
         },
