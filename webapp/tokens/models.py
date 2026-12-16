@@ -89,8 +89,6 @@ class ApiToken(models.Model):
     last_used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     access = models.JSONField(default=dict, blank=True)
-    # Which private repositories the person may read, as last checked (accounts.repo_access)
-    repo_access = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]

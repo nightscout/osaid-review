@@ -14,6 +14,8 @@ not stop the others.
   public or not read at all.
 - discovery: each project's found repositories: those its root's `.gitmodules` includes, or
   every repository of its root's owner (pulls.discovery).
+- repo_readers: for everyone who has signed in, which private repositories they may read
+  (accounts.repo_readers), so that no page has to ask GitHub. Their sign-in checks too.
 - home_reads_public: whether App A's home installation reads a public repository it is not
   installed on (plan 7.1, "Verify first"), probed on the projects' own repositories.
 - sessions: expired sessions deleted (Django's clearsessions).
@@ -141,6 +143,12 @@ def home_reads_public() -> str:
     return f"{connection}: does not read public repositories (tried {', '.join(tried)})"
 
 
+def repo_readers() -> str:
+    from accounts import repo_readers as readers
+
+    return readers.refresh_everyone()
+
+
 def sessions() -> str:
     call_command("clearsessions")
     return "expired sessions deleted"
@@ -150,6 +158,7 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("installations", installations),
     ("repo_privacy", repo_privacy),
     ("discovery", discover),
+    ("repo_readers", repo_readers),
     ("home_reads_public", home_reads_public),
     ("sessions", sessions),
 )

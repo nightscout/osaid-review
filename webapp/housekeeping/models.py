@@ -78,3 +78,24 @@ class Run(models.Model):
 
     def __str__(self) -> str:
         return f"housekeeping {self.started_at:%Y-%m-%d %H:%M}"
+
+
+class RepoReader(models.Model):
+    """Whether one person may read one private repository, as GitHub last said
+    (accounts.repo_readers): asked when they sign in, and again on every housekeeping run. A page
+    only reads these rows and never asks GitHub itself. `login` and `repo` ("owner/name") are
+    lower-cased."""
+
+    login = models.CharField(max_length=100)
+    repo = models.CharField(max_length=200)
+    allowed = models.BooleanField()
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["login", "repo"], name="repo_reader_unique"),
+        ]
+        verbose_name = "private repository reader"
+
+    def __str__(self) -> str:
+        return f"{self.login} {'reads' if self.allowed else 'cannot read'} {self.repo}"

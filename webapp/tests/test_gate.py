@@ -193,7 +193,11 @@ def test_access_gained_mid_session_shows_up_after_ten_minutes(local_client, use_
     assert local_client.get("/").status_code == 200
 
 
-def test_within_ten_minutes_github_is_not_asked_again(local_client, use_gateway, clock):
+def test_within_ten_minutes_github_is_not_asked_again(
+    local_client, use_gateway, clock, monkeypatch
+):
+    # the sign-in's own check of private repositories (accounts.repo_readers) is not the gate's
+    monkeypatch.setattr("accounts.repo_readers.refresh", lambda *args, **kwargs: (0, 0))
     counted = use_gateway(Counting(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})})))
     local_client.get("/")
     asked = counted.count
@@ -207,7 +211,8 @@ def test_within_ten_minutes_github_is_not_asked_again(local_client, use_gateway,
     assert counted.count == 2 * asked
 
 
-def test_the_recheck_interval_is_a_setting(local_client, use_gateway, clock, settings):
+def test_the_recheck_interval_is_a_setting(local_client, use_gateway, clock, settings, monkeypatch):
+    monkeypatch.setattr("accounts.repo_readers.refresh", lambda *args, **kwargs: (0, 0))
     settings.ACCESS_RECHECK_SECONDS = 30
     counted = use_gateway(Counting(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})})))
     local_client.get("/")

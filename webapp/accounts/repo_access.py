@@ -15,11 +15,11 @@ last read of the repository itself said (a resolved `Repository` row). Anything 
 private until the person's access says otherwise, and so does a row GitHub would not let the
 App read (`readable` false).
 
-A private repository is asked about once per person (`Gateway.repo_permission`, at least read),
-and the answer kept in the session, or on the API token's row for a token request, for
-settings.ACCESS_RECHECK_SECONDS, like the access check's own answers. Never in the shared cache,
-which anything that can reach it could write (osaid_review/caching.py). An answer GitHub could
-not give is a no, and is not kept, so the next request asks again.
+A private repository's readers are worked out ahead of time and saved
+(accounts.repo_readers, housekeeping.models.RepoReader): for a person when they sign in, and for
+everyone who has signed in on every housekeeping run. A page only reads those rows, once per
+request, and never asks GitHub. A private repository with no saved answer for the person (one
+found since their last check, say) is hidden until the next check.
 
 Live-read local mode reads GitHub with the developer's own token: everything it reads, they can
 read, so nothing is hidden there.
@@ -38,34 +38,12 @@ from django.conf import settings
 from django.http import HttpRequest
 
 from github import GitHubError, get_gateway
-from github.gateway import PUBLIC, at_least
+from github.gateway import PUBLIC
 from osaid_review.localmode import LIVE_READ
 from registry import get_registry
 from registry.model import Project, Registry, Strategy
 
-SESSION_KEY = "repo_access"
 _ATTRIBUTE = "_osaid_repo_access"
-
-
-def now() -> float:
-    """The clock the kept answers go by: the access check's own, so both age together."""
-    from . import access
-
-    return access.now()
-
-
-class _TokenStore:
-    """A token request keeps its answers on the token's row (ApiToken.repo_access)."""
-
-    def __init__(self, token) -> None:
-        self.token = token
-
-    def get(self, key, default=None):
-        return self.token.repo_access or default
-
-    def __setitem__(self, key, value) -> None:
-        self.token.repo_access = value
-        type(self.token).objects.filter(pk=self.token.pk).update(repo_access=value)
 
 
 def _rule_repos(project: Project) -> list[str]:
@@ -87,8 +65,8 @@ def _strategy_text(strategy: Strategy) -> str:
 
 
 class RepoAccess:
-    """One request's view. Made once per request (`for_request`); every answer is kept on it, so
-    a page that asks about the same repository many times asks GitHub at most once."""
+    """One request's view. Made once per request (`for_request`); every answer is kept on it, and
+    the person's saved readers' answers are read once (one query), never from GitHub."""
 
     def __init__(self, request: HttpRequest | None) -> None:
         self.request = request
@@ -100,8 +78,8 @@ class RepoAccess:
         self._hidden_projects: frozenset[str] | None = None
         self._hidden_strategies: frozenset[tuple[str, str]] | None = None
         self._hidden_ids: frozenset[int] | None = None
-        self._stored: dict | None = None
-        self._dirty = False
+        self._readers: dict[str, bool] | None = None
+        self._unchecked: set[str] = set()
 
     # ---- one repository
 
@@ -115,7 +93,8 @@ class RepoAccess:
         key = full_name.lower()
         if key not in self._seen:
             self._seen[key] = self._decide(full_name, self._row(full_name))
-            self._save()
+        if key in self._unchecked:
+            self._check_now(full_name)
         return self._seen[key]
 
     def _row(self, full_name: str):
@@ -149,81 +128,46 @@ class RepoAccess:
         return row is not None and row.resolved_at is not None and not row.private
 
     def _can_read(self, full_name: str) -> bool:
+        """What the last check saved (accounts.repo_readers). No saved answer (a repository found
+        since the person's last check) is a no, and is noted, so that a page of that one
+        repository can check it on the spot (`_check_now`)."""
         if not self.login:
             return False
-        key = full_name.lower()
-        kept = self._kept().get(key)
-        if kept is not None:
-            return kept
-        from . import access
+        if self._readers is None:
+            from . import repo_readers
 
+            self._readers = repo_readers.answers(self.login)
+        key = full_name.lower()
+        if key not in self._readers:
+            self._unchecked.add(key)
+            return False
+        return self._readers[key]
+
+    def _check_now(self, full_name: str) -> None:
+        """Check one repository that has no saved answer for the person, and save it: one GitHub
+        call, the first time they open a page of a repository found since their last check.
+        Lists never do this; they leave such a repository out until the next check."""
+        from . import access, repo_readers
+
+        key = full_name.lower()
+        self._unchecked.discard(key)
         try:
             token = access.user_token(self.request)
-            level = get_gateway().repo_permission(full_name, self.login, token)
         except GitHubError:
-            return False  # fail closed, and ask again next time
-        allowed = at_least(level, "read")
-        self._keep(key, allowed)
-        return allowed
-
-    # ---- the kept answers
-
-    def _store(self):
-        token = getattr(self.request, "api_token", None)
-        if token is not None:
-            return _TokenStore(token)
-        return getattr(self.request, "session", None)
-
-    def _kept(self) -> dict[str, bool]:
-        if self._stored is None:
-            self._stored = {}
-            store = self._store()
-            data = store.get(SESSION_KEY) if store is not None else None
-            if isinstance(data, dict) and data.get("login") == self.login:
-                fresh = now() - settings.ACCESS_RECHECK_SECONDS
-                for name, value in (data.get("repos") or {}).items():
-                    try:
-                        allowed, checked = bool(value[0]), float(value[1])
-                    except (TypeError, ValueError, IndexError):
-                        continue
-                    if fresh <= checked <= now():
-                        self._stored[name] = (allowed, checked)
-        return {name: value[0] for name, value in self._stored.items()}
-
-    def _keep(self, key: str, allowed: bool) -> None:
-        self._kept()
-        self._stored[key] = (allowed, now())
-        self._dirty = True
-
-    def _save(self) -> None:
-        if not self._dirty:
-            return
-        store = self._store()
-        if store is None:
-            return
-        store[SESSION_KEY] = {
-            "login": self.login,
-            "repos": {name: [kept, at] for name, (kept, at) in self._stored.items()},
-        }
-        self._dirty = False
+            token = None
+        allowed = repo_readers.check_one(self.login, full_name, token)
+        if allowed is None:
+            return  # GitHub could not say: still hidden, and asked again next time
+        self._readers[key] = allowed
+        self._seen[key] = allowed
+        if allowed:  # the lists made before left it out: make them again
+            self._hidden = self._hidden_ids = None
+            self._hidden_projects = self._hidden_strategies = None
 
     # ---- everything at once
 
     def _known_names(self) -> dict[str, str]:
-        """Every repository name the app could show: each saved row's, and each the registry
-        names (roots, extra repositories, access rules' repositories, discovered ones)."""
-        from pulls import discovery
-        from pulls.models import Repository
-
-        names: dict[str, str] = {}
-        for name in Repository.objects.values_list("full_name", flat=True):
-            names.setdefault(name.lower(), name)
-        for project in get_registry().projects:
-            for entry in discovery.project_repos(project):
-                names.setdefault(entry.repo.lower(), entry.repo)
-            for name in _rule_repos(project):
-                names.setdefault(name.lower(), name)
-        return names
+        return known_names()
 
     def hidden_names(self) -> frozenset[str]:
         """Every repository the app knows of that the person may not see, lower-cased (former
@@ -242,7 +186,6 @@ class RepoAccess:
                         self._seen[key] = self._decide(name, rows.get(key))
                     if not self._seen[key]:
                         hidden.add(key)
-            self._save()
             ids = {row.pk for key, row in rows.items() if key in hidden}
             for old, repo_id in RepositoryName.objects.values_list("name", "repository_id"):
                 if repo_id in ids:
@@ -383,20 +326,75 @@ class RepoAccess:
                 queryset = queryset.alias(_hidden_name=Lower(name)).exclude(_hidden_name__in=names)
         return queryset
 
-    def name_hidden(self, full_name: str) -> bool:
+    def name_hidden(self, full_name: str, *, check_unsaved: bool = False) -> bool:
         """Like `not can_see`, but answered from the whole list once it is made (a name the app
-        does not know is asked about on its own)."""
+        does not know is asked about on its own). `check_unsaved` is for a page of that one
+        repository: a private repository with no saved answer for the person is then checked on
+        the spot, once (`_check_now`). Anything that goes through many names leaves it off, and
+        such a repository stays hidden there until the next check."""
         if self.everything:
             return False
         if not full_name:
             return True
         hidden = self.hidden_names()
         key = full_name.lower()
+        if check_unsaved and key in self._unchecked:
+            self._check_now(full_name)
+            return not self._seen[key]
         if key in hidden:
             return True
         if key in self._seen:
             return not self._seen[key]
         return not self.can_see(full_name)
+
+
+def known_names() -> dict[str, str]:
+    """Every repository name the app could show, lower-cased to as written: each saved row's,
+    and each the registry names (roots, extra repositories, access rules' repositories,
+    discovered ones)."""
+    from pulls import discovery
+    from pulls.models import Repository
+
+    names: dict[str, str] = {}
+    for name in Repository.objects.values_list("full_name", flat=True):
+        names.setdefault(name.lower(), name)
+    for project in get_registry().projects:
+        for entry in discovery.project_repos(project):
+            names.setdefault(entry.repo.lower(), entry.repo)
+        for name in _rule_repos(project):
+            names.setdefault(name.lower(), name)
+    return names
+
+
+def names_to_check() -> dict[str, str]:
+    """`known_names` and every repository a project's strategies name, which pages can show
+    too (the strategies page): the names accounts.repo_readers checks for each person."""
+    names = known_names()
+    for project in get_registry().projects:
+        for name in _strategy_repos(project):
+            names.setdefault(name.lower(), name)
+    return names
+
+
+def _strategy_repos(project: Project) -> Iterator[str]:
+    """The repositories a project's strategies name: the ones they are only offered for, and
+    the private ones their runners can read."""
+    for strategy in project.strategies:
+        yield from strategy.only_repos
+        for runner in strategy.runners:
+            yield from runner.can_read_private
+        for field in strategy.fields:
+            yield from field.only_repos
+            for choice in field.choices:
+                yield from (*choice.only_repos, *choice.except_repos)
+
+
+def needs_a_reader_check(full_name: str, row) -> bool:
+    """Whether who may see the repository depends on who can read it on GitHub: it is not known
+    to be public, or the App cannot read it (`RepoAccess._decide`)."""
+    if row is not None and not row.readable:
+        return True
+    return not RepoAccess._public(full_name, row)
 
 
 class _Nobody(RepoAccess):
