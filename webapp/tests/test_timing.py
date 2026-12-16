@@ -28,7 +28,7 @@ def timing_lines(caplog) -> list[re.Match]:
     ]
 
 
-def test_a_request_is_one_line_with_its_path_and_never_its_query(client, caplog):
+def test_a_request_is_one_line_with_its_path_and_never_its_query(client, db, caplog):
     with caplog.at_level(logging.INFO, logger="osaid_review.timing"):
         response = client.get("/accounts/login/?next=/secret-signed-address")
     [line] = timing_lines(caplog)

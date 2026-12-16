@@ -15,7 +15,13 @@ def test_local_users_file_has_the_invented_users():
         users
     )
     assert users["example-dev"].teams == ("nightscout/trio-codeowners",)
-    assert users["example-dev"].permissions == {"nightscout/nocturne": "read"}
+    assert users["example-dev"].permissions == {
+        "nightscout/nocturne": "read",
+        "Nascence-Biomed/rockit": "read",
+        "Nascence-Biomed/rockit-interfaces": "read",
+        "Nascence-Biomed/example-archived": "read",
+        "example-org/private-kit": "read",
+    }
     assert users["another-example"].permissions == {"LoopKit/LoopWorkspace": "write"}
     assert users["no-access-example"].teams == ()
 

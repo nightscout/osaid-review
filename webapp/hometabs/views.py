@@ -11,8 +11,6 @@ from django.template.loader import render_to_string
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from registry import get_registry
-
 from . import store
 from .layout import HOME_PATH, Editor, TabChangeError, group_path
 
@@ -83,7 +81,7 @@ def edit(request: HttpRequest) -> HttpResponse:
     else:
         picks_repos = request.POST.get("op") in GROUP_OPS
         repos = store.group_choices(request).repo_names if picks_repos else ()
-        editor = Editor(get_registry(), store.layout_for(request), repos)
+        editor = Editor(store.visible_registry(request), store.layout_for(request), repos)
         try:
             elsewhere = _apply(request, editor)
         except TabChangeError as error:

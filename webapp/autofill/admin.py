@@ -10,6 +10,12 @@ from .models import Autofill
 
 @admin.register(Autofill)
 class AutofillAdmin(ReadOnlyAdmin):
+    repo_scope = {
+        "repository": "pull__repository",
+        "project": "project_key",
+        "name": "repo",
+        "strategy": "strategy_key",
+    }
     list_display = (
         "id",
         "pull_request",

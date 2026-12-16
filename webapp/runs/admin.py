@@ -24,7 +24,8 @@ class ProjectFilter(admin.SimpleListFilter):
         from registry import get_registry
 
         names = {p.key: p.name for p in get_registry().projects}
-        keys = model_admin.model.objects.order_by().values_list("project_key", flat=True)
+        # From the rows the person may see (ReadOnlyAdmin.repo_scope): no hidden project's key
+        keys = model_admin.get_queryset(request).order_by().values_list("project_key", flat=True)
         return [(key, names.get(key, key)) for key in sorted(set(keys)) if key]
 
     def queryset(self, request, queryset):
@@ -33,6 +34,12 @@ class ProjectFilter(admin.SimpleListFilter):
 
 @admin.register(TestRun)
 class TestRunAdmin(ReadOnlyAdmin):
+    repo_scope = {
+        "repository": "pull__repository",
+        "project": "project_key",
+        "name": "repo",
+        "strategy": "strategy_key",
+    }
     list_display = (
         "id",
         "pull_request",
@@ -140,6 +147,12 @@ class TestRunAdmin(ReadOnlyAdmin):
 
 @admin.register(AuditEvent)
 class AuditEventAdmin(ReadOnlyAdmin):
+    repo_scope = {
+        "repository": "pull__repository",
+        "project": "project_key",
+        "name": "repo",
+        "strategy": "strategy_key",
+    }
     list_display = (when("at", "At"), "action", "who", "project_key", "about", "short_detail")
     list_filter = ("action", ProjectFilter, "at")
     search_fields = ("login", "repo", "detail")

@@ -76,6 +76,17 @@ class Listings:
         self.aliases = aliases or {}
         # project key -> discovered repository (name now, lower-cased) -> branches it follows
         self.branches = branches or {}
+        # What one person may not see (accounts.repo_access), for the Listings a page shows them
+        # (`listings_for`): repositories (any name they have had, lower-cased) and project keys.
+        # Empty everywhere else: memberships are saved from the whole picture (`resolve`).
+        self.hidden: frozenset[str] = frozenset()
+        self.hidden_projects: frozenset[str] = frozenset()
+
+    def hides(self, repo: str) -> bool:
+        """Whether the person these Listings are for may not see `repo`."""
+        if not self.hidden:
+            return False
+        return any(name.lower() in self.hidden for name in self.aliases.get(repo.lower(), (repo,)))
 
     @classmethod
     def load(cls, registry: Registry | None = None, gateway: Gateway | None = None):
@@ -95,9 +106,13 @@ class Listings:
         """The projects that list `repo`, by any name it has had (each member counts as the
         name its project lists)."""
         names = self.aliases.get(repo.lower(), (repo,))
+        if self.hides(repo):
+            return []
         others = names if len(names) > 1 else ()
         members = []
         for project in self.registry.projects:
+            if project.key in self.hidden_projects:
+                continue
             discovered = self.discovered.get(project.key, ())
             for name in names:
                 role = project.role_of(name, discovered=discovered)
@@ -120,13 +135,20 @@ LISTINGS_ATTRIBUTE = "_listings"
 
 
 def listings_for(request, registry: Registry | None = None, gateway: Gateway | None = None):
-    """The Listings, loaded once per request: a list page and the tab bar's group forms
-    (hometabs.store.group_choices) both read them."""
+    """The Listings as the person behind the request may see them, loaded once per request: a
+    list page and the tab bar's group forms (hometabs.store.group_choices) both read them. A
+    repository or project they may not see (accounts.repo_access) is in none of them. Never
+    pass these to `resolve`, which saves what it finds for everyone."""
     cached = getattr(request, LISTINGS_ATTRIBUTE, None) if request is not None else None
     if cached is not None:
         return cached
     listings = Listings.load(registry, gateway)
     if request is not None:
+        from accounts import repo_access
+
+        viewer = repo_access.for_request(request)
+        listings.hidden = viewer.hidden_names()
+        listings.hidden_projects = viewer.hidden_projects()
         setattr(request, LISTINGS_ATTRIBUTE, listings)
     return listings
 

@@ -12,6 +12,7 @@ from django.shortcuts import get_object_or_404, render
 from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_http_methods, require_safe
 
+from accounts import repo_access
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup
 from pulls.pr_views import _context_project, base_context, follows_renames, rail_context
@@ -29,8 +30,11 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
     context_key = _context_project(request, resolution)
     project_key = offer.project_for(resolution, context_key)
     current = offer.existing(pr)
+    earlier = AgenticReview.objects.filter(pull=pr).exclude(head_sha=pr.head_sha)
     earlier = list(
-        AgenticReview.objects.filter(pull=pr).exclude(head_sha=pr.head_sha).order_by("-created_at")
+        repo_access.for_request(request)
+        .visible(earlier, project="project_key")
+        .order_by("-created_at")
     )
     refused = offer.refusal(request, pr, resolution, project_key)
     data = PullData(pr)

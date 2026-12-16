@@ -17,6 +17,7 @@ from django.db.models.functions import Lower
 from django.http import Http404, HttpRequest
 from rest_framework.exceptions import ValidationError
 
+from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
@@ -36,8 +37,10 @@ FALSE = ("0", "false", "no")
 
 
 def decisions(request: HttpRequest) -> dict:
-    """The person's access decision for every project (accounts.access)."""
-    return project_decisions(request)
+    """The person's access decision for every project they may see (accounts.access,
+    accounts.repo_access)."""
+    hidden = repo_access.for_request(request).hidden_projects()
+    return {key: d for key, d in project_decisions(request).items() if key not in hidden}
 
 
 def flag(params: Mapping[str, Any], name: str) -> bool | None:
@@ -85,14 +88,17 @@ def project_scope(projects, all_branches: bool) -> Q:
 
 def visible_pulls() -> QuerySet[PullRequest]:
     """Pull requests as saved: those of every readable repository a project lists, and those
-    opened by link in a fork of one."""
-    listed = project_repos(get_registry().projects)
-    return (
+    opened by link in a fork of one. None of a repository or project the person behind the
+    request may not see (accounts.repo_access)."""
+    viewer = repo_access.current()
+    listed = project_repos(viewer.visible_projects())
+    found = (
         PullRequest.objects.select_related("repository")
         .annotate(repo_lower=Lower("repository__full_name"))
         .filter(repository__readable=True)
         .filter(Q(repo_lower__in=listed) | ~Q(repository__memberships=[]))
     )
+    return viewer.visible(found, repository="repository")
 
 
 def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullRequest]:
@@ -106,15 +112,22 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
     key = params.get("project", "")
     if key:
         try:
+            if repo_access.current().project_hidden(key):
+                raise KeyError(key)
             project = registry.project(key)
         except KeyError:
             raise ValidationError({"project": "No such project."}) from None
         found = found.filter(project_scope([project], all_branches))
     scope = params.get("scope", "all") or "all"
     if scope == "yours":
-        yours = pull_listing.your_projects(
-            registry, decisions(request), request.user.get_username()
-        )
+        hidden = repo_access.for_request(request).hidden_projects()
+        yours = [
+            p
+            for p in pull_listing.your_projects(
+                registry, decisions(request), request.user.get_username()
+            )
+            if p.key not in hidden
+        ]
         found = found.filter(project_scope(yours, all_branches))
     elif scope != "all":
         raise ValidationError({"scope": "all or yours."})
@@ -147,7 +160,14 @@ def pull(pk: int) -> PullRequest:
 
 
 def all_runs() -> QuerySet[TestRun]:
-    return TestRun.objects.select_related("pull__repository")
+    """Every run the person behind the request may see (accounts.repo_access)."""
+    return repo_access.current().visible(
+        TestRun.objects.select_related("pull__repository"),
+        repository="pull__repository",
+        project="project_key",
+        name="repo",
+        strategy="strategy_key",
+    )
 
 
 def runs(params: Mapping[str, Any], user) -> QuerySet[TestRun]:
@@ -194,7 +214,14 @@ def follow_runs(rows, request: HttpRequest | None = None) -> None:
 
 def own_autofills(user) -> QuerySet[Autofill]:
     """The person's own: nobody else's is ever found, as on their pages."""
-    return Autofill.objects.select_related("pull__repository").filter(requested_by_id=user.pk)
+    found = Autofill.objects.select_related("pull__repository").filter(requested_by_id=user.pk)
+    return repo_access.current().visible(
+        found,
+        repository="pull__repository",
+        project="project_key",
+        name="repo",
+        strategy="strategy_key",
+    )
 
 
 def autofills(params: Mapping[str, Any], user) -> QuerySet[Autofill]:
@@ -222,21 +249,29 @@ def autofill(pk: int, user) -> Autofill:
 # ---------------------------------------------------------------- projects and you
 
 
+def _repos_shown(viewer, project) -> list:
+    return [e for e in discovery.project_repos(project) if not viewer.name_hidden(e.repo)]
+
+
 def projects(request: HttpRequest) -> list[dict]:
     found = decisions(request)
+    viewer = repo_access.for_request(request)
     return [
-        serializers.project_data(p, discovery.project_repos(p), found.get(p.key))
-        for p in get_registry().projects
+        serializers.project_data(p, _repos_shown(viewer, p), found.get(p.key))
+        for p in viewer.visible_projects()
     ]
 
 
 def project(key: str, request: HttpRequest) -> dict:
+    viewer = repo_access.for_request(request)
     try:
+        if viewer.project_hidden(key):
+            raise KeyError(key)
         chosen = get_registry().project(key)
     except KeyError:
         raise Http404("No such project.") from None
     return serializers.project_data(
-        chosen, discovery.project_repos(chosen), decisions(request).get(chosen.key)
+        chosen, _repos_shown(viewer, chosen), decisions(request).get(chosen.key)
     )
 
 

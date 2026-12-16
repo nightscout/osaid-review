@@ -80,7 +80,11 @@ class GrantedFilter(admin.SimpleListFilter):
     parameter_name = "granted"
 
     def lookups(self, request, model_admin):
-        return [(p.key, f"{p.name} tests") for p in get_registry().projects]
+        from . import repo_access
+
+        return [
+            (p.key, f"{p.name} tests") for p in repo_access.for_request(request).visible_projects()
+        ]
 
     def queryset(self, request, queryset):
         if not self.value():
@@ -421,6 +425,8 @@ class ChangedKindFilter(admin.SimpleListFilter):
 @admin.register(LogEntry)
 class LogEntryAdmin(ReadOnlyAdmin):
     """What was changed in this admin, by whom: every group membership and staff flag."""
+
+    needs_every_repo = True
 
     list_display = ("action_time", "user", "what", "content_type", "object_repr", "change")
     list_filter = ("action_flag", ChangedKindFilter)

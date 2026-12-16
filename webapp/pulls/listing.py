@@ -277,6 +277,8 @@ def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
     """The project's repositories, each by its name now (the config may name one by a name it had
     before a rename)."""
     entries: dict[str, RepoEntry] = {}
+    if project.key in listings.hidden_projects:
+        return []
     found = project_repos(
         project,
         listings.discovered.get(project.key, ()),
@@ -284,6 +286,8 @@ def repos_of(project: Project, listings: Listings) -> list[RepoEntry]:
     )
     for entry in found:
         name = listings.current(entry.repo)
+        if listings.hides(name):
+            continue
         entries.setdefault(name.lower(), replace(entry, repo=name))
     return sorted(entries.values(), key=lambda e: (e.role != "root", e.repo.lower()))
 
@@ -317,7 +321,11 @@ def with_repos(
         )
         if hits:
             only[project.key] = hits
-    kept = [p for p in listings.registry.projects if p.key in whole or p.key in only]
+    kept = [
+        p
+        for p in listings.registry.projects
+        if (p.key in whole or p.key in only) and p.key not in listings.hidden_projects
+    ]
     return kept, only
 
 

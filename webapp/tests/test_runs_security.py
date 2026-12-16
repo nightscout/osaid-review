@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 import drivers
 from accounts import access, session_token
 from drivers import Started
+from github import get_gateway
 from runs.models import AuditEvent, TestRun
 from tests.pulls_helpers import (
     FORKS_ON,
@@ -245,7 +246,13 @@ def test_13_a_private_repository_is_never_sent_to_a_strategy_that_does_not_list_
 ):
     use_registry(PRIVATE_WITH_SECOND_STRATEGY)
     switch(local_client, "another-example")
-    # a Loop person may start Loop's strategy, which does not list the private repository
+    # someone who cannot read the private repository on GitHub is not told it exists
+    response = post(local_client, PRIVATE_PR + "test/start/", project="loop", strategy="check")
+    assert response.status_code == 404
+    get_gateway().identities["another-example"].permissions["example-org/private-kit"] = "read"
+    switch(local_client, "example-dev")  # (a new sign-in asks GitHub again)
+    switch(local_client, "another-example")
+    # a Loop person who can read it may start Loop's strategy, which does not list it
     response = post(local_client, PRIVATE_PR + "test/start/", project="loop", strategy="check")
     assert response.status_code == 403
     assert "cannot read this private repository" in body(response)

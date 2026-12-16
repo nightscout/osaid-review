@@ -49,6 +49,14 @@ def _person(request: HttpRequest):
     return user
 
 
+def visible_registry(request: HttpRequest | None):
+    """The registry as the person may see it: no tab, group choice or project for a project
+    whose repository they cannot read on GitHub (accounts.repo_access)."""
+    from accounts import repo_access
+
+    return repo_access.for_request(request).registry() if request is not None else get_registry()
+
+
 def involved(request: HttpRequest) -> set[str] | None:
     """The keys of the projects the person is part of, as the session knows it; None when GitHub
     cannot be asked just now."""
@@ -64,7 +72,7 @@ def layout_for(request: HttpRequest) -> Layout:
     cached = getattr(request, CACHE_ATTRIBUTE, None)
     if cached is not None:
         return cached
-    registry = get_registry()
+    registry = visible_registry(request)
     person = _person(request)
     if person is None:
         layout = resolve(registry, nobody=True)
@@ -103,8 +111,8 @@ def group_choices(request: HttpRequest | None = None) -> GroupChoices:
     from pulls.listing import repos_of
     from pulls.membership import listings_for
 
-    registry = get_registry()
-    listings = listings_for(request, registry)
+    registry = visible_registry(request)
+    listings = listings_for(request, get_registry())
     names: dict[str, str] = {}
     listed_by: dict[str, list[str]] = {}
     projects = []

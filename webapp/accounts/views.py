@@ -5,7 +5,7 @@ from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST, require_safe
 
-from registry import get_registry
+from . import repo_access
 
 
 def names_sentence(names: list[str]) -> str:
@@ -25,7 +25,8 @@ def sign_in(request: HttpRequest) -> HttpResponse:
     routed (not in the local modes that sign people in automatically)."""
     if request.user.is_authenticated:
         return HttpResponseRedirect(safe_next(request, request.GET.get("next", "")))
-    names = [p.name for p in get_registry().projects]
+    # Only the projects anyone may see: one whose repository is private is not named here
+    names = [p.name for p in repo_access.for_request(request).visible_projects()]
     try:
         github_login_url = reverse("github_login")
     except NoReverseMatch:
