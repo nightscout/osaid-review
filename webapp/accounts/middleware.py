@@ -104,3 +104,77 @@ class GateMiddleware:
                 return _api_refusal(API_DENIED, "access_denied", 403)
             return render(request, "accounts/denied.html", {"title": "Access denied"}, status=403)
         return self.get_response(request)
+
+
+class RepoAccessMiddleware:
+    """Answers 404 for any page of something the person may not see (accounts.repo_access),
+    before its view runs: a pull request address (pr/<owner>/<repo>/...) in a hidden repository,
+    a test run, autofill or agentic review of one, or a hidden project's page. The 404 is the
+    one a repository that does not exist gets, so nothing tells the two apart.
+
+    It goes by the address's own parts, so a page added later under one of these addresses is
+    covered without asking. The GitHub-shaped addresses (pulls.github_paths) are left to their
+    views, which answer a hidden repository with the page a repository osaid-review does not
+    know gets."""
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        from . import repo_access
+
+        with repo_access.viewing(request):
+            return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if not view_kwargs or getattr(view_func, "__module__", "") == "pulls.github_paths":
+            return None
+        from django.http import Http404
+
+        from . import repo_access
+
+        viewer = repo_access.for_request(request)
+        if viewer.everything:
+            return None
+        owner, repo = view_kwargs.get("owner"), view_kwargs.get("repo")
+        if owner and repo and viewer.name_hidden(f"{owner}/{repo}"):
+            raise Http404("No such pull request.")
+        key = view_kwargs.get("key")
+        if key and viewer.project_hidden(key):
+            raise Http404("No such project.")
+        if view_kwargs.get("run_id") is not None and _run_hidden(viewer, view_kwargs["run_id"]):
+            raise Http404("No such run.")
+        if view_kwargs.get("autofill_id") is not None and _hidden_record(
+            viewer, "autofill.Autofill", view_kwargs["autofill_id"]
+        ):
+            raise Http404("No such autofill.")
+        if view_kwargs.get("review_id") is not None and _hidden_record(
+            viewer, "reviews.AgenticReview", view_kwargs["review_id"]
+        ):
+            raise Http404("No such review.")
+        return None
+
+
+def _hidden_record(viewer, model: str, pk) -> bool:
+    """Whether a run, autofill or review is of a repository, project or strategy the person may
+    not see. One that does not exist is left to its view's own 404."""
+    from django.apps import apps as django_apps
+
+    found = django_apps.get_model(model)
+    fields = ["pull__repository_id", "repo", "project_key"]
+    has_strategy = any(f.name == "strategy_key" for f in found._meta.get_fields())
+    if has_strategy:
+        fields.append("strategy_key")
+    row = found.objects.filter(pk=pk).values(*fields).first()
+    if row is None:
+        return False
+    return (
+        row["pull__repository_id"] in viewer.hidden_repo_ids()
+        or viewer.name_hidden(row["repo"])
+        or viewer.project_hidden(row["project_key"])
+        or (has_strategy and viewer.strategy_hidden(row["project_key"], row["strategy_key"]))
+    )
+
+
+def _run_hidden(viewer, run_id) -> bool:
+    return _hidden_record(viewer, "runs.TestRun", run_id)

@@ -146,14 +146,60 @@ def test_a_person_who_may_only_view_gets_manual_for_the_command_but_no_autofill(
     assert not Autofill.objects.exists()
 
 
-def test_the_tab_links_the_persons_latest_autofill_of_each_test(local_client):
+def actions_of(html: str, value: str) -> str:
+    """The footer of one test on the tab: its buttons and links."""
+    card = html.split(f'data-test="{value}">')[1].split("</li>")[0]
+    return card.split('class="run-card-foot">')[1].split("</div>")[0]
+
+
+def test_the_tabs_first_button_opens_the_persons_latest_autofill_of_each_test(local_client):
     autofill = filled(local_client)
-    html = body(local_client.get(TAB))
-    assert f'<a href="{autofill.path}">Last autofill</a>' in html
+    actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
+    use = re.search(r'<a class="btn btn-ico" href="([^"]*)"><svg[^>]*>.*?</svg>(.*?)</a>', actions)
+    assert use.groups() == (autofill.path, "Use existing autofill")
+    assert "Autofill</button>" not in actions  # Autofill gives way to it
+    # then Manual, then a link that asks for another: a POST with its CSRF token
+    assert actions.index("Use existing autofill") < actions.index(">Manual</a>")
+    assert actions.index(">Manual</a>") < actions.index(">Create new autofill</button>")
+    assert '<button type="submit" class="linkbtn">Create new autofill</button>' in actions
+    assert f'action="{ASK}"' in actions and 'name="csrfmiddlewaretoken"' in actions
+    assert (
+        'name="project" value="trio"' in actions and 'name="strategy" value="simulator"' in actions
+    )
+
+    # while it runs, the button says so, and asking again would only open it: no link
     Autofill.objects.filter(pk=autofill.pk).update(status=RUNNING)
-    assert ">Autofilling…</a>" in body(local_client.get(TAB))
+    actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
+    assert re.search(
+        rf'<a class="btn btn-ico" href="{autofill.path}"><svg[^>]*>.*?</svg>Autofilling…</a>',
+        actions,
+    )
+    assert ">Manual</a>" in actions
+    assert "Create new autofill" not in actions and "Autofill</button>" not in actions
+    # one still running for an older commit: a new one is for the head, so the link is back
+    Autofill.objects.filter(pk=autofill.pk).update(head_sha="0" * 40)
+    actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
+    assert "Autofilling…</a>" in actions and ">Create new autofill</button>" in actions
+
+    # a failed one has nothing to use: Autofill is back, and the link says why it failed
+    Autofill.objects.filter(pk=autofill.pk).update(status=FAILED, head_sha=TANDEM_HEAD)
+    actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
+    assert actions.index("Autofill</button>") < actions.index(">Manual</a>")
+    assert f'<a href="{autofill.path}">Last autofill</a>' in actions
+    assert "Use existing autofill" not in actions and "Create new autofill" not in actions
+
     switch(local_client, "sample-contributor")  # someone else's is not theirs to see
-    assert ">Last autofill</a>" not in body(local_client.get(TAB))
+    html = body(local_client.get(TAB))
+    assert autofill.path not in html and "Use existing autofill" not in html
+
+
+def test_create_new_autofill_is_off_with_the_daily_limit(local_client, spawned):
+    for _ in range(runner.DAILY_LIMIT):
+        ask(local_client)
+        Autofill.objects.update(status=SUCCEEDED)
+    actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
+    assert "Use existing autofill</a>" in actions
+    assert '<button type="submit" class="linkbtn" disabled>Create new autofill</button>' in actions
 
 
 # ---------------------------------------------------------------- the Manual page

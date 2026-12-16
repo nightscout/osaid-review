@@ -57,8 +57,15 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
     record, succeeded = housekeeping.run()
     assert succeeded and record.ok
     steps = {s["step"]: s for s in record.steps}
-    assert list(steps) == ["installations", "discovery", "home_reads_public", "sessions"]
+    assert list(steps) == [
+        "installations",
+        "repo_privacy",
+        "discovery",
+        "home_reads_public",
+        "sessions",
+    ]
     assert steps["installations"]["detail"].startswith("skipped")
+    assert steps["repo_privacy"]["detail"].startswith("skipped")
     assert steps["discovery"]["detail"] == "trio: 16; loop: 12; rockit: 1; unifiedaid: 1"
     assert ProjectRepo.objects.filter(source="gitmodules").count() == 16 + 12
     # Rockit's organisation, less its root and an archived repository; UnifiedAID's, less its root

@@ -23,6 +23,7 @@ from django.shortcuts import render
 from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_safe
 
+from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import offer as autofill_offer
 from autofill.models import Autofill
@@ -190,7 +191,12 @@ def rail_context(
 
 def _runs_of(pr: PullRequest, request: HttpRequest) -> list[TestRun]:
     """The pull request's tests, newest first, those still running checked on first."""
-    runs = list(TestRun.objects.filter(pull_id=pr.pk).select_related("pull"))
+    runs = TestRun.objects.filter(pull_id=pr.pk).select_related("pull")
+    runs = list(
+        repo_access.for_request(request).visible(
+            runs, project="project_key", strategy="strategy_key"
+        )
+    )
     run_sync.follow_active(runs, request)
     return runs
 

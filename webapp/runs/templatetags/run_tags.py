@@ -5,6 +5,7 @@ import html
 from django import template
 from django.utils import timezone
 
+from accounts import repo_access
 from pulls import text
 from pulls.models import PullRequest
 from registry import get_registry
@@ -33,7 +34,8 @@ def latest_run(context, pr: PullRequest, project: Project) -> TestRun | None:
 @register.simple_tag(takes_context=True)
 def runs_of(context, pr: PullRequest) -> list[TestRun]:
     """Every test of the pull request, newest first."""
-    runs = list(TestRun.objects.filter(pull_id=pr.pk).select_related("pull"))
+    runs = TestRun.objects.filter(pull_id=pr.pk).select_related("pull")
+    runs = list(repo_access.current().visible(runs, project="project_key", strategy="strategy_key"))
     sync.follow_active(runs, context.get("request"))
     return runs
 

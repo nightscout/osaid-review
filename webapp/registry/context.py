@@ -12,8 +12,9 @@ def project_path(key: str) -> str:
 def project_bar(request: HttpRequest) -> dict:
     """The entries of the project bar: the tabs the person shows, in their order (hometabs), each
     with its address. With nobody signed in, every tab: Your projects, All projects, then one per
-    project. The page says which is current with `project_bar_current` ("mine", "all", a project
-    key, "g:<number>" for one of the person's groups)."""
+    project whose repositories anyone may read (accounts.repo_access). The page says which is
+    current with `project_bar_current` ("mine", "all", a project key, "g:<number>" for one of the
+    person's groups)."""
     from hometabs.store import layout_for
 
     def entries() -> list[dict]:

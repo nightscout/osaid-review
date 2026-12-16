@@ -30,6 +30,7 @@ from typing import Any
 from django.db import transaction
 from django.http import HttpRequest
 
+from accounts import repo_access
 from accounts.access import Decision, decide_now, project_decisions
 from adapters import get_adapter
 from drivers import Started, get_driver
@@ -119,6 +120,8 @@ def prepare(
         strategy = project.strategy(post.get("strategy", ""))
     except KeyError:
         raise Refused("That test strategy does not exist.") from None
+    if repo_access.current().strategy_hidden(project.key, strategy.key):
+        raise Refused("That test strategy does not exist.")
     member = resolution.member(project.key)
     if member is not None and member.forks_off:
         raise Refused(forks_off_reason(project), status=403)

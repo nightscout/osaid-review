@@ -184,10 +184,11 @@ def test_the_badges_follow_the_signed_in_local_user(local_client):
     # they are View only for each)
     view, start = "View only", "You can start tests"
     assert badges(page(local_client)) == [start, view, view, view, view, view]
+    # The other two cannot read Rockit's private repositories, so Rockit is not on the page
     switch(local_client, "another-example")  # write on the Loop repository only
-    assert badges(page(local_client)) == [view, start, view, view, view, view]
+    assert badges(page(local_client)) == [view, start, view, view, view]
     switch(local_client, "sample-contributor")  # the Trio team, write on Nocturne
-    assert badges(page(local_client)) == [start, view, start, view, view, view]
+    assert badges(page(local_client)) == [start, view, start, view, view]
 
 
 def test_each_project_says_why(local_client):
@@ -282,7 +283,7 @@ def test_a_fourth_project_appears_by_config_alone(local_client, use_registry, us
     assert local_client.get("/p/fourth/").status_code == 200
 
 
-def test_the_project_bar_lists_every_project_and_marks_the_current_one():
+def test_the_project_bar_lists_every_project_and_marks_the_current_one(db, gateway):
     request = RequestFactory().get("/")
     html = render_to_string("partials/project_bar.html", {"project_bar_current": "loop"}, request)
     assert re.findall(r"<a [^>]*>([^<]*)</a>", html) == [
@@ -291,7 +292,7 @@ def test_the_project_bar_lists_every_project_and_marks_the_current_one():
         "Trio",
         "Loop",
         "Nocturne",
-        "Rockit",
+        # Not Rockit: nobody is signed in, and its repositories are private
         "UnifiedAID",
         "Simulators",
     ]

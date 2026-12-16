@@ -13,7 +13,7 @@ from dataclasses import replace
 from django.conf import settings
 from django.http import Http404
 
-from accounts import access
+from accounts import access, repo_access
 from github import GitHubUnavailable, NotFound
 from github.gateway import Gateway
 from osaid_review import caching
@@ -23,6 +23,8 @@ from . import membership, repositories, sync
 from .membership import Listings, Resolution, resolve
 from .models import PullRequest
 from .prdata import PullData
+
+NOT_IN_A_PROJECT = "This repository is not part of a project."
 
 
 class Unconfirmed(Exception):
@@ -160,6 +162,9 @@ def find(
     closed, head, author). When GitHub cannot be reached for either, or says the pull request is
     not there, it raises Unconfirmed: nothing is answered from a saved copy."""
     full_name = f"{owner}/{repo}"
+    viewer = repo_access.current()
+    if viewer.name_hidden(full_name):
+        raise Http404(NOT_IN_A_PROJECT)
     listings = Listings.load(gateway=gateway)
     if strict:
         try:
@@ -171,8 +176,13 @@ def find(
     else:
         resolution = resolve(full_name, listings=listings, gateway=gateway)
         resolution = shown_by_address(resolution, listings, gateway)
+    if not viewer.everything:
+        # A project the person may not see is not one the repository is part of, for them
+        resolution = replace(resolution, members=viewer.members(resolution.members))
+        if viewer.name_hidden(resolution.repo):
+            raise Http404(NOT_IN_A_PROJECT)
     if not resolution.members or not resolution.readable:
-        raise Http404("This repository is not part of a project.")
+        raise Http404(NOT_IN_A_PROJECT)
     if follow_renames and not same_repo(resolution.repo, full_name):
         raise Renamed(resolution.repo)
     return resolution, load_pull(resolution, number, gateway, force=force, strict=strict)

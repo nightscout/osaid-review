@@ -10,6 +10,7 @@ from .models import AgenticReview
 
 @admin.register(AgenticReview)
 class AgenticReviewAdmin(ReadOnlyAdmin):
+    repo_scope = {"repository": "pull__repository", "project": "project_key", "name": "repo"}
     list_display = (
         "id",
         "pull_request",

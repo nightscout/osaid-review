@@ -29,6 +29,7 @@ class TokenStatusFilter(admin.SimpleListFilter):
 
 @admin.register(ApiToken)
 class ApiTokenAdmin(ReadOnlyAdmin):
+    every_repo_fields = ("access", "repo_access")
     hidden = ("digest",)
     list_display = (
         "name",

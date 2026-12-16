@@ -20,6 +20,8 @@
   --bad: #a8241c; --bad-bg: #fbe6e4; --bad-fill: #a8241c;
   --warn: #8a5600; --warn-bg: #fbefd5; --warn-fill: #8a5600;
   --run: #1f4fb8; --run-bg: #e4ebfb; --idle: #536173; --idle-bg: #e7ebef;
+  /* GitHub's own state-label colours (Primer: bgColor-open/done/closed/neutral-emphasis), for its pull request states */
+  --gh-open: #1f883d; --gh-merged: #8250df; --gh-closed: #cf222e; --gh-draft: #59636e;
   --syn-kw: #a3195b; --syn-type: #0b5c7a; --syn-str: #8a4b00; --syn-com: #5f6b7a; --syn-num: #1f4fb8; --syn-fn: #5a3fa0; --syn-attr: #a3195b;
   --sans: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Atkinson Hyperlegible Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -37,6 +39,7 @@
   --bad: #f28d83; --bad-bg: #3a1815; --bad-fill: #b83228;
   --warn: #e3b457; --warn-bg: #33270d; --warn-fill: #8f5e0b;
   --run: #8cadff; --run-bg: #17244a; --idle: #9aa7b6; --idle-bg: #222b35;
+  --gh-open: #238636; --gh-merged: #8957e5; --gh-closed: #da3633; --gh-draft: #656c76;
   --syn-kw: #ff7ab2; --syn-type: #6cc0dd; --syn-str: #e3b457; --syn-com: #8b98a8; --syn-num: #8cadff; --syn-fn: #c4a7ff; --syn-attr: #ff7ab2; color-scheme: dark } }
 :root[data-theme="dark"] {
   --night: #1c2633; --night-ink: #eef2f6; --night-muted: #9fadbd; --night-accent: #7cc4de;
@@ -47,6 +50,7 @@
   --bad: #f28d83; --bad-bg: #3a1815; --bad-fill: #b83228;
   --warn: #e3b457; --warn-bg: #33270d; --warn-fill: #8f5e0b;
   --run: #8cadff; --run-bg: #17244a; --idle: #9aa7b6; --idle-bg: #222b35;
+  --gh-open: #238636; --gh-merged: #8957e5; --gh-closed: #da3633; --gh-draft: #656c76;
   --syn-kw: #ff7ab2; --syn-type: #6cc0dd; --syn-str: #e3b457; --syn-com: #8b98a8; --syn-num: #8cadff; --syn-fn: #c4a7ff; --syn-attr: #ff7ab2; color-scheme: dark }
 
 /* Base */
@@ -113,6 +117,7 @@ ul.plain { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-di
 .btn.danger { background: transparent; color: var(--bad); border-color: var(--bad); }
 .btn[disabled] { opacity: 0.5; cursor: not-allowed; filter: none; }
 .linkbtn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 0.16em; }
+.linkbtn[disabled] { opacity: 0.5; cursor: not-allowed; }
 select, input[type="text"], input[type="url"], input[type="number"], textarea { font: 400 14px/1.4 var(--sans); color: var(--ink); background: var(--surface);
   border: 1px solid var(--line-strong); border-radius: 5px; padding: 7px 10px; max-width: 100%; }
 label { font-weight: 600; }
@@ -517,8 +522,14 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .facts > * { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .facts > *::before { content: ""; align-self: center; width: 1px; height: 14px; margin: 0 6px 0 12px; background: var(--line-strong); }
 .facts .mono { color: var(--ink); font-size: 13.5px; }
-.pr-pin-titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pr-pin-titlerow .tag { line-height: 18px; }
+/* The state leads the title, as large as GitHub's and in its colours; the title wraps beside it */
+.pr-pin-titlerow { display: flex; align-items: flex-start; gap: 6px 12px; }
+.pr-pin-title { flex: 0 1 auto; min-width: 0; margin-top: 1px; }
+.pr-pin-titlerow .tag { flex: none; margin-top: 6px; line-height: 18px; }
+.pr-state { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 14px 0 12px;
+  border: 1px solid transparent; border-radius: 999px; background: var(--gh-open); color: #ffffff; font: 600 15px/1 var(--sans); white-space: nowrap; }
+.pr-state .ico { fill: currentColor; }
+.pr-state-merged { background: var(--gh-merged); } .pr-state-closed { background: var(--gh-closed); } .pr-state-draft { background: var(--gh-draft); }
 .pr-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-top: 6px; border-bottom: 1px solid var(--line); }
 .pr-tabs { display: flex; gap: 0 24px; font-weight: 600; }
 .pr-github { margin-left: auto; font-size: 14px; }
@@ -529,6 +540,11 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .pr-layout [id], #run { scroll-margin-top: calc(var(--head-h, 52px) + var(--pin-h, 120px) + 12px); }
 @media (max-width: 760px) {
   .pr-pin-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 20px; }
+  .pr-pin-titlerow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
+  .pr-pin-title { margin-top: 0; }
+  .pr-pin-titlerow .tag { grid-column: 2; justify-self: start; margin-top: 0; }
+  .pr-state { height: 26px; gap: 4px; padding: 0 10px 0 8px; font-size: 13px; }
+  .pr-state .ico { width: 14px; height: 14px; }
   .pr-pin-facts { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
 }
 

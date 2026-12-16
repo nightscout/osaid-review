@@ -20,12 +20,16 @@ class Action:
 
 
 def applicable(project: Project, member: Member) -> list[Strategy]:
-    """The project's strategies that apply to a repository in this role. A fork counts as the
-    repository it was forked from. None in a fork that is only shown because its owner may use
-    osaid-review (Member.forks_off): the project takes no forks."""
+    """The project's strategies that apply to a repository in this role, of those the person may
+    see (accounts.repo_access). A fork counts as the repository it was forked from. None in a
+    fork that is only shown because its owner may use osaid-review (Member.forks_off): the
+    project takes no forks."""
     if member.forks_off:
         return []
-    return [s for s in project.strategies if s.applies_to(member.counts_as, member.role)]
+    from accounts import repo_access
+
+    shown = repo_access.current().strategies(project)
+    return [s for s in shown if s.applies_to(member.counts_as, member.role)]
 
 
 def forks_off_reason(*projects: Project) -> str:

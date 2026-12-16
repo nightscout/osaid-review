@@ -12,11 +12,18 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import ALL, Fact, Installation
 
 _HOME_FACT = "home_reads_public:"
+_PRIVACY_FACT = "repo_privacy:"
+
+# What repo_privacy answers
+PUBLIC = "public"
+PRIVATE = "private"
+UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True)
@@ -25,6 +32,8 @@ class Snapshot:
 
     installations: tuple[Installation, ...]
     home_reads_public: frozenset[str]  # the connections whose home installation reads public
+    # connection -> {"public": [...], "private": [...]}, lower-cased names (save_repo_privacy)
+    repo_privacy: dict | None = None
 
 
 _held: ContextVar[Snapshot | None] = ContextVar("housekeeping_snapshot", default=None)
@@ -32,12 +41,23 @@ _held: ContextVar[Snapshot | None] = ContextVar("housekeeping_snapshot", default
 
 def snapshot() -> Snapshot:
     """What housekeeping has saved, read now (two queries)."""
-    facts = Fact.objects.filter(name__startswith=_HOME_FACT).values_list("name", "value")
+    facts = list(
+        Fact.objects.filter(
+            Q(name__startswith=_HOME_FACT) | Q(name__startswith=_PRIVACY_FACT)
+        ).values_list("name", "value")
+    )
     return Snapshot(
         installations=tuple(Installation.objects.all()),
         home_reads_public=frozenset(
-            name.removeprefix(_HOME_FACT) for name, value in facts if value is True
+            name.removeprefix(_HOME_FACT)
+            for name, value in facts
+            if name.startswith(_HOME_FACT) and value is True
         ),
+        repo_privacy={
+            name.removeprefix(_PRIVACY_FACT): value
+            for name, value in facts
+            if name.startswith(_PRIVACY_FACT)
+        },
     )
 
 
@@ -87,6 +107,15 @@ def installed_accounts(connection: str) -> list[str]:
     )
 
 
+def installation_ids(connection: str) -> list[int]:
+    """The connection's installations, as the installations step last saved them."""
+    return list(
+        Installation.objects.filter(connection=connection)
+        .order_by("installation_id")
+        .values_list("installation_id", flat=True)
+    )
+
+
 def home_reads_public(connection: str) -> bool:
     held = _held.get()
     if held is not None:
@@ -117,6 +146,42 @@ def save_installations(connection: str, found: list[dict]) -> int:
         Installation.objects.filter(connection=connection).delete()
         Installation.objects.bulk_create(rows)
     return len(rows)
+
+
+def _privacy_lists(connection: str) -> dict:
+    held = _held.get()
+    if held is not None and held.repo_privacy is not None:
+        value = held.repo_privacy.get(connection)
+    else:
+        fact = Fact.objects.filter(name=f"{_PRIVACY_FACT}{connection}").first()
+        value = fact.value if fact is not None else None
+    return value if isinstance(value, dict) else {}
+
+
+def repo_privacy(connection: str, full_name: str) -> str:
+    """Whether the repository is public or private, as the connection's installations listed it
+    at the last housekeeping run (save_repo_privacy): PUBLIC, PRIVATE, or UNKNOWN for one they did
+    not list (not installed there, or new since). Only an installation's own listing says it:
+    nothing here is ever asked of GitHub."""
+    lists = _privacy_lists(connection)
+    name = full_name.lower()
+    if name in (lists.get("private") or ()):
+        return PRIVATE
+    if name in (lists.get("public") or ()):
+        return PUBLIC
+    return UNKNOWN
+
+
+def save_repo_privacy(connection: str, found: dict[str, bool]) -> tuple[int, int]:
+    """Keep which repositories the connection's installations cover are private and which are
+    public (`found`: lower-cased name to private). Returns how many of each."""
+    private = sorted(name for name, hidden in found.items() if hidden)
+    public = sorted(name for name, hidden in found.items() if not hidden)
+    Fact.objects.update_or_create(
+        name=f"{_PRIVACY_FACT}{connection}",
+        defaults={"value": {"private": private, "public": public}, "checked_at": timezone.now()},
+    )
+    return len(private), len(public)
 
 
 def save_home_reads_public(connection: str, reads: bool) -> None:
