@@ -56,7 +56,9 @@ opens the same thing (`webapp/pulls/github_paths.py`), signing you in first if n
 | `/<owner>/<repo>/pulls`, `/<owner>/<repo>` | `/all/?repo=<owner>/<repo>` |
 
 A pull request opens as a pasted link does in the search box: a fork through its project, in
-GitHub's case for the names. On a list, GitHub's `?q=` words `author:@me` (or your own login),
+GitHub's case for the names. A public fork in a project that takes no forks (Trio) opens too
+when its owner can use osaid-review, with no test offered on it
+([adding a project](docs/adding-a-project.md#forks-and-private-repositories)). On a list, GitHub's `?q=` words `author:@me` (or your own login),
 `draft:false` and `sort:updated-asc` become the list's Mine, Hide drafts and oldest-first; other
 words are left out. Something the app cannot show (a repository no project lists, one it cannot
 read, a pull request that is not there) is a 404 saying why, with a link to the same address on

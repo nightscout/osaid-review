@@ -128,8 +128,10 @@ def test_a_pull_request_in_a_repository_of_no_project_is_not_found(local_client,
     assert local_client.get("/pr/nobody/nothing/1/").status_code == 404
     assert local_client.get("/pr/example-dev/private-kit/1/").status_code == 404  # unreadable
     assert local_client.get("/pr/nightscout/Trio/424242/").status_code == 404  # no such number
-    # a fork of a project's repository belongs to it only where the project takes forks
-    assert local_client.get("/pr/example-dev/Trio/12/").status_code == 404
+    # a fork of a project's repository belongs to it only where the project takes forks; one in
+    # a project that takes none opens only when its owner can use osaid-review, as example-dev
+    # can (test_fork_by_address)
+    assert local_client.get("/pr/example-dev/Trio/12/").status_code == 200
 
 
 def test_the_pull_request_is_fetched_once_and_saved_then_read_again_when_old(

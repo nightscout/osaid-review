@@ -97,6 +97,30 @@ def shipped_data() -> dict:
         return tomllib.load(handle)
 
 
+STRANGER_FORK = "no-access-example/Trio"  # its owner passes no project's rule
+
+
+def with_stranger_fork(data: dict) -> dict:
+    """The data with a public fork of nightscout/Trio owned by no-access-example (who passes no
+    project's rule, so may not use osaid-review), and an open pull request in it, #5."""
+    fork = {"full_name": STRANGER_FORK, "id": 1000090, "default_branch": "main"}
+    data["repos"].append({**fork, "parent": "nightscout/Trio"})
+    data["pulls"].append(
+        {
+            "repo": STRANGER_FORK,
+            "number": 5,
+            "title": "A bigger bolus button",
+            "body": "An experiment in a fork.",
+            "author": "no-access-example",
+            "association": "OWNER",
+            "head_ref": "bigger-button",
+            "base_ref": "main",
+            "updated_hours_ago": 3,
+        }
+    )
+    return data
+
+
 def local_identities() -> dict[str, Identity]:
     return {
         user.login: Identity(teams=set(user.teams), permissions=dict(user.permissions))

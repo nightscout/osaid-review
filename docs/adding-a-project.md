@@ -49,7 +49,13 @@ their own fork.
 ## Forks and private repositories
 
 - `forks = false` turns off testing pull requests that live in forks. Leave it off for a project
-  until its strategy is known to build such a pull request (Trio, for now).
+  until its strategy is known to build such a pull request (Trio, for now). Such a pull request
+  is still shown by its address (a pasted link, GitHub's address on this server, or `/pr/...`)
+  when its fork is public and the fork's owner can use osaid-review themselves (they pass one
+  project's rule, or an administrator's grant), with no test, autofill or agentic review offered
+  on it. The lists and the API leave it out. The owner's rules are checked without their own
+  GitHub sign-in, as for an API token: a team always, a repository permission only where the
+  GitHub App is installed on that repository.
 - A private repository is listed only once osaid-review is installed on it, and tested only if a
   strategy's `can_read_private` names it. See `adding-a-strategy.md`.
 - A private repository is seen only by people GitHub lets read it: for anyone else it is not

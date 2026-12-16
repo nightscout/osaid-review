@@ -46,6 +46,7 @@ from . import (
     tabstates,
     timeline,
 )
+from .access import forks_off_reason
 from .checks import summarise
 from .membership import Resolution
 from .models import PullRequest
@@ -433,6 +434,9 @@ def render_pull(
             blocked = autofill_offer.used_up(request.user)
     data = PullData(pr)
     context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
+    forks_off = ""
+    if resolution.forks_off:  # a fork only shown: why there is no test, rather than "none set up"
+        forks_off = forks_off_reason(*(registry.project(k) for k in resolution.project_keys))
     context.update(
         {
             **rail_context(request, pr, data, context),
@@ -440,6 +444,7 @@ def render_pull(
             "choices": choices,
             "autofill_blocked": blocked,
             "error": error,
+            "forks_off": forks_off,
         }
     )
     return render(request, "pulls/pr_testing.html", context, status=status)

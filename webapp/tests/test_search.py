@@ -11,11 +11,13 @@ from pulls.views import PULL_LINK
 from tests.follow_helpers import make_pull
 from tests.pulls_helpers import (
     FORKS_ON,
+    STRANGER_FORK,
     WITH_ALL_STRATEGIES,
     Spy,
     body,
     gateway_from,
     shipped_data,
+    with_stranger_fork,
 )
 
 GOOD = "https://github.com/example-dev/Trio/pull/12"
@@ -183,17 +185,19 @@ def test_a_repository_in_no_project_is_refused_with_the_reason(local_client, spy
     assert not PullRequest.objects.filter(number=1).exists()
 
 
-def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(local_client, spy):
-    # shipped config: Trio takes no forks. "Not a fork of one" would be false here.
-    html = results(local_client, GOOD)
+def test_a_fork_of_a_project_that_takes_no_forks_is_refused_with_that_reason(
+    local_client, use_gateway
+):
+    # shipped config: Trio takes no forks, and this fork's owner cannot use osaid-review (one
+    # whose owner can opens: test_fork_by_address). "Not a fork of one" would be false here.
+    use_gateway(gateway_from(with_stranger_fork(shipped_data())))
+    html = results(local_client, f"https://github.com/{STRANGER_FORK}/pull/5")
     assert (
-        "This is example-dev&#x27;s fork of nightscout/Trio. Pull requests in forks of Trio "
+        "This is no-access-example&#x27;s fork of nightscout/Trio. Pull requests in forks of Trio "
         "are not offered" in html
     )
     assert "is not a fork of one" not in html
-    assert not PullRequest.objects.filter(
-        number=12, repository__full_name="example-dev/Trio"
-    ).exists()
+    assert not PullRequest.objects.filter(repository__full_name=STRANGER_FORK).exists()
 
 
 def test_a_repository_osaid_review_cannot_read_gets_the_install_message(local_client, spy):

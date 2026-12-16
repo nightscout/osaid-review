@@ -1,10 +1,10 @@
 """Who may ask for an agentic review, and asking for one.
 
-A review is offered on any open pull request that a project lists, to a person who may start that
-project's tests (their access decision for it, as the testing tab reads it), on a server with a
-model backend (the same as Autofill's). Each person has DAILY_LIMIT a day. There is one review per
-pull request and head commit: asking again shows the one there is (a failed one may be asked for
-again; one auto-run skipped is started).
+A review is offered on any open pull request that a project lists (not in a fork it only shows,
+Member.forks_off), to a person who may start that project's tests (their access decision for it,
+as the testing tab reads it), on a server with a model backend (the same as Autofill's). Each
+person has DAILY_LIMIT a day. There is one review per pull request and head commit: asking again
+shows the one there is (a failed one may be asked for again; one auto-run skipped is started).
 
 `request` is the one function that asks for one, so a page and anything else that starts reviews
 apply the same checks; every request and refusal is in the audit log.
@@ -29,6 +29,7 @@ CLOSED = "This pull request is closed."
 OFF = "Agentic review is not available on this server."
 UNKNOWN = "No project lists this pull request's repository."
 CANNOT = "Agentic review is for people who can start this project's tests."
+FORKS_OFF = "Agentic review is not offered on pull requests in forks of this project."
 
 
 def project_for(resolution, asked: str) -> str:
@@ -48,6 +49,8 @@ def refusal(request: HttpRequest, pr, resolution, project_key: str) -> str:
         return OFF
     if not project_key or project_key not in resolution.project_keys:
         return UNKNOWN
+    if resolution.member(project_key).forks_off:  # a fork only shown (pulls.lookup)
+        return FORKS_OFF
     decision = project_decisions(request).get(project_key)
     if decision is None or not decision.allowed:
         return CANNOT

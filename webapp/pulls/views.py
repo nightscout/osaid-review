@@ -17,7 +17,7 @@ from hometabs.layout import ALL, MINE, group_id
 from hometabs.store import layout_for
 from registry import describe, get_registry, repo_names
 
-from . import background, listing, repositories, sync, text
+from . import background, listing, lookup, repositories, sync, text
 from .listing import Filters, make_row
 from .membership import Listings, Resolution, listings_for, resolve
 from .models import PullRequest
@@ -313,24 +313,30 @@ class OpenError:
 
 def _outside(request: HttpRequest, resolution: Resolution, gateway) -> OpenError:
     """The refusal for a repository that belongs to no project. A fork of a project's repository
-    whose project does not take forks gets its own sentence: "not a fork of one" would be false."""
-    if resolution.fork and resolution.parent:
+    whose project does not take forks gets its own sentence: "not a fork of one" would be false.
+    Such a fork opens only when its owner may use osaid-review (lookup.shown_by_address), which
+    the sentence says too: this one's owner may not, or it is private."""
+    ancestor = resolution.ancestor or resolution.parent
+    if resolution.fork and ancestor:
         registry = get_registry()
-        for member in listings_for(request, gateway=gateway).listing(resolution.parent):
+        for member in listings_for(request, gateway=gateway).listing(ancestor):
             project = registry.project(member.project)
             if not project.forks:
                 return OpenError(
                     "forks_off",
                     f"This is {repo_names.fork_phrase(resolution.repo, resolution.parent)} of "
                     f"{resolution.parent}. Pull requests in forks of "
-                    f"{project.name} are not offered for testing here.",
+                    f"{project.name} are not offered for testing here, and open here only in "
+                    "a public fork whose owner can use osaid-review.",
                 )
     return OpenError("outside", "")
 
 
 def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | OpenError:
     """Open a pull request from a pasted link, or say why not. The link is matched against one
-    strict pattern before anything is asked of GitHub."""
+    strict pattern before anything is asked of GitHub. A fork in a project that takes no forks
+    opens as its pages do (lookup.shown_by_address): when it is public and its owner may use
+    osaid-review."""
     match = PULL_LINK.fullmatch(link) if len(link) <= MAX_LINK_LENGTH else None
     if match is None:
         return OpenError(
@@ -346,9 +352,11 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
     if viewer.name_hidden(f"{owner}/{name}"):
         return OpenError("unreadable", "")
     try:
-        resolution = resolve(f"{owner}/{name}", gateway=gateway)
+        listings = Listings.load(gateway=gateway)
+        resolution = resolve(f"{owner}/{name}", listings=listings, gateway=gateway)
         if not resolution.readable or viewer.name_hidden(resolution.repo):
             return OpenError("unreadable", "")
+        resolution = lookup.shown_by_address(resolution, listings, gateway)
         if not viewer.members(resolution.members):
             return _outside(request, resolution, gateway)
         pr = repositories.saved_pull(resolution.repo, number)
