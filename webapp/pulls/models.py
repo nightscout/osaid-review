@@ -197,6 +197,16 @@ class PullRequest(models.Model):
         return self.state == "open"
 
     @property
+    def shown_state(self) -> str:
+        """The one state GitHub's label shows: "merged", "closed", "draft" or "open". A closed
+        draft is "closed", as on GitHub."""
+        if self.merged:
+            return "merged"
+        if not self.is_open:
+            return "closed"
+        return "draft" if self.draft else "open"
+
+    @property
     def facts_current(self) -> bool:
         """Whether the saved facts are about the commit the pull request is at now."""
         return self.facts_at is not None and self.facts_sha == self.head_sha
