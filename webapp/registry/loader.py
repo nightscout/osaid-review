@@ -41,6 +41,7 @@ from .model import (
     Project,
     Registry,
     ReviewSettings,
+    RunCommentSettings,
     Runner,
     Strategy,
 )
@@ -48,7 +49,7 @@ from .model import (
 TEAM_PATTERN = REPO_PATTERN  # org/slug looks like owner/name
 
 TOP_KEYS = {"connections", "projects"}
-CONNECTION_KEYS = {"default", "description"}
+CONNECTION_KEYS = {"default", "description", "comments"}
 PROJECT_KEYS = {
     "name",
     "access",
@@ -60,7 +61,10 @@ PROJECT_KEYS = {
     "test_paths",
     "strategies",
     "review",
+    "run_comments",
 }
+RUN_COMMENT_KEYS = {"post", "inline_images"}
+OWNER_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 REVIEW_KEYS = {"preset", "auto", "comment"}
 PRESET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 RULE_KEYS = {"team", "permission", "repo"}
@@ -277,12 +281,23 @@ def _connections(p: _Problems, raw: object) -> tuple[Connection, ...]:
         if not isinstance(description, str):
             p.add(f"{location}.description", "must be a string")
             description = ""
-        found.append(Connection(name, _get_bool(p, body, location, "default", False), description))
+        default = _get_bool(p, body, location, "default", False)
+        comments = _get_bool(p, body, location, "comments", False)
+        if default and comments:
+            p.add(
+                location,
+                "the default connection signs people in and only reads; comments = true is for "
+                "a separate bot App",
+            )
+        found.append(Connection(name, default, description, comments))
     defaults = [c.name for c in found if c.default]
     if len(defaults) != 1:
         p.add(
             "connections", f"exactly one connection must have default = true, found {len(defaults)}"
         )
+    commenters = [c.name for c in found if c.comments]
+    if len(commenters) > 1:
+        p.add("connections", f"at most one connection may have comments = true, found {commenters}")
     return tuple(found)
 
 
@@ -373,6 +388,24 @@ def _review(p: _Problems, table: Mapping[str, Any], location: str) -> ReviewSett
     )
 
 
+def _run_comments(p: _Problems, table: Mapping[str, Any], location: str) -> RunCommentSettings:
+    """The project's [run_comments] table (runs/comment.py)."""
+    if "run_comments" not in table:
+        return RunCommentSettings()
+    where = f"{location}.run_comments"
+    body = _table(p, table["run_comments"], where)
+    if body is None:
+        return RunCommentSettings()
+    _check_keys(p, body, where, RUN_COMMENT_KEYS)
+    owners = _str_list(
+        p, body, where, "inline_images", pattern=OWNER_PATTERN, what="a GitHub account name"
+    )
+    return RunCommentSettings(
+        post=_get_bool(p, body, where, "post", False),
+        inline_images=tuple(owner.lower() for owner in owners),
+    )
+
+
 def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) -> Project | None:
     location = f"projects.{key}"
     if not KEY_PATTERN.fullmatch(key):
@@ -396,6 +429,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
     forks = _get_bool(p, table, location, "forks", True)
     test_paths = _test_paths(p, table, location)
     review = _review(p, table, location)
+    run_comments = _run_comments(p, table, location)
     strategies: list[Strategy] = []
     raw_strategies = table.get("strategies", {})
     strategies_at = f"{location}.strategies"
@@ -420,6 +454,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
         tuple(strategies),
         test_paths,
         review,
+        run_comments,
     )
 
 
@@ -874,7 +909,8 @@ def _show_if(p, raw, location, own_input, by_input) -> Mapping[str, tuple[Any, .
 def _build(data: dict[str, Any], p: _Problems) -> Registry | None:
     _check_keys(p, data, "", TOP_KEYS, noun="table")
     connections = _connections(p, data.get("connections", {}))
-    connection_names = {c.name for c in connections}
+    # the bot App that comments is looked up per repository, so no strategy may start runs with it
+    connection_names = {c.name for c in connections if not c.comments}
     projects: list[Project] = []
     raw_projects = _table(p, data.get("projects", {}), "projects")
     for key, body in (raw_projects or {}).items():

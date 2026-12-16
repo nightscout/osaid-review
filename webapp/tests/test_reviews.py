@@ -782,11 +782,11 @@ def _done_review(**fields):
 def test_the_app_posts_the_review_only_where_asked_and_allowed(
     trio_comments, monkeypatch, settings
 ):
-    from github import apps
+    from github import commenter
 
     settings.LOCAL_MODE = None
     app = FakeApp()
-    monkeypatch.setattr(apps, "default_app", lambda: app)
+    monkeypatch.setattr(commenter, "bot_app", lambda: app)
     review = _done_review()
     comment.post(review, "https://review.example/pr/x/review/")
     review.refresh_from_db()
@@ -808,29 +808,45 @@ def test_the_app_posts_the_review_only_where_asked_and_allowed(
 
 @pytest.mark.django_db
 def test_a_refused_comment_is_said_and_the_review_stands(trio_comments, monkeypatch, settings):
-    from github import apps
+    from github import commenter
 
     settings.LOCAL_MODE = None
-    monkeypatch.setattr(apps, "default_app", lambda: FakeApp(status=403))
+    monkeypatch.setattr(commenter, "bot_app", lambda: FakeApp(status=403))
     review = _done_review()
     comment.post(review)
     review.refresh_from_db()
     assert review.comment_error == comment.REFUSED and review.status == tasks.SUCCEEDED
-    monkeypatch.setattr(apps, "default_app", lambda: FakeApp(issued=None))
+    monkeypatch.setattr(commenter, "bot_app", lambda: FakeApp(issued=None))
     other = _done_review(head_sha="d" * 40)
     comment.post(other)
     other.refresh_from_db()
     assert other.comment_error == comment.NOT_INSTALLED
+    monkeypatch.setattr(commenter, "bot_app", lambda: None)
+    third = _done_review(head_sha="e" * 40)
+    comment.post(third)
+    third.refresh_from_db()
+    assert third.comment_error == comment.NO_BOT
 
 
 @pytest.mark.django_db
-def test_no_comment_where_the_project_does_not_allow_it_or_in_local_mode(monkeypatch, settings):
-    from github import apps
+def test_no_comment_where_the_project_does_not_allow_it_or_in_local_mode(
+    use_registry, monkeypatch, settings
+):
+    from github import commenter
 
+    registry = get_registry()
+    use_registry(
+        replace(
+            registry,
+            projects=tuple(
+                replace(p, review=replace(p.review, comment=False)) for p in registry.projects
+            ),
+        )
+    )
     app = FakeApp()
-    monkeypatch.setattr(apps, "default_app", lambda: app)
+    monkeypatch.setattr(commenter, "bot_app", lambda: app)
     settings.LOCAL_MODE = None
-    review = _done_review()  # Trio, as shipped: comment = false
+    review = _done_review()  # comment = false
     comment.post(review)
     assert app.sent == []
     assert AgenticReview.objects.get(pk=review.pk).comment_error == ""

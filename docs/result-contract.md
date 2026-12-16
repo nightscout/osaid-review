@@ -17,7 +17,7 @@ and, optionally, the files it names.
 | `summary` | Plain text, up to 10,000 characters. Shown escaped, as written. |
 | `tested` | The repositories and exact commits the run used. An entry that is not `owner/name` plus a full 40-digit sha is dropped. At most 20. |
 | `report` | The name of an HTML file in the same artifact. |
-| `comment` | The name of a text or markdown file in the same artifact, offered for copying into a pull request. |
+| `comment` | The name of a text or markdown file in the same artifact, offered for copying into a pull request, and for posting on it as the bot where the project allows it (below). |
 
 Every key but `schema` is optional. `report` and `comment` are plain file names: letters,
 digits, `.`, `_` and `-`, no `/`, no `..`. Anything else is ignored. Whatever is left out, or
@@ -35,6 +35,17 @@ The summary and comment are untrusted text: shown escaped, never as HTML. The re
 untrusted HTML. It is served from its own address with a `sandbox` Content-Security-Policy
 and shown in a sandboxed frame without scripts, so write it self-contained: inline CSS, images
 as `data:` URIs, no scripts, no external requests. They will not run or load.
+
+### Posting the comment
+
+A project with `[projects.<key>.run_comments] post = true` offers **Post on the pull request**
+on a finished, successful run whose comment is shown, to a person who may start that project's
+tests (GitHub is asked again before it posts). The bot App posts it once, with three changes:
+@mentions are broken; images are left out, keeping their captions, unless the pull request's
+account is in `inline_images` (screenshots a test uploads to a private repository show as broken
+images to everyone else); and a closing line names who asked for it and links the run. The run's
+page then links the comment. Every post and refusal is in the audit log, as `run_comment` and
+`comment_refused`.
 
 ## Writing it from GitHub Actions
 

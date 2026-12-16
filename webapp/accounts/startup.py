@@ -20,6 +20,18 @@ def problems() -> list[str]:
     found: list[str] = []
     registry = get_registry()
     for connection in registry.connections:
+        if connection.comments:
+            # The bot App is optional: without it nothing is posted, and each place a comment is
+            # asked for says so. Half set up is a mistake, though.
+            missing = apps.missing_variables(connection.name)
+            if len(missing) == 1:
+                found.append(f"the connection {connection.name!r} needs {missing[0]}")
+            elif not missing:
+                try:
+                    apps.credentials(connection.name)
+                except ImproperlyConfigured as error:
+                    found.append(str(error).rstrip("."))
+            continue
         missing = apps.missing_variables(connection.name, installation=not connection.default)
         if missing:
             found.append(

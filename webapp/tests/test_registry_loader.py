@@ -465,3 +465,17 @@ def test_a_choice_left_out_for_a_repository_moves_its_default_to_the_first_one_o
     assert [c.value for c in pump.visible_choices("example-org/demo", "root")] == ["a"]
     assert pump.default_for("example-org/demo", "root") == "a"
     assert pump.default == "a"  # what the backend assumes when nothing is sent
+
+
+def test_the_comment_bot_is_never_a_strategys_connection():
+    github = (
+        'driver = "fake"',
+        'driver = "github_workflow"\nconnection = "bot"\nrepo = "o/r"\nworkflow = "w.yml"\n'
+        'ref = "main"\njob = "j"',
+    )
+    bot = (
+        "[connections.other-app]\n",
+        "[connections.other-app]\n\n[connections.bot]\ncomments = true\n",
+    )
+    assert "bot" in bad(github, bot)
+    assert load_text(BASE.replace(*bot)).comment_connection.name == "bot"

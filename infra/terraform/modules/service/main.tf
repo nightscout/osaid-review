@@ -107,13 +107,16 @@ locals {
     # The connections of webapp/config/projects.toml: App A (nightscout) signs people in and
     # reads; App B (trio-harness) starts runs on the harness repositories in jwoglom's account,
     # and the same App B (nocturne-harness) on nightscout/nocturne-test-harness, from its
-    # installation in nightscout: one App, two installations, so two connections
+    # installation in nightscout: one App, two installations, so two connections. App C
+    # (osaid-review-bot) posts comments on pull requests: looked up per repository, so it has no
+    # installation ID, and optional: without it nothing is posted
     CONN_NIGHTSCOUT_APP_ID                = var.conn_nightscout_app_id
     CONN_NIGHTSCOUT_INSTALLATION_ID       = var.conn_nightscout_installation_id
     CONN_TRIO_HARNESS_APP_ID              = var.conn_trio_harness_app_id
     CONN_TRIO_HARNESS_INSTALLATION_ID     = var.conn_trio_harness_installation_id
     CONN_NOCTURNE_HARNESS_APP_ID          = var.conn_trio_harness_app_id
     CONN_NOCTURNE_HARNESS_INSTALLATION_ID = var.conn_nocturne_harness_installation_id
+    CONN_OSAID_REVIEW_BOT_APP_ID          = var.conn_osaid_review_bot_app_id
     GITHUB_APP_CLIENT_ID                  = var.github_app_client_id
     GITHUB_APP_SLUG                       = var.github_app_slug
     ACCESS_PERMISSION_VIA_USER_TOKEN      = tostring(var.access_permission_via_user_token)
@@ -137,6 +140,7 @@ locals {
     CONN_NIGHTSCOUT_PRIVATE_KEY       = var.conn_nightscout_private_key
     CONN_TRIO_HARNESS_PRIVATE_KEY     = var.conn_trio_harness_private_key
     CONN_NOCTURNE_HARNESS_PRIVATE_KEY = var.conn_trio_harness_private_key # the same App B
+    CONN_OSAID_REVIEW_BOT_PRIVATE_KEY = var.conn_osaid_review_bot_private_key
     GITHUB_APP_CLIENT_SECRET          = var.github_app_client_secret
     GITHUB_READ_TOKEN                 = var.github_read_token
     CLAUDE_CODE_OAUTH_TOKEN           = var.claude_code_oauth_token

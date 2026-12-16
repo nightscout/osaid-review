@@ -187,6 +187,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 - [ ] Results expired: #6. Report too large: #13.
 - [ ] Strategy gives no verdict: #16. Strategy retired: #15, #16 (and #5, #8, #9, #10 in the shipped configuration).
 - [ ] Copy puts the comment text on the clipboard (it selects the text when the browser refuses).
+- [ ] Post on the pull request asks first, then says that this server does not post as the bot.
 - [ ] "Test again with these options" fills the form on the test's own page and still goes through Confirm.
 
 **Runs** (`/runs/`) and **Test strategies** (`/strategies/`)

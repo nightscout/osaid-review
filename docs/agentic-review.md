@@ -110,13 +110,13 @@ run.
   - A review still pending after its whole budget fails.
 - **A comment on the pull request** is off unless the project allows it
   (`[projects.<key>.review] comment = true`) and the person asking ticks the box. The app posts it
-  with the GitHub App's installation on that repository, after the review is saved; the model never
-  has a token or a tool that writes. @mentions in it are broken, so it pings nobody. Auto-run reviews
-  never post.
+  as the bot App, `osaid-review-bot[bot]` (the connection with `comments = true`,
+  [deployment](deployment.md#app-c-osaid-review-bot)), with its installation on that repository,
+  after the review is saved; the model never has a token or a tool that writes. @mentions in it are
+  broken, so it pings nobody. Auto-run reviews never post.
 
-  App A has **Pull requests: Read-only** today, so GitHub refuses the comment. The refusal is shown
-  on the review, and the review stands. Posting needs **Pull requests: Read and write** on App A (or
-  Issues: Read and write), and each installation accepting the new permission.
+  Where the bot is not set up, or not installed on the pull request's account, nothing is posted:
+  the review says why, and the review stands. App A, which signs people in, stays read-only.
 
 ## Who may ask, and how often
 

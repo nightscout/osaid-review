@@ -69,9 +69,14 @@ def _applies(
 
 @dataclass(frozen=True)
 class Connection:
+    """A GitHub App registered by name. `default` is App A, which signs people in and reads.
+    `comments` is the bot App that posts on pull requests (github/commenter.py): installed in
+    several places and looked up per repository, like App A, and never a strategy's connection."""
+
     name: str
     default: bool = False
     description: str = ""
+    comments: bool = False
 
 
 @dataclass(frozen=True)
@@ -244,6 +249,18 @@ class ReviewSettings:
 
 
 @dataclass(frozen=True)
+class RunCommentSettings:
+    """Posting a finished test run's comment on its pull request (runs/comment.py), as the bot
+    App. `post` offers the button. `inline_images` are the accounts whose pull requests get the
+    comment's screenshots inline: the tests upload them to a private repository, so only
+    its readers can see them, and a pull request elsewhere gets their captions and a link to the
+    run instead. Without a [projects.<key>.run_comments] table: no button."""
+
+    post: bool = False
+    inline_images: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Project:
     key: str
     name: str
@@ -257,6 +274,7 @@ class Project:
     # fnmatch patterns for test files; empty means DEFAULT_TEST_PATHS
     test_paths: tuple[str, ...] = ()
     review: ReviewSettings = ReviewSettings()
+    run_comments: RunCommentSettings = RunCommentSettings()
 
     @property
     def test_patterns(self) -> tuple[str, ...]:
@@ -304,6 +322,11 @@ class Registry:
     @property
     def default_connection(self) -> Connection:
         return next(c for c in self.connections if c.default)
+
+    @property
+    def comment_connection(self) -> Connection | None:
+        """The bot App that posts comments on pull requests, or None where there is none."""
+        return next((c for c in self.connections if c.comments), None)
 
     def projects_for_repo(self, repo: str) -> tuple[Project, ...]:
         """Projects that list `repo` by name. Forks and discovered submodules are resolved

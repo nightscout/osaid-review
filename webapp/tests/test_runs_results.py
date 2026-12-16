@@ -268,7 +268,9 @@ def test_a_works_run_shows_the_verdict_the_sections_and_the_locked_frame(client,
     assert "Tested " not in page and "verdict-foot" not in html
     for heading in ("Summary", "Report", "Comment for the pull request"):
         assert f">{heading}</h3>" in html
-    assert "Nothing is posted to GitHub by this tool." in html
+    # the project allows it, and this person may start its tests: the bot can post it
+    assert "Post on the pull request</button>" in html
+    assert f'action="/runs/{run.pk}/comment/"' in html
     assert 'data-copy="#comment-source"' in html and ">Copy</button>" in html
     assert "Open in a new tab" in html and f'href="/runs/{run.pk}/report"' in html
     frame = re.search(r"<iframe[^>]*>", html).group(0)
@@ -325,9 +327,8 @@ def test_the_comment_is_folded_and_copy_takes_its_full_text_as_written(client, m
     run = stored(me, verdict="works", summary=SUMMARY, comment=COMMENT)
     html = body(client.get(run.path))
     assert 'data-copy="#comment-source"' in html and 'data-copy-shown="#comment-text"' in html
-    folded = _between(
-        html, '<section class="fold-wrap" aria-labelledby="comment-title">', "</section>"
-    )
+    start = '<section class="fold-wrap" id="comment" aria-labelledby="comment-title">'
+    folded = _between(html, start, "</section>")
     assert '<details class="fold">' in folded  # closed
     template = _between(html, '<template id="comment-source">', "</template>")
     # the whole comment, exactly as the strategy wrote it, once the page's own escaping is undone

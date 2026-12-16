@@ -11,5 +11,6 @@ urlpatterns = [
     path("runs/<int:run_id>/", views.run_page, name="run"),
     path("runs/<int:run_id>/status.json", views.run_status, name="run_status"),
     path("runs/<int:run_id>/cancel/", views.run_cancel, name="run_cancel"),
+    path("runs/<int:run_id>/comment/", views.run_comment, name="run_comment"),
     path("runs/<int:run_id>/report", views.run_report, name="run_report"),
 ]

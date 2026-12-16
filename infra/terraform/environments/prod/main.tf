@@ -21,6 +21,8 @@ module "service" {
   conn_trio_harness_installation_id     = var.conn_trio_harness_installation_id
   conn_trio_harness_private_key         = var.conn_trio_harness_private_key
   conn_nocturne_harness_installation_id = var.conn_nocturne_harness_installation_id
+  conn_osaid_review_bot_app_id          = var.conn_osaid_review_bot_app_id
+  conn_osaid_review_bot_private_key     = var.conn_osaid_review_bot_private_key
   github_app_client_id                  = var.github_app_client_id
   github_app_client_secret              = var.github_app_client_secret
   github_app_slug                       = var.github_app_slug

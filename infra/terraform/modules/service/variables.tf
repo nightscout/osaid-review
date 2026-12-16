@@ -152,6 +152,19 @@ variable "conn_trio_harness_private_key" {
   default     = ""
 }
 
+variable "conn_osaid_review_bot_app_id" {
+  description = "CONN_OSAID_REVIEW_BOT_APP_ID: App C, the bot that posts comments on pull requests (optional)."
+  type        = string
+  default     = ""
+}
+
+variable "conn_osaid_review_bot_private_key" {
+  description = "CONN_OSAID_REVIEW_BOT_PRIVATE_KEY: App C's private key, PEM (optional)."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "conn_nocturne_harness_installation_id" {
   description = "CONN_NOCTURNE_HARNESS_INSTALLATION_ID: App B's installation on nightscout/nocturne-test-harness (required). Its App ID and key are App B's."
   type        = string
