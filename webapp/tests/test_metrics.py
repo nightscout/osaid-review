@@ -94,7 +94,7 @@ def test_a_github_path_becomes_an_endpoint_without_names_or_numbers(path, expect
     assert metrics.endpoint(path) == expected
 
 
-def test_a_request_is_counted_by_its_url_pattern_not_its_path(client):
+def test_a_request_is_counted_by_its_url_pattern_not_its_path(client, db):
     before = value("osaid_http_requests_total", method="GET", route="accounts/login/", status="200")
     client.get("/accounts/login/?next=/x")
     assert (

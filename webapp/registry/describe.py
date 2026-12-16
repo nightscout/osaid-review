@@ -1,7 +1,7 @@
 """The registry in words, for the Test strategies page. Plain data out, no HTML: the template
 escapes everything."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -145,13 +145,16 @@ def forks_sentence(project: Project) -> str:
     return f"Pull requests in forks of {which} are not offered for testing."
 
 
-def applies_to_words(project: Project, strategy: Strategy) -> tuple[Part, ...]:
+def applies_to_words(
+    project: Project, strategy: Strategy, shown: Callable[[str], bool] = lambda name: True
+) -> tuple[Part, ...]:
     """Which repositories a strategy applies to, as a sentence whose repositories are named in
-    full, for the page to show as names."""
+    full, for the page to show as names. A repository `shown` says no to is left out."""
     clauses: list[tuple[Part, ...]] = []
-    if strategy.only_repos:
+    only_repos = tuple(repo for repo in strategy.only_repos if shown(repo))
+    if only_repos:
         named: list[Part] = [Part("only ")]
-        for index, repo in enumerate(strategy.only_repos):
+        for index, repo in enumerate(only_repos):
             named += [Part(", ")] if index else []
             named.append(Part(repo, repo))
         clauses.append(tuple(named))
@@ -182,7 +185,7 @@ def gives_words(strategy: Strategy) -> str:
     return " · ".join([_capitalised(words[0]), *words[1:]])
 
 
-def runner_card(runner: Runner) -> RunnerCard:
+def runner_card(runner: Runner, shown: Callable[[str], bool] = lambda name: True) -> RunnerCard:
     # Imported here: the table is filled in by importing the shipped drivers
     import drivers
     from runs.execution import offered
@@ -208,18 +211,20 @@ def runner_card(runner: Runner) -> RunnerCard:
         help=runner.help,
         starts=starts,
         offered=offered(runner),
-        private=listed(runner.can_read_private),
+        private=listed(tuple(name for name in runner.can_read_private if shown(name))),
     )
 
 
-def strategy_card(project: Project, strategy: Strategy) -> StrategyCard:
+def strategy_card(
+    project: Project, strategy: Strategy, shown: Callable[[str], bool] = lambda name: True
+) -> StrategyCard:
     return StrategyCard(
         key=strategy.key,
         label=strategy.label,
         summary=strategy.summary,
-        applies_to=applies_to_words(project, strategy),
+        applies_to=applies_to_words(project, strategy, shown),
         gives=gives_words(strategy),
-        runners=tuple(runner_card(r) for r in strategy.runners),
+        runners=tuple(runner_card(r, shown) for r in strategy.runners),
     )
 
 
@@ -230,9 +235,14 @@ def access_words(decision: Any) -> str:
     return _capitalised(decision.reason) + "." if decision.allowed else decision.reason
 
 
-def project_cards(registry: Registry, decisions: Mapping[str, Any]) -> list[ProjectCard]:
+def project_cards(
+    registry: Registry,
+    decisions: Mapping[str, Any],
+    shown: Callable[[str], bool] = lambda name: True,
+) -> list[ProjectCard]:
     """The cards, with each project's access decision (an object with allowed, reason and
-    cannot_check) for the person looking; a project with none is View only."""
+    cannot_check) for the person looking; a project with none is View only. A repository
+    `shown` says no to (one the person cannot read: accounts.repo_access) is left out."""
     return [
         ProjectCard(
             key=p.key,
@@ -243,10 +253,10 @@ def project_cards(registry: Registry, decisions: Mapping[str, Any]) -> list[Proj
             root=p.root,
             finds_submodules=p.discover == "gitmodules",
             finds_owner=p.root.split("/", 1)[0] if p.discover == "org" else "",
-            extra_repos=listed(p.extra_repos),
+            extra_repos=listed(tuple(name for name in p.extra_repos if shown(name))),
             rules=rule_words(p),
             forks_sentence=forks_sentence(p),
-            strategies=tuple(strategy_card(p, s) for s in p.strategies),
+            strategies=tuple(strategy_card(p, s, shown) for s in p.strategies),
         )
         for p in registry.projects
     ]

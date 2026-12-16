@@ -413,3 +413,58 @@ def test_the_workflow_driver_reaches_its_token_only_through_the_snapshots_connec
     Run.strategy_snapshot = {**Run.strategy_snapshot, "connection": "nightscout"}
     install_token(mocked, 99, "ghs_nightscout")
     assert _Config(Run()).token() == "ghs_nightscout"
+
+
+# ---------------------------------------------------------------- whether a repository is public
+
+
+def test_a_repository_the_app_is_not_installed_on_is_public_to_it(gw, mocked):
+    from github.gateway import PUBLIC
+
+    assert gw.visibility("loopandlearn/LoopKit") == PUBLIC
+    assert not mocked.calls  # nothing is asked of GitHub
+
+
+def test_an_installed_repository_is_what_its_installation_listed(gw, mocked):
+    from github.gateway import PRIVATE, PUBLIC, UNKNOWN
+
+    installed("nightscout", 7)
+    state.save_repo_privacy("nightscout", {"nightscout/secret": True, "nightscout/trio": False})
+    assert gw.visibility("nightscout/Secret") == PRIVATE
+    assert gw.visibility("nightscout/Trio") == PUBLIC
+    assert gw.visibility("nightscout/new-since") == UNKNOWN  # not listed at the last run
+    assert not mocked.calls
+
+
+def test_housekeeping_keeps_each_installations_list_of_private_repositories(gw, mocked):
+    from housekeeping import run as housekeeping_run
+
+    installed("nightscout", 7)
+    install_token(mocked, 7, "ghs_repo")
+    mocked.get(
+        f"{API}/installation/repositories",
+        json={
+            "repositories": [
+                {"full_name": "nightscout/Trio", "private": False},
+                {"full_name": "nightscout/Secret", "private": True},
+                {"full_name": "nightscout/Unsaid"},  # privacy not said: counted private
+            ]
+        },
+    )
+    assert housekeeping_run.repo_privacy() == "nightscout: 2 private, 1 public"
+    assert state.repo_privacy("nightscout", "nightscout/trio") == state.PUBLIC
+    assert state.repo_privacy("nightscout", "nightscout/secret") == state.PRIVATE
+    assert state.repo_privacy("nightscout", "nightscout/unsaid") == state.PRIVATE
+    assert authorizations(mocked, "/installation/repositories") == ["Bearer ghs_repo"]
+
+
+def test_without_an_answer_from_github_housekeeping_keeps_what_it_had(gw, mocked):
+    from housekeeping import run as housekeeping_run
+
+    installed("nightscout", 7)
+    state.save_repo_privacy("nightscout", {"nightscout/secret": True})
+    install_token(mocked, 7, "ghs_repo")
+    mocked.get(f"{API}/installation/repositories", status=502)
+    with pytest.raises(GitHubUnavailable):
+        housekeeping_run.repo_privacy()
+    assert state.repo_privacy("nightscout", "nightscout/secret") == state.PRIVATE

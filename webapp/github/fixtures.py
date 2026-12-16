@@ -27,6 +27,9 @@ from .fixture_pulls import FixturePullReads
 from .gateway import (
     MAX_PARENTS,
     PERMISSION_LEVELS,
+    PRIVATE,
+    PUBLIC,
+    UNKNOWN,
     CannotCheck,
     GitHubUnavailable,
     NotFound,
@@ -252,6 +255,17 @@ class FixtureGateway(FixturePullReads):
             raise NotFound(full_name)
         return repo
 
+    def visibility(self, full_name: str) -> str:
+        """As the live gateway answers: a repository in an organisation the app is not installed
+        in is read with a token for public repositories only, so one these fixtures do not list
+        is public there; elsewhere an unlisted one is unknown."""
+        try:
+            repo = self._repo(full_name)
+        except NotFound:
+            org = full_name.split("/", 1)[0].lower()
+            return UNKNOWN if org in self.installed_orgs else PUBLIC
+        return PRIVATE if repo.info.private else PUBLIC
+
     def _identity(self, login: str) -> Identity:
         for known, identity in self.identities.items():
             if _same(known, login):
@@ -339,4 +353,10 @@ class FixtureGateway(FixturePullReads):
         # A repository's owner is its administrator: this is why a fork gives nothing
         if _same(full_name.split("/", 1)[0], login) and not at_least(level, "admin"):
             level = "admin"
+        # A private fork has its parent's people too, as on GitHub (a public fork does not)
+        repo = self._repos.get(full_name.lower())
+        if repo is not None and repo.info.private and repo.info.parent:
+            inherited = self.repo_permission(repo.info.parent, login, user_token)
+            if at_least(inherited, level) and inherited != level:
+                level = inherited
         return level

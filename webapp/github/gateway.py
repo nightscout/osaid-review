@@ -20,6 +20,12 @@ PERMISSION_LEVELS = ("none", "read", "triage", "write", "maintain", "admin")
 _GITHUB_WORDS = {"pull": "read", "push": "write"}
 
 
+# What Gateway.visibility answers
+PUBLIC = "public"
+PRIVATE = "private"
+UNKNOWN = "unknown"
+
+
 class GitHubError(Exception):
     """Base of what a gateway raises."""
 
@@ -149,6 +155,13 @@ class CoreReads(Protocol):
 
     def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
         """One of PERMISSION_LEVELS."""
+        ...
+
+    def visibility(self, full_name: str) -> str:
+        """Whether the repository is public (PUBLIC), private (PRIVATE), or not known here
+        (UNKNOWN), from what this setup already holds: never asks GitHub. Only a PUBLIC answer
+        lets someone see it without their own read access being checked (accounts.repo_access),
+        so a gateway that cannot be sure answers UNKNOWN."""
         ...
 
 

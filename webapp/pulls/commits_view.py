@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 
 from django.utils import timezone
 
+from accounts import repo_access
 from github.gateway import COMMITTED, Commit
 from runs.models import TestRun
 
@@ -85,7 +86,10 @@ class CommitRow:
 
 def _latest_runs(pr: PullRequest) -> dict[str, TestRun]:
     found: dict[str, TestRun] = {}
-    for run in TestRun.objects.filter(pull_id=pr.pk).select_related("pull"):  # newest first
+    runs = TestRun.objects.filter(pull_id=pr.pk).select_related("pull")
+    for run in repo_access.current().visible(
+        runs, project="project_key", strategy="strategy_key"
+    ):  # newest first
         found.setdefault(run.head_sha_at_request, run)
     return found
 

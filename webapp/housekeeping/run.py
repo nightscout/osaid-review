@@ -8,6 +8,10 @@ not stop the others.
 - installations: every installation of each connection's GitHub App, in one listing per App (and
   the repositories of an installation on selected ones). Where App A is installed decides which
   token reads a repository and how access is checked (github.live.token_for).
+- repo_privacy: which repositories App A's installations cover are private, as each
+  installation lists them. A private one is shown only to people who can read it on GitHub
+  (accounts.repo_access); one App A is not installed on is read with a public-only token, so it is
+  public or not read at all.
 - discovery: each project's found repositories: those its root's `.gitmodules` includes, or
   every repository of its root's owner (pulls.discovery).
 - home_reads_public: whether App A's home installation reads a public repository it is not
@@ -82,6 +86,21 @@ def installations() -> str:
     return "; ".join(found)
 
 
+def repo_privacy() -> str:
+    if not _uses_apps():
+        return "skipped: this setup reads GitHub without the Apps"
+    connection = get_registry().default_connection.name
+    try:
+        app = apps.app_for(connection)
+    except ImproperlyConfigured:
+        return f"{connection}: not configured"
+    found: dict[str, bool] = {}
+    for installation_id in state.installation_ids(connection):
+        found.update(app.installation_privacy(installation_id))
+    private, public = state.save_repo_privacy(connection, found)
+    return f"{connection}: {private} private, {public} public"
+
+
 def discover() -> str:
     gateway = get_gateway()
     found = []
@@ -129,6 +148,7 @@ def sessions() -> str:
 
 STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("installations", installations),
+    ("repo_privacy", repo_privacy),
     ("discovery", discover),
     ("home_reads_public", home_reads_public),
     ("sessions", sessions),

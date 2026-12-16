@@ -13,13 +13,20 @@ from registry import get_registry
 from tests.conftest import make_gateway
 
 TRIO_TEAM = "nightscout/trio-codeowners"
+PRIVATE_REPOS = (
+    "Nascence-Biomed/rockit",
+    "Nascence-Biomed/rockit-interfaces",
+    "Nascence-Biomed/example-archived",
+    "example-org/private-kit",
+)
 
 
 @pytest.fixture
 def people(use_gateway):
     """GitHub lets "boss", "helper" and "someone" in by the first project's team; "outsider"
-    passes nothing."""
-    member = Identity(teams={TRIO_TEAM})
+    passes nothing. The three can read every private repository, so the admin shows them all
+    (tests/test_repo_access.py has an administrator who cannot)."""
+    member = Identity(teams={TRIO_TEAM}, permissions=dict.fromkeys(PRIVATE_REPOS, "read"))
     return use_gateway(
         make_gateway(boss=member, helper=member, someone=member, outsider=Identity())
     )

@@ -20,9 +20,12 @@ class Action:
 
 
 def applicable(project: Project, member: Member) -> list[Strategy]:
-    """The project's strategies that apply to a repository in this role. A fork counts as the
-    repository it was forked from."""
-    return [s for s in project.strategies if s.applies_to(member.counts_as, member.role)]
+    """The project's strategies that apply to a repository in this role, of those the person may
+    see (accounts.repo_access). A fork counts as the repository it was forked from."""
+    from accounts import repo_access
+
+    shown = repo_access.current().strategies(project)
+    return [s for s in shown if s.applies_to(member.counts_as, member.role)]
 
 
 def owns(login: str, repo: str) -> bool:

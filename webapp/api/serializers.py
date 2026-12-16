@@ -4,6 +4,7 @@ folder, anyone's GitHub token) is not here."""
 
 from rest_framework import serializers
 
+from accounts import repo_access
 from autofill.models import Autofill
 from pulls.models import PullRequest
 from runs.models import TestRun
@@ -269,5 +270,5 @@ def project_data(project, repos, decision) -> dict:
             for rule in project.access
         ],
         **decision_data(decision),
-        "strategies": [strategy_data(s) for s in project.strategies],
+        "strategies": [strategy_data(s) for s in repo_access.current().strategies(project)],
     }

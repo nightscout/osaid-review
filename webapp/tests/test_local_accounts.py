@@ -15,7 +15,19 @@ def test_local_users_file_has_the_invented_users():
         users
     )
     assert users["example-dev"].teams == ("nightscout/trio-codeowners",)
-    assert users["example-dev"].permissions == {"nightscout/nocturne": "read"}
+    # every private repository the shipped config names, so this person sees every project
+    permissions = users["example-dev"].permissions
+    assert permissions["nightscout/nocturne"] == "read"
+    for repo in (
+        "Nascence-Biomed/rockit",
+        "Nascence-Biomed/rockit-phone",
+        "Nascence-Biomed/rockit-pebbleos",
+        "Nascence-Biomed/example-archived",
+        "open-source-aid/pump-tandem",
+        "example-org/private-kit",
+    ):
+        assert permissions[repo] == "read", repo
+    assert set(permissions.values()) == {"read"}
     assert users["another-example"].permissions == {"LoopKit/LoopWorkspace": "write"}
     assert users["no-access-example"].teams == ()
 

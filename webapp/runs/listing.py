@@ -89,20 +89,29 @@ def apply(runs: QuerySet[TestRun], filters: Filters, user) -> QuerySet[TestRun]:
     return runs
 
 
-def project_options() -> list[tuple[str, str]]:
+def project_options(
+    hidden: frozenset[str] = frozenset(),
+    hidden_strategies: frozenset[tuple[str, str]] = frozenset(),
+) -> list[tuple[str, str]]:
     """(value, label) for the project filter: every project and strategy in the registry and
     every one a saved run names, so a strategy that has since been retired can still be asked
-    for (marked "retired")."""
+    for (marked "retired"). Leaves out the projects in `hidden`, and the (project, strategy)
+    pairs in `hidden_strategies` (accounts.repo_access)."""
     registry = get_registry()
     found: dict[str, str] = {}
     for project in registry.projects:
+        if project.key in hidden:
+            continue
         found[project.key] = project.name
         for strategy in project.strategies:
-            found[f"{project.key}/{strategy.key}"] = f"{project.name} · {strategy.label}"
+            if (project.key, strategy.key) not in hidden_strategies:
+                found[f"{project.key}/{strategy.key}"] = f"{project.name} · {strategy.label}"
     pairs = TestRun.objects.order_by().values_list("project_key", "strategy_key").distinct()
     for project_key, strategy_key in pairs:
         value = f"{project_key}/{strategy_key}"
-        if value in found:
+        if value in found or project_key in hidden:
+            continue
+        if (project_key, strategy_key) in hidden_strategies:
             continue
         newest = TestRun.objects.filter(project_key=project_key, strategy_key=strategy_key).first()
         snapshot = newest.snapshot if newest else {}

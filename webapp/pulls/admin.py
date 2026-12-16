@@ -14,6 +14,7 @@ from .models import ProjectRepo, PullRequest, Repository, RepositoryName
 
 @admin.register(PullRequest)
 class PullRequestAdmin(ReadOnlyAdmin):
+    repo_scope = {"repository": "repository"}
     list_display = (
         "name",
         "title",
@@ -25,7 +26,15 @@ class PullRequestAdmin(ReadOnlyAdmin):
         when("updated_at", "Updated"),
     )
     list_display_links = ("name", "title")
-    list_filter = ("state", "draft", "merged", "is_fork", "checks_state", "repository")
+    # Only the repositories of the rows the person may see (a plain filter lists every one)
+    list_filter = (
+        "state",
+        "draft",
+        "merged",
+        "is_fork",
+        "checks_state",
+        ("repository", admin.RelatedOnlyFieldListFilter),
+    )
     search_fields = ("title", "author_login", "repository__full_name", "head_ref", "head_sha")
     date_hierarchy = "updated_at"
     list_select_related = ("repository",)
@@ -103,6 +112,7 @@ class PullRequestAdmin(ReadOnlyAdmin):
 
 @admin.register(Repository)
 class RepositoryAdmin(ReadOnlyAdmin):
+    repo_scope = {"repository": "pk"}
     list_display = (
         "full_name",
         "pull_count",
@@ -153,6 +163,7 @@ class RepositoryAdmin(ReadOnlyAdmin):
 
 @admin.register(ProjectRepo)
 class ProjectRepoAdmin(ReadOnlyAdmin):
+    repo_scope = {"repository": "repository", "project": "project"}
     list_display = ("project", "repository", "role", "source", when("discovered_at", "Found"))
     list_filter = ("project", "role", "source")
     search_fields = ("repository__full_name",)
@@ -162,6 +173,7 @@ class ProjectRepoAdmin(ReadOnlyAdmin):
 
 @admin.register(RepositoryName)
 class RepositoryNameAdmin(ReadOnlyAdmin):
+    repo_scope = {"repository": "repository", "name": "name"}
     list_display = ("name", "repository", when("left_at", "Until"))
     search_fields = ("name", "repository__full_name")
     list_select_related = ("repository",)

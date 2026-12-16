@@ -19,6 +19,7 @@ from django.shortcuts import get_object_or_404, render
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from accounts import repo_access
 from accounts.access import start_projects
 from github import GitHubUnavailable, get_gateway
 from pulls import lookup, text
@@ -350,7 +351,15 @@ def run_report(request: HttpRequest, run_id: int) -> HttpResponse:
 def run_list(request: HttpRequest) -> HttpResponse:
     """Every run, newest first, with filters. Opening the page checks a few active runs."""
     filters = listing.Filters.from_query(request.GET)
-    runs = listing.apply(TestRun.objects.select_related("pull"), filters, request.user)
+    viewer = repo_access.for_request(request)
+    runs = viewer.visible(
+        TestRun.objects.select_related("pull"),
+        repository="pull__repository",
+        project="project_key",
+        name="repo",
+        strategy="strategy_key",
+    )
+    runs = listing.apply(runs, filters, request.user)
     page = Paginator(runs, listing.PAGE_SIZE).get_page(request.GET.get("page"))
     sync.follow_active(list(page.object_list), request)
     query = filters.query()
@@ -364,7 +373,9 @@ def run_list(request: HttpRequest) -> HttpResponse:
             "filters": filters,
             "who_choices": listing.WHO_CHOICES,
             "state_choices": listing.STATE_CHOICES,
-            "project_options": listing.project_options(),
+            "project_options": listing.project_options(
+                viewer.hidden_projects(), viewer.hidden_strategies()
+            ),
             "query": "&".join(f"{k}={v}" for k, v in _encoded(query)),
             "clear_url": request.path,
         },

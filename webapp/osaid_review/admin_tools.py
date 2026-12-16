@@ -92,6 +92,16 @@ class ReadOnlyAdmin(admin.ModelAdmin):
     hidden: tuple[str, ...] = ()
     show_full_result_count = False
     list_per_page = 50
+    # What ties a row to a repository or a project, so that a row of one the person cannot read
+    # on GitHub is left out of every list and page (accounts.repo_access; the keyword arguments
+    # of RepoAccess.visible). Staff and superusers are not exempt.
+    repo_scope: dict[str, str] | None = None
+    # Rows that name repositories where no field can filter them (housekeeping's records, the
+    # admin's own log): shown only to someone who may see every repository
+    needs_every_repo = False
+    # Columns shown only to someone who may see every repository (they hold names of private
+    # repositories, or reasons that name them)
+    every_repo_fields: tuple[str, ...] = ()
 
     def __init__(self, model, admin_site) -> None:
         for field in model._meta.concrete_fields:
@@ -107,6 +117,30 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
         return show
 
+    @staticmethod
+    def _hides_some(request) -> bool:
+        from accounts import repo_access
+
+        return bool(repo_access.for_request(request).hidden_names())
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if self.repo_scope:
+            from accounts import repo_access
+
+            queryset = repo_access.for_request(request).visible(queryset, **self.repo_scope)
+        return queryset
+
+    def has_view_permission(self, request, obj=None) -> bool:
+        if self.needs_every_repo and self._hides_some(request):
+            return False
+        return super().has_view_permission(request, obj)
+
+    def has_module_permission(self, request) -> bool:
+        if self.needs_every_repo and self._hides_some(request):
+            return False
+        return super().has_module_permission(request)
+
     def has_add_permission(self, request) -> bool:
         return False
 
@@ -119,10 +153,13 @@ class ReadOnlyAdmin(admin.ModelAdmin):
     def get_fields(self, request, obj=None):
         if self.fields:
             return self.fields
+        hidden = set(self.hidden)
+        if self.every_repo_fields and self._hides_some(request):
+            hidden.update(self.every_repo_fields)
         return [
             f"{field.name}_json" if isinstance(field, models.JSONField) else field.name
             for field in self.model._meta.concrete_fields
-            if field.name not in self.hidden
+            if field.name not in hidden
         ]
 
     def get_readonly_fields(self, request, obj=None):
