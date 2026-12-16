@@ -32,7 +32,7 @@ from registry import describe, get_registry
 
 from . import listing
 from .listing import Filters
-from .membership import Listings
+from .membership import listings_for
 from .views import OpenError, _open_by_link
 
 # First path segments the app uses, or may: its own routes (checked against the resolver by
@@ -155,7 +155,8 @@ def pulls(request: HttpRequest, owner: str, repo: str) -> HttpResponse:
     narrowed to it."""
     registry = get_registry()
     try:
-        listings = Listings.load(registry, get_gateway())
+        # As the person may see them: a repository they may not see is listed by no project
+        listings = listings_for(request, registry, get_gateway())
     except GitHubUnavailable:
         return render(request, "pulls/unavailable.html", {"title": "Pull requests"}, status=503)
     shown = listing.shown_repos(registry.projects, listings, Filters(repo=f"{owner}/{repo}"))

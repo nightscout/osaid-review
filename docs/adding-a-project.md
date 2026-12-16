@@ -52,6 +52,14 @@ their own fork.
   until its strategy is known to build such a pull request (Trio, for now).
 - A private repository is listed only once osaid-review is installed on it, and tested only if a
   strategy's `can_read_private` names it. See `adding-a-strategy.md`.
+- A private repository is seen only by people GitHub lets read it: for anyone else it is not
+  there at all (lists, counts, search, its pages are a 404, the runs, the API, the MCP tools and
+  the admin, administrators included). A project whose `root`, or a repository its access rules
+  name, is hidden from someone is hidden from them whole, and so is a strategy whose words (label,
+  summary, fixed inputs, form, runners' words) name such a repository. Each person's read access
+  is asked of GitHub and believed for `ACCESS_RECHECK_SECONDS`; an answer GitHub cannot give is a
+  no. Which installed repositories are public is what housekeeping last listed (its
+  `repo_privacy` step). See `webapp/accounts/repo_access.py`.
 
 ## Which files are tests
 

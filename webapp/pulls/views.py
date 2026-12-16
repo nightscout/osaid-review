@@ -10,6 +10,7 @@ from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods, require_safe
 
+from accounts import repo_access
 from accounts.access import project_decisions
 from github import GitHubUnavailable, NotFound, get_gateway
 from hometabs.layout import ALL, MINE, group_id
@@ -245,6 +246,9 @@ def _list_page(
     gateway = get_gateway()
     registry = get_registry()
     listings = listings_for(request, registry, gateway)
+    # A project the person may not see is not listed, nor counted, nor offered (repo_access)
+    projects = [p for p in projects if p.key not in listings.hidden_projects]
+    tested = [p for p in tested if p.key not in listings.hidden_projects]
     only = None
     if repos:
         projects, only = listing.with_repos(projects, listings, repos)
@@ -307,12 +311,12 @@ class OpenError:
     text: str
 
 
-def _outside(resolution: Resolution, gateway) -> OpenError:
+def _outside(request: HttpRequest, resolution: Resolution, gateway) -> OpenError:
     """The refusal for a repository that belongs to no project. A fork of a project's repository
     whose project does not take forks gets its own sentence: "not a fork of one" would be false."""
     if resolution.fork and resolution.parent:
         registry = get_registry()
-        for member in Listings.load(gateway=gateway).listing(resolution.parent):
+        for member in listings_for(request, gateway=gateway).listing(resolution.parent):
             project = registry.project(member.project)
             if not project.forks:
                 return OpenError(
@@ -336,12 +340,17 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
         )
     owner, name, number = match.group(1), match.group(2), int(match.group(3))
     gateway = get_gateway()
+    viewer = repo_access.for_request(request)
+    # A repository the person may not see gets what one osaid-review cannot read gets, asked
+    # before GitHub is, so the answer cannot tell the two apart
+    if viewer.name_hidden(f"{owner}/{name}"):
+        return OpenError("unreadable", "")
     try:
         resolution = resolve(f"{owner}/{name}", gateway=gateway)
-        if not resolution.readable:
+        if not resolution.readable or viewer.name_hidden(resolution.repo):
             return OpenError("unreadable", "")
-        if not resolution.members:
-            return _outside(resolution, gateway)
+        if not viewer.members(resolution.members):
+            return _outside(request, resolution, gateway)
         pr = repositories.saved_pull(resolution.repo, number)
         if pr is None:
             pr = sync.store_pull(gateway.get_pull(resolution.repo, number), asked=resolution.repo)
@@ -366,7 +375,9 @@ def _search_rows(request: HttpRequest, pulls: list[PullRequest]) -> list[listing
     about just now gets no cells, so its rows have no Test button."""
     registry = get_registry()
     gateway = get_gateway()
-    listings = Listings.load(registry, gateway)
+    listings = Listings.load(registry, gateway)  # for resolve, which saves for everyone
+    shown = listings_for(request, registry, gateway)  # what the person may see
+    viewer = repo_access.for_request(request)
     decisions = project_decisions(request)
     login = _login(request)
     members: dict[str, list] = {}
@@ -374,11 +385,11 @@ def _search_rows(request: HttpRequest, pulls: list[PullRequest]) -> list[listing
     for pr in pulls:
         key = pr.repo.lower()
         if key not in members:
-            members[key] = listings.listing(pr.repo)
-            if not members[key]:
+            members[key] = shown.listing(pr.repo)
+            if not members[key] and not listings.listing(pr.repo):
                 with contextlib.suppress(GitHubUnavailable):
                     found = resolve(pr.repo, listings=listings, gateway=gateway)
-                    members[key] = list(found.members)
+                    members[key] = list(viewer.members(found.members))
         rows.append(make_row(pr, members[key], registry, decisions, login))
     return listing.with_needs(rows)
 
@@ -419,6 +430,7 @@ def search(request: HttpRequest) -> HttpResponse:
         matches = Q(title__icontains=query) | Q(author_login__icontains=query)
     found = list(
         PullRequest.objects.filter(matches)
+        .exclude(repository_id__in=repo_access.for_request(request).hidden_repo_ids())
         .select_related("repository")
         .order_by(Case(When(state="open", then=0), default=1), "-updated_at", "-number")[
             : MAX_RESULTS + 1

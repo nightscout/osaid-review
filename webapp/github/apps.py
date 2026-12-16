@@ -283,8 +283,15 @@ class GitHubApp(GitHubClient):
         raise GitHubUnavailable("GitHub sent more pages than expected")
 
     def _installation_repositories(self, installation_id: int) -> list[str]:
+        return sorted(self.installation_privacy(installation_id))
+
+    def installation_privacy(self, installation_id: int) -> dict[str, bool]:
+        """Every repository the installation covers (lower-cased "owner/name") and whether GitHub
+        says it is private. Raises GitHubUnavailable unless GitHub answered every page in the
+        shape expected: a repository whose privacy is not said is not left out but counted
+        private, so nothing is ever taken for public that GitHub did not call public."""
         token = self.installation_token(installation_id)
-        names: list[str] = []
+        found: dict[str, bool] = {}
         for page in range(1, MAX_PAGES + 1):
             response = self._send(
                 "GET", f"/installation/repositories?per_page={PAGE_SIZE}&page={page}", token
@@ -298,9 +305,9 @@ class GitHubApp(GitHubClient):
             for repo in repos:
                 name = repo.get("full_name") if isinstance(repo, dict) else None
                 if isinstance(name, str):
-                    names.append(name.lower())
+                    found[name.lower()] = repo.get("private") is not False
             if len(repos) < PAGE_SIZE:
-                return sorted(set(names))
+                return found
         raise GitHubUnavailable("GitHub sent more pages than expected")
 
     def probe_home_reads_public(self, full_name: str) -> bool:

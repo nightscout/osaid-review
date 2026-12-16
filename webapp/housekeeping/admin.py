@@ -9,6 +9,7 @@ from .models import Fact, Installation, Run
 
 @admin.register(Run)
 class RunAdmin(ReadOnlyAdmin):
+    needs_every_repo = True
     list_display = (
         when("started_at", "Started"),
         when("finished_at", "Finished"),
@@ -25,6 +26,7 @@ class RunAdmin(ReadOnlyAdmin):
 
 @admin.register(Installation)
 class InstallationAdmin(ReadOnlyAdmin):
+    needs_every_repo = True
     list_display = (
         "connection",
         "account",
@@ -44,6 +46,7 @@ class InstallationAdmin(ReadOnlyAdmin):
 
 @admin.register(Fact)
 class FactAdmin(ReadOnlyAdmin):
+    needs_every_repo = True
     list_display = ("name", "value", when("checked_at", "Checked"))
     search_fields = ("name",)
     ordering = ("name",)

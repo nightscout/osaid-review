@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 
-from registry import describe, get_registry
+from registry import describe
 
 from . import grants
 
@@ -40,13 +40,21 @@ class ProjectLine:
     missing: bool  # the permission has no row yet: migrate, or sync_access_groups
 
 
+def _visible_projects():
+    """The projects the person looking may see: none whose repository they cannot read on
+    GitHub (accounts.repo_access), staff or not."""
+    from . import repo_access
+
+    return repo_access.current().visible_projects()
+
+
 def projects(viewer) -> list[ProjectLine]:
     """Every project, for a viewer who may see users or groups; nothing for one who may not."""
     if not (viewer.has_perm("auth.view_group") or viewer.has_perm("auth.view_user")):
         return []
     users = get_user_model().objects
     lines = []
-    for project in get_registry().projects:
+    for project in _visible_projects():
         perm = grants.permission(project.key)
         found = Group.objects.filter(permissions=perm).order_by("name") if perm else []
         lines.append(
@@ -80,7 +88,7 @@ def person(user, github: dict | None = None) -> list[PersonLine]:
     given (project key -> Decision), what GitHub's rules say."""
     held = grants.grants_for(user)
     lines = []
-    for project in get_registry().projects:
+    for project in _visible_projects():
         grant = held.get(project.key)
         mine = user.groups.filter(name__in=grant.groups).order_by("name") if grant else ()
         lines.append(

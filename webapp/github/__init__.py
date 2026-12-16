@@ -151,6 +151,9 @@ class CompositeGateway:
     def repo_permission(self, full_name, login, user_token):
         return self._identity.repo_permission(full_name, login, user_token)
 
+    def visibility(self, full_name):
+        return self._data.visibility(full_name)
+
 
 _live: Gateway | None = None
 

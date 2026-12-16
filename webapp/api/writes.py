@@ -28,7 +28,7 @@ from autofill import ask
 from github import GitHubUnavailable, get_gateway
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
-from pulls.membership import Listings
+from pulls.membership import listings_for
 from registry import get_registry
 from registry.describe import minutes_words
 from runs import execution, flow
@@ -242,8 +242,14 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
     `repo` as the list's filter narrows it. Within the cooldown a repository is not read again;
     `held_back_since` then says when it last was (as the page's "Refreshed ... ago")."""
     registry = get_registry()
+    gateway = get_gateway()
+    # As the person may see them (accounts.repo_access): a project or repository they may not
+    # see is neither read nor named
+    listings = listings_for(request, registry, gateway)
     if body["project"]:
         try:
+            if body["project"] in listings.hidden_projects:
+                raise KeyError(body["project"])
             projects = [registry.project(body["project"])]
         except KeyError:
             raise serializers.ValidationError({"project": "No such project."}) from None
@@ -251,8 +257,6 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
         projects = pull_listing.your_projects(registry, decisions, request.user.get_username())
     else:
         projects = list(registry.projects)
-    gateway = get_gateway()
-    listings = Listings.load(registry, gateway)
     filters = pull_listing.Filters(repo=body["repo"].strip())
     repos = pull_listing.shown_repos(projects, listings, filters)
     try:

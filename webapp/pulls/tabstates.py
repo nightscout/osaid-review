@@ -80,15 +80,16 @@ def tests_state(run) -> TabState:
 def states(pr, summary) -> dict:
     """{"checks", "review", "testing"}: each tab's TabState, and "agentic_review": the head
     commit's review (or None), for the rail."""
+    from accounts import repo_access
     from reviews.models import AgenticReview
     from runs.models import TestRun
 
-    review = AgenticReview.objects.filter(pull=pr, head_sha=pr.head_sha).first() if pr.pk else None
-    run = (
-        TestRun.objects.filter(pull_id=pr.pk).order_by("-created_at", "-id").first()
-        if pr.pk
-        else None
-    )
+    viewer = repo_access.current()
+    reviews = AgenticReview.objects.filter(pull=pr, head_sha=pr.head_sha)
+    review = viewer.visible(reviews, project="project_key").first() if pr.pk else None
+    runs = TestRun.objects.filter(pull_id=pr.pk).order_by("-created_at", "-id")
+    run = viewer.visible(runs, project="project_key", strategy="strategy_key")
+    run = run.first() if pr.pk else None
     return {
         "checks": checks_state(summary),
         "review": review_state(review),

@@ -12,16 +12,34 @@
 
 [[users]]
 login = "example-dev"
-note = "Can start Trio tests; can only view Nocturne, though they own a fork of it. Administrator: /admin/"
+note = "Can start Trio tests; can only view Nocturne, though they own a fork of it. Can read every private repository. Administrator: /admin/"
 teams = ["nightscout/trio-codeowners"]
 staff = true
 
 [users.permissions]
 "nightscout/nocturne" = "read"
+"Nascence-Biomed/rockit" = "read"
+"Nascence-Biomed/rockit-aid-core" = "read"
+"Nascence-Biomed/rockit-driver-caresens-air" = "read"
+"Nascence-Biomed/rockit-driver-dexcom-g6" = "read"
+"Nascence-Biomed/rockit-driver-dexcom-g7" = "read"
+"Nascence-Biomed/rockit-driver-medtrum" = "read"
+"Nascence-Biomed/rockit-driver-tandem" = "read"
+"Nascence-Biomed/rockit-driver-ypso" = "read"
+"Nascence-Biomed/rockit-interfaces" = "read"
+"Nascence-Biomed/rockit-keyserver" = "read"
+"Nascence-Biomed/rockit-pebbleos" = "read"
+"Nascence-Biomed/rockit-phone" = "read"
+"Nascence-Biomed/rockit-securelink" = "read"
+"Nascence-Biomed/rockit-tools" = "read"
+"Nascence-Biomed/rockit-watch" = "read"
+"Nascence-Biomed/example-archived" = "read"
+"open-source-aid/pump-tandem" = "read"
+"example-org/private-kit" = "read"
 
 [[users]]
 login = "another-example"
-note = "Can start Loop tests; can only view Trio"
+note = "Can start Loop tests; can only view Trio. Cannot read any private repository, so never sees one, or a project whose repository it is"
 teams = []
 
 [users.permissions]

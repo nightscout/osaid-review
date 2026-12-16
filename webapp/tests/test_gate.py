@@ -71,11 +71,14 @@ def test_an_unauthenticated_address_lands_on_sign_in_then_returns(client):
     assert response["Location"] == "/accounts/login/?next=%2Fstrategies%2F%3Fx%3D1"
 
 
-def test_the_sign_in_page(client):
+def test_the_sign_in_page(client, db, gateway):
     page = body(client.get("/accounts/login/"))
     assert '<h1 id="sign-in-title">osaid-review</h1>' in page
-    projects = "Trio, Loop, Nocturne, Rockit, UnifiedAID and Simulators"
-    assert f"Manage agentic tests of pull requests for {projects}." in page
+    assert (
+        "Manage code reviews and agentic tests of pull requests for open-source AID projects."
+        in page
+    )
+    assert "Rockit" not in page  # no project is named here
     assert "Sign in with GitHub" in page
     assert '<form method="post" action="/accounts/github/login/">' in page
     assert 'name="csrfmiddlewaretoken"' in page
@@ -84,18 +87,19 @@ def test_the_sign_in_page(client):
     assert 'class="app-nav"' not in page  # no navigation on this page
 
 
-def test_the_sign_in_page_lists_the_projects_the_config_names(client, use_registry):
+def test_the_sign_in_page_names_no_project(client, db, gateway, use_registry):
+    roots = ["nightscout/Trio", "LoopKit/LoopWorkspace"]  # public, so shown to anyone
     use_registry(
         CONNECTIONS
         + "".join(
-            f'\n[projects.p{i}]\nname = "{name}"\naccess = []\nroot = "o/r{i}"\n'
+            f'\n[projects.p{i}]\nname = "{name}"\naccess = []\nroot = "{roots[i]}"\n'
             'base_branch = "main"\ndiscover = "none"\n'
             for i, name in enumerate(["One <b>", "Two"])
         )
     )
     page = body(client.get("/accounts/login/"))
-    assert "for One &lt;b&gt; and Two." in page
-    assert "<b>" not in page
+    assert "One &lt;b&gt;" not in page and "<b>" not in page and "Two" not in page
+    assert "for open-source AID projects." in page
 
 
 def test_a_signed_in_person_is_sent_on_from_the_sign_in_page(client, django_user_model, gateway):
@@ -115,7 +119,7 @@ def test_every_other_path_needs_a_session(client, path):
     assert client.post(path).status_code == 302
 
 
-def test_healthz_and_static_files_stay_open(client):
+def test_healthz_and_static_files_stay_open(client, db):
     assert client.get("/healthz").status_code == 200
     # Nothing serves static files in the tests, but the gate does not stand in the way
     assert client.get("/static/css/app.css").status_code != 302

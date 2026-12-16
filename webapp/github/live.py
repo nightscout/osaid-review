@@ -34,6 +34,8 @@ from .client import (  # noqa: F401  (re-exported: other modules import these fr
 )
 from .gateway import (
     MAX_PARENTS,
+    PUBLIC,
+    UNKNOWN,
     CannotCheck,
     GitHubUnavailable,
     NotFound,
@@ -159,6 +161,29 @@ class LiveGateway(PullReadsMixin):
         if installed:
             return installed
         return self._public_token()
+
+    def visibility(self, full_name: str) -> str:
+        """With Apps, a repository App A is not installed on is read with a token that reads
+        public repositories only (token_for), so it is PUBLIC or not read at all. One it is
+        installed on is what its installation listed at the last housekeeping run
+        (housekeeping.state.repo_privacy): UNKNOWN when it was not listed (new since). Without
+        Apps (live-read local mode, a personal token), UNKNOWN."""
+        if not self._app_mode():
+            return UNKNOWN
+        from django.core.exceptions import ImproperlyConfigured
+
+        from housekeeping import state
+
+        from . import apps
+
+        try:
+            app = apps.default_app()
+            installed = app.installation_for_repo(full_name)
+        except (ImproperlyConfigured, NotFound):
+            return UNKNOWN
+        if installed is None:
+            return PUBLIC
+        return state.repo_privacy(app.creds.name, full_name)
 
     def _public_token(self) -> str | None:
         """What reads the public repositories App A is not installed on: its home installation,

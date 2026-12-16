@@ -100,6 +100,8 @@ MIDDLEWARE = [
     "allauth.account.middleware.AccountMiddleware",
     # settings_local puts automatic sign-in in front of this
     "accounts.middleware.GateMiddleware",
+    # 404 for a page of a repository (or its project) the person cannot read on GitHub
+    "accounts.middleware.RepoAccessMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "osaid_review.csp.ContentSecurityPolicyMiddleware",
 ]
@@ -247,7 +249,8 @@ GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
 
 # Sign-in and the access check. A person's access to each project is read from GitHub at
-# sign-in and again once it is this many seconds old.
+# sign-in and again once it is this many seconds old. So is their read access to each private
+# repository (accounts.repo_access): someone removed from a repository stops seeing it this soon.
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
