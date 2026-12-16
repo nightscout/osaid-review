@@ -112,13 +112,36 @@ def test_rockit_needs_write_access_to_its_root_repository(use_gateway, django_us
     )
 
 
-def test_write_access_to_the_root_makes_a_person_part_of_a_project_without_letting_them_test(
-    use_gateway, django_user_model
-):
-    # Trio's rule is a team: write access to its root is not that, but it is being part of it
+def test_write_access_to_the_root_makes_a_person_part_of_a_project_without_letting_them_test():
+    from registry.loader import load_text
+
+    # A rule that is only a team: write access to the root is not that, but it is being part of it
+    registry = load_text(
+        CONNECTIONS
+        + """
+[projects.teamonly]
+name = "Team only"
+access = [{ team = "nightscout/trio-codeowners" }]
+root = "o/team-only"
+base_branch = "main"
+discover = "none"
+""",
+        "test",
+    )
+    project = registry.project("teamonly")
+    writer = make_gateway(me=Identity(permissions={"o/team-only": "write"}))
+    decision = decide(project, writer, "me", None)
+    assert (decision.allowed, decision.involved) == (False, True)
+    reader = make_gateway(me=Identity(permissions={"o/team-only": "read"}))
+    decision = decide(project, reader, "me", None)
+    assert (decision.allowed, decision.involved) == (False, False)
+
+
+def test_trio_takes_its_team_or_write_access_to_its_root(use_gateway, django_user_model):
     writer = make_gateway(**{DEV: Identity(permissions={"nightscout/Trio": "write"})})
     trio = decisions(writer, DEV, django_user_model, use_gateway)["trio"]
-    assert (trio.allowed, trio.involved) == (False, True)
+    assert (trio.allowed, trio.involved) == (True, True)
+    assert trio.reason == "you have write access to nightscout/Trio"
     reader = make_gateway(**{DEV: Identity(permissions={"nightscout/Trio": "read"})})
     trio = decisions(reader, DEV, django_user_model, use_gateway)["trio"]
     assert (trio.allowed, trio.involved) == (False, False)
@@ -143,7 +166,9 @@ def test_a_team_member_and_a_writer_are_part_of_the_project_and_nobody_else_is(
 def test_a_team_refusal_names_the_team(use_gateway, django_user_model):
     result = decisions(make_gateway(), DEV, django_user_model, use_gateway)
     assert result["trio"] == Decision(
-        False, "Starting Trio tests needs membership of the team nightscout/trio-codeowners."
+        False,
+        "Starting Trio tests needs membership of the team nightscout/trio-codeowners "
+        "or write access to nightscout/Trio.",
     )
 
 

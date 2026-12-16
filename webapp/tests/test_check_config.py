@@ -13,7 +13,7 @@ def test_the_shipped_config_passes(capsys):
     call_command("check_config")
     out = capsys.readouterr().out
     assert (
-        "trio: Trio, root nightscout/Trio, 1 strategy (simulator with autofill), 1 access rule"
+        "trio: Trio, root nightscout/Trio, 1 strategy (simulator with autofill), 2 access rules"
         in out
     )
     assert "loop: Loop" in out
