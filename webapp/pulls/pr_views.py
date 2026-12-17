@@ -2,7 +2,8 @@
 changed, and Agentic testing.
 
 Every tab has the same pinned heading (title, facts, the tab bar with counts) and reads what it
-shows through `PullData`, which keeps GitHub's answers briefly so moving between tabs is cheap.
+shows through `PullData`, which draws it from GitHub's answers saved in the database and has old
+ones checked after the page is sent (pulls.pagerefresh, `sync_state`).
 A view reads everything before the template is drawn, so the heading's notice that GitHub could
 not be reached covers the whole page. Starting a test begins on the Agentic testing tab, which
 lists the tests with Autofill and Manual; a test's form has a page of its own (testing/new/), which
@@ -14,11 +15,12 @@ a rename or a transfer is sent on to the same tab under the name now (`follows_r
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import wraps
 from typing import Any
 from urllib.parse import urlencode
 
-from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import render
 from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_safe
@@ -37,9 +39,11 @@ from runs.pageforms import Bound, option_forms
 
 from . import (
     checks_view,
+    clock,
     commits_view,
     files_view,
     lookup,
+    pagerefresh,
     picker,
     rail,
     reviews,
@@ -162,6 +166,32 @@ def _find(owner: str, repo: str, number: str) -> tuple[Resolution, PullRequest, 
     data = PullData(pr, gateway)
     data.detail()
     return resolution, pr, data
+
+
+# ---------------------------------------------------------------- Synced from GitHub
+
+
+def _since(raw: str) -> datetime | None:
+    try:
+        return datetime.fromtimestamp(float(raw), UTC)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+@require_safe
+def sync_state(request: HttpRequest, owner: str, repo: str, number: str) -> JsonResponse:
+    """What the heading asks every few seconds while it says it is checking GitHub: whether the
+    check its page set going has finished (or could not reach GitHub), and whether a check found
+    something new since the page began its reads (`since`, the heading's token). Reads only the
+    database: the pull request is found as its page found it, and is not read from GitHub."""
+    try:
+        _, pr = lookup.find(owner, repo, int(number), get_gateway())
+    except GitHubUnavailable:
+        return JsonResponse(
+            {"checking": False, "changed": False, "failed": True, "synced_seconds_ago": None}
+        )
+    found = pagerefresh.state(pr, _since(request.GET.get("since", "")))
+    return JsonResponse(found.as_json(clock.now()))
 
 
 # ---------------------------------------------------------------- Overview

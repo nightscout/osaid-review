@@ -22,6 +22,8 @@ urlpatterns = [
     re_path(PR + r"files/$", pr_views.files, name="pull_files"),
     re_path(PR + r"testing/$", pr_views.testing, name="pull_testing"),
     re_path(PR + r"testing/new/$", pr_views.testing_new, name="pull_testing_new"),
+    # What the heading asks while it says it is checking GitHub (pulls.pagerefresh)
+    re_path(PR + r"sync/$", pr_views.sync_state, name="pull_sync"),
     path("search/", views.search, name="search"),
     # Images and videos from pull request text, behind the sign-in gate like every page
     path("media/", media_proxy, name="media"),

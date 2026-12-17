@@ -21,6 +21,8 @@ not stop the others.
 - home_reads_public: whether App A's home installation reads a public repository it is not
   installed on (plan 7.1, "Verify first"), probed on the projects' own repositories.
 - sessions: expired sessions deleted (Django's clearsessions).
+- page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
+  weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
 
 A failure GitHub caused (an outage, a refusal) is recorded and the run still succeeds, so an
 outage never blocks a deploy; anything else is a bug, and the run fails after the other steps.
@@ -162,6 +164,12 @@ def sessions() -> str:
     return "expired sessions deleted"
 
 
+def page_reads() -> str:
+    from pulls import pagerefresh
+
+    return f"{pagerefresh.prune()} old saved reads deleted"
+
+
 STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("installations", installations),
     ("repo_privacy", repo_privacy),
@@ -170,6 +178,7 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("access_decisions", access_decisions),
     ("home_reads_public", home_reads_public),
     ("sessions", sessions),
+    ("page_reads", page_reads),
 )
 
 

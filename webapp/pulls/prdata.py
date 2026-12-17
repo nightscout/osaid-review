@@ -1,10 +1,20 @@
 """What GitHub says about one pull request, for the tabs of its page.
 
 Every tab reads a few things (the pull request, its head's checks) for the pinned heading, and
-then what the tab itself shows. `PullData` reads each thing at most once per request and keeps it
-in the cache for a short while, so moving from tab to tab does not read it all again. What cannot
-change (one commit's diff, the comparison of two commits, the commits behind a head) is kept
-longer, under a key that names the commits.
+then what the tab itself shows. `PullData` reads each thing at most once per request.
+
+The reads every tab's first look needs (the pull request, its conversation, its review threads,
+its commits, its files, a commit's checks: `KEPT`) are saved in the database (`KeptRead`), and the
+page is drawn from them. One older than its time (`DETAIL`, `CHANGING`, `PER_HEAD`) is still
+served, and read again from GitHub after the page is sent (pulls.pagerefresh); the page says when
+it was synced, shows that it is checking GitHub, and draws itself again when the check found
+something new (`page_sync`). Only a read never made before waits for GitHub. Where
+settings.PULLS_PAGE_REFRESH is "inline" (the tests), an old read is read again at once instead,
+as the cache's expiry used to do.
+
+What the checks tab opens on demand (a check's annotations, a job's steps and log) and what cannot
+change (one commit's diff, the comparison of two commits) stay in the cache for a short while,
+under a key that names the commits.
 
 GitHub being unreachable is not an error here. A read that fails returns None and sets
 `unavailable`, and the page shows what it has, with a notice. A read GitHub answers "not found"
@@ -14,10 +24,18 @@ Offline local mode keeps nothing: its fixtures are instant, and the simulated ou
 once.
 """
 
+import contextlib
+import hashlib
+import logging
+import pickle
+import re
 from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, TypeVar
 
 from django.conf import settings
+from django.db import IntegrityError, transaction
 
 from github import GitHubUnavailable, NotFound, get_gateway
 from github.gateway import (
@@ -37,7 +55,10 @@ from github.gateway import (
 from osaid_review import caching
 from osaid_review.localmode import OFFLINE
 
-from .models import PullRequest
+from . import clock
+from .models import KeptRead, PullRequest
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
@@ -46,19 +67,82 @@ DETAIL = 60  # the pull request itself: its HTML holds image addresses that expi
 PER_HEAD = 600  # the commits and files behind one head commit
 FIXED = 3600  # one commit's diff, a comparison of two commits, a finished check's annotations
 
+# The reads saved in the database, which the page is drawn from (the others stay in the cache)
+KEPT = frozenset({"detail", "timeline", "threads", "commits", "files", "checks"})
+# GitHub's addresses for images in a description or a comment carry a token that expires about
+# five minutes after the read. Two reads that differ only in those tokens are the same, unless
+# the saved one is old enough for its images to have stopped loading: then the page is drawn
+# again, for the images.
+_IMAGE_TOKEN = re.compile(r"jwt=[A-Za-z0-9._-]+")
+IMAGE_SECONDS = 240
+
 MIN_PREFIX = 7
 _MISSING = object()
 
 
+@dataclass(frozen=True)
+class PageSync:
+    """What the page's heading says about its reads: when the oldest one it shows was read from
+    GitHub (None: it shows nothing saved, offline local mode), and whether a check of GitHub was
+    started for it (`checking`), which the page then asks about (pr_views.sync_state)."""
+
+    synced_at: datetime | None
+    checking: bool
+    unavailable: bool
+    since: datetime  # when the page began its reads: a check that changed something later counts
+
+    @property
+    def words(self) -> str:
+        from .pagerefresh import synced_words
+
+        return synced_words(self.synced_at)
+
+    @property
+    def seconds_ago(self) -> int:
+        if self.synced_at is None:
+            return 0
+        return max(0, int((clock.now() - self.synced_at).total_seconds()))
+
+    @property
+    def since_token(self) -> str:
+        return f"{self.since.timestamp():.6f}"
+
+
+def _comparable(value: Any) -> str:
+    return _IMAGE_TOKEN.sub("jwt=", repr(value))
+
+
+def same_read(old: Any, new: Any, old_fetched_at: datetime | None, at: datetime) -> bool:
+    """Whether a read again shows nothing the page would draw differently (pulls.pagerefresh)."""
+    if old == new:
+        return True
+    if _comparable(old) != _comparable(new):
+        return False
+    return old_fetched_at is not None and (at - old_fetched_at).total_seconds() < IMAGE_SECONDS
+
+
 class PullData:
-    def __init__(self, pr: PullRequest, gateway: Gateway | None = None) -> None:
+    def __init__(
+        self, pr: PullRequest, gateway: Gateway | None = None, *, checking: datetime | None = None
+    ) -> None:
+        """`checking` (pulls.pagerefresh, when the check was asked for) reads every saved read
+        again from GitHub, unless it was saved since, saves the answers, and sets `changed` when
+        one differs from what was saved."""
         self.pr = pr
         self.repo = pr.repo
         self.number = pr.number
         self._gateway = gateway or get_gateway()
         self._memo: dict[tuple, Any] = {}
         self._keep = getattr(settings, "LOCAL_MODE", None) != OFFLINE
+        self._checking = checking
         self.unavailable = False  # some read could not reach GitHub
+        self.stale = False  # some saved read shown is old: GitHub should be checked
+        self.changed = False  # `checking`: some read differed from what was saved
+        self.synced_at: datetime | None = None  # when the oldest saved read shown was made
+        self._read_now: set[str] = set()  # the reads made from GitHub in this request
+        self._old: list[tuple[str, tuple]] = []  # the saved reads shown that are old
+        self._page_sync: PageSync | None = None
+        self.started = clock.now()
 
     # ---- reading, once per request and briefly across requests
 
@@ -74,6 +158,14 @@ class PullData:
         memo_key = (name, *args)
         if memo_key in self._memo:
             return self._memo[memo_key]
+        if name in KEPT and self._keep and self.pr.pk is not None:
+            value = self._read_kept(name, seconds, call, args)
+        else:
+            value = self._read_cached(name, seconds, call, args)
+        self._memo[memo_key] = value
+        return value
+
+    def _read_cached(self, name: str, seconds: int, call: Callable[..., T], args: tuple) -> Any:
         key = self._key(name, args)
         value = caching.get(key, _MISSING) if self._keep else _MISSING
         if value is _MISSING and self.unavailable:
@@ -89,35 +181,137 @@ class PullData:
             except NotFound:
                 value = None
             else:
+                self._read_now.add(name)
                 if self._keep:
                     caching.set(key, value, seconds)
-        self._memo[memo_key] = value
         return value
+
+    # ---- the reads saved in the database
+
+    @staticmethod
+    def _row_key(name: str, args: tuple) -> str:
+        return hashlib.sha256(repr((name, args)).encode()).hexdigest()
+
+    def _saved(self, key: str) -> tuple[datetime, Any] | None:
+        row = (
+            KeptRead.objects.filter(pull_id=self.pr.pk, key=key)
+            .values_list("fetched_at", "value")
+            .first()
+        )
+        if row is None:
+            return None
+        try:
+            return row[0], pickle.loads(bytes(row[1]))  # noqa: S301 - our own values, saved by _save
+        except Exception:  # a value saved by an older deploy, whose classes have changed
+            return None
+
+    def _save(self, key: str, name: str, args: tuple, value: Any, at: datetime) -> None:
+        fields = {"name": name, "args": list(args), "value": pickle.dumps(value), "fetched_at": at}
+        # Another request may save it at the same moment: theirs will do
+        with contextlib.suppress(IntegrityError), transaction.atomic():
+            KeptRead.objects.update_or_create(pull_id=self.pr.pk, key=key, defaults=fields)
+
+    def _note(self, fetched_at: datetime) -> None:
+        if self.synced_at is None or fetched_at < self.synced_at:
+            self.synced_at = fetched_at
+
+    def _read_kept(self, name: str, seconds: int, call: Callable[..., T], args: tuple) -> Any:
+        key = self._row_key(name, args)
+        saved = self._saved(key)
+        now = clock.now()
+        if saved is not None and self._checking is not None:
+            if saved[0] >= self._checking:  # read again since the check was asked for
+                return saved[1]
+        elif saved is not None:
+            fetched_at, value = saved
+            old = (now - fetched_at).total_seconds() >= seconds
+            if not old or self.unavailable or settings.PULLS_PAGE_REFRESH != "inline":
+                if old:
+                    self.stale = True
+                    self._old.append((name, args))
+                self._note(fetched_at)
+                return value
+        if self.unavailable:
+            return None
+        try:
+            value = call(*args)
+        except GitHubUnavailable:
+            self.unavailable = True
+            if saved is None:
+                return None
+            # The saved read is better than nothing; the page says GitHub could not be reached
+            self._note(saved[0])
+            return saved[1]
+        except NotFound:
+            KeptRead.objects.filter(pull_id=self.pr.pk, key=key).delete()
+            return None
+        self._read_now.add(name)
+        if saved is None or not same_read(saved[1], value, saved[0], now):
+            self.changed = True
+        self._save(key, name, args, value, now)
+        self._note(now)
+        return value
+
+    @property
+    def page_sync(self) -> PageSync:
+        """What the heading says about when the page was synced with GitHub. Asked once all the
+        page's reads are done (the heading is drawn after them): when one was old, this starts
+        the check of GitHub that reads them again (pulls.pagerefresh)."""
+        if self._page_sync is None:
+            checking = False
+            if self.stale and not self.unavailable and self.pr.pk is not None:
+                from . import pagerefresh
+
+                checking = pagerefresh.start(self.pr, self._old)
+            synced = self.synced_at if self._keep else None
+            self._page_sync = PageSync(synced, checking, self.unavailable, self.started)
+        return self._page_sync
 
     # ---- the pull request
 
     def detail(self) -> PullDetail | None:
-        """The pull request as GitHub says it is now. When that differs from the saved copy in
-        what the page keys on (the head commit, open or closed, merged), the saved copy is
-        brought up to date in place, so every read after this uses the new head: a view reads
-        this first."""
+        """The pull request as GitHub said it was when last read. When a read made now differs
+        from the saved copy in what the page keys on (the head commit, open or closed, merged),
+        the saved copy is brought up to date in place, so every read after this uses the new
+        head: a view reads this first. A saved read is never taken as news: the pull request
+        may have moved on since (the lists' sync saves it too)."""
         detail = self._read("detail", DETAIL, self._gateway.get_pull_detail, self.repo, self.number)
-        if detail is not None and self.pr.pk is not None and self._is_behind(detail.info):
+        if (
+            detail is not None
+            and "detail" in self._read_now
+            and self.pr.pk is not None
+            and self._is_behind(detail.info)
+        ):
             from . import sync  # sync imports the gateway; keep this module light to import
 
             stored = sync.store_pull(detail.info, asked=self.pr.repo)
             if stored.pk == self.pr.pk:
                 self.pr.refresh_from_db()
+        elif (
+            detail is not None
+            and "detail" not in self._read_now
+            and detail.info.head_sha != self.pr.head_sha
+            and ("detail", (self.repo, self.number)) not in self._old
+        ):
+            # The lists' sync saw a push the saved read has not: check GitHub after the page
+            self.stale = True
+            self._old.append(("detail", (self.repo, self.number)))
         return detail
 
     def keep_detail(self, detail: PullDetail) -> None:
         """Take a detail read elsewhere, just now, as `detail()`'s own answer, so the page does
         not read the same address again: lookup.load_pull reads the pull request this way when
-        the saved copy is old, and hands its answer over."""
+        it has no saved copy, and hands its answer over."""
         args = (self.repo, self.number)
         self._memo[("detail", *args)] = detail
-        if self._keep:
+        if not self._keep:
+            return
+        if self.pr.pk is None:
             caching.set(self._key("detail", args), detail, DETAIL)
+            return
+        now = clock.now()
+        self._save(self._row_key("detail", args), "detail", args, detail, now)
+        self._note(now)
 
     def _is_behind(self, info: PullInfo) -> bool:
         saved = self.pr

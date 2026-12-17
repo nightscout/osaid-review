@@ -179,6 +179,17 @@ class PullRequest(models.Model):
     facts_sha = models.CharField(max_length=64, blank=True, default="")
     facts_at = models.DateTimeField(null=True, blank=True)
 
+    # The pull request's page (pulls.pagerefresh): it is drawn from the reads saved in `KeptRead`,
+    # and those that are old are read again from GitHub after the page is sent. `page_check_at`
+    # is when the last such check was asked for, `page_checked_at` when the last one finished
+    # (`page_check_failed`: it could not reach GitHub), `page_changed_at` when one last found
+    # something different from what was saved. The page asks about these (pr_views.sync_state)
+    # and draws itself again when something changed.
+    page_check_at = models.DateTimeField(null=True, blank=True)
+    page_checked_at = models.DateTimeField(null=True, blank=True)
+    page_check_failed = models.BooleanField(default=False)
+    page_changed_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["repository", "number"], name="pullrequest_unique")
@@ -228,3 +239,30 @@ class PullRequest(models.Model):
     @property
     def path(self) -> str:
         return f"/pr/{self.repo}/{self.number}/"
+
+
+class KeptRead(models.Model):
+    """One read the pull request's page made from GitHub (pulls.prdata: the pull request itself,
+    its conversation, its review threads, its commits, its files, one commit's checks), as GitHub
+    answered it at `fetched_at`. The page is drawn from these, so opening it never waits for
+    GitHub once it has been opened before; one that is old is read again in the background
+    (pulls.pagerefresh) and the page then shows what changed.
+
+    `name` says which read; `args` is what it was asked with (JSON), and `key` a hash of both,
+    unique per pull request. `value` is the answer, pickled (github.gateway's frozen dataclasses);
+    one that no longer unpickles after a deploy counts as not kept. Housekeeping deletes rows
+    nobody has read again for a while (housekeeping.run, KEPT_READ_DAYS)."""
+
+    pull = models.ForeignKey(PullRequest, on_delete=models.CASCADE, related_name="kept_reads")
+    name = models.CharField(max_length=40)
+    key = models.CharField(max_length=64)
+    args = models.JSONField(default=list)
+    value = models.BinaryField()
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["pull", "key"], name="keptread_unique")]
+        indexes = [models.Index(fields=["fetched_at"], name="keptread_fetched")]
+
+    def __str__(self) -> str:
+        return f"{self.pull_id} {self.name} {self.args}"

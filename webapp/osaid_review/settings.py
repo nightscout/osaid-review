@@ -326,6 +326,10 @@ PULLS_REFRESH_COOLDOWN_SECONDS = env.int("PULLS_REFRESH_COOLDOWN_SECONDS", defau
 # A thread in each web worker syncs every project's pull requests this often, at start and after
 # a sign-in (pulls.background); pages then read only the database. Off: pages read what is stale.
 PULLS_BACKGROUND_SYNC = env.bool("PULLS_BACKGROUND_SYNC", default=True)
+# A pull request's page is drawn from the reads saved in the database (pulls.prdata); those that
+# are old are read again from GitHub after the page is sent, and the page shows what changed
+# (pulls.pagerefresh). "background", or "inline": read them again while drawing the page.
+PULLS_PAGE_REFRESH = env.str("PULLS_PAGE_REFRESH", default="background")
 PULLS_SYNC_SECONDS = env.int("PULLS_SYNC_SECONDS", default=300)
 PULLS_KNOWN_REPO_SECONDS = env.int("PULLS_KNOWN_REPO_SECONDS", default=86400)  # fork resolution
 PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", default=60)

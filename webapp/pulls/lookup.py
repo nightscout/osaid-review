@@ -115,7 +115,9 @@ def load_pull(
 
     The read is the one the pull request's page makes for itself (PullData.detail: the full
     pull request, asked with the ETag of the last answer, so an unchanged one costs nothing),
-    and its answer is handed to the page, which then does not ask again.
+    and its answer is handed to the page, which then does not ask again. Where the page checks
+    GitHub after it is sent (settings.PULLS_PAGE_REFRESH "background"), a saved pull request is
+    not read here unless `force`: the page shows it at once and checks it afterwards.
 
     `strict` (the start of a run) always reads from GitHub and never keeps the saved copy: any
     failure raises Unconfirmed. Its read is never answered from the page's copy either; GitHub
@@ -126,7 +128,10 @@ def load_pull(
             return _read(resolution, number, gateway)
         except (GitHubUnavailable, NotFound):
             raise Unconfirmed(resolution, pr) from None
-    if pr is None or (pr.is_open and (force or sync.is_stale_at(pr.seen_at))):
+    # Where the page checks GitHub after it is sent (pulls.pagerefresh), a saved pull request is
+    # drawn as saved: PullData serves its saved reads and has the old ones read again
+    after_page = settings.PULLS_PAGE_REFRESH != "inline"
+    if pr is None or (pr.is_open and (force or (not after_page and sync.is_stale_at(pr.seen_at)))):
         try:
             pr = _read(resolution, number, gateway)
         except NotFound:

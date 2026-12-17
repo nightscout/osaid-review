@@ -9,7 +9,7 @@ from osaid_review.admin_tools import ReadOnlyAdmin, app_link, list_link, when
 from reviews.models import AgenticReview
 from runs.models import TestRun
 
-from .models import ProjectRepo, PullRequest, Repository, RepositoryName
+from .models import KeptRead, ProjectRepo, PullRequest, Repository, RepositoryName
 
 
 @admin.register(PullRequest)
@@ -177,3 +177,17 @@ class RepositoryNameAdmin(ReadOnlyAdmin):
     list_display = ("name", "repository", when("left_at", "Until"))
     search_fields = ("name", "repository__full_name")
     list_select_related = ("repository",)
+
+
+@admin.register(KeptRead)
+class KeptReadAdmin(ReadOnlyAdmin):
+    """The reads a pull request's page is drawn from (pulls.prdata), when each was made. The
+    answers themselves are pickled and not shown."""
+
+    repo_scope = {"repository": "pull__repository"}
+    list_display = ("pull", "name", "args", when("fetched_at", "Read from GitHub"))
+    list_filter = ("name",)
+    search_fields = ("pull__repository__full_name",)
+    list_select_related = ("pull__repository",)
+    fields = ("pull", "name", "args", "fetched_at")
+    ordering = ("-fetched_at",)

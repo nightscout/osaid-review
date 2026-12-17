@@ -347,6 +347,98 @@ clampBoxes();
   window.setInterval(tick, 1000);
 })();
 
+// A pull request's page is drawn from what was last read from GitHub, and its heading says when
+// ("Synced from GitHub 12 minutes ago", counted on here). When some of it was old, the heading also
+// says "Checking GitHub for changes" while the server reads it again (pulls.pagerefresh). This asks
+// the server every two seconds, for at most a minute, whether that check is done. When it found
+// something new the page loads again, unless the person is typing in a form or it loaded again
+// moments ago: then the heading offers a link that does. Otherwise the heading says it is up to date.
+(function followPageSync() {
+  const box = document.querySelector("[data-pr-sync]");
+  if (!box) return;
+  const text = box.querySelector("[data-sync-text]");
+  const check = box.querySelector("[data-sync-check]");
+  let syncedAt = Date.now() - Number(box.dataset.syncedSeconds || 0) * 1000;
+
+  const ago = () => {
+    const seconds = Math.max(0, Math.round((Date.now() - syncedAt) / 1000));
+    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"} ago`;
+    if (seconds < 60) return "just now";
+    if (seconds < 3600) return plural(Math.floor(seconds / 60), "minute");
+    if (seconds < 86400) return plural(Math.floor(seconds / 3600), "hour");
+    return plural(Math.floor(seconds / 86400), "day");
+  };
+  const draw = () => {
+    if (text) text.textContent = `Synced from GitHub ${ago()}`;
+  };
+  window.setInterval(draw, 30000);
+  if (!check) return;
+
+  const INTERVAL = 2000;
+  const LIMIT = 60000;
+  const began = Date.now();
+  const key = `pr-sync-reloaded:${window.location.pathname}`;
+
+  const finish = (message, kind) => {
+    check.replaceChildren(message);
+    check.classList.add(kind);
+  };
+  const typing = () => {
+    const active = document.activeElement;
+    return Boolean(active && active.closest("form") && active.matches("input, textarea, select"));
+  };
+  const reloadedJustNow = () => {
+    try {
+      return Date.now() - Number(sessionStorage.getItem(key) || 0) < 30000;
+    } catch (error) {
+      return false;
+    }
+  };
+  const showNew = () => {
+    if (!typing() && !reloadedJustNow()) {
+      try {
+        sessionStorage.setItem(key, String(Date.now()));
+      } catch (error) {
+        // not kept: the page still loads again once
+      }
+      window.location.reload();
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = window.location.href;
+    link.textContent = "GitHub has changes: show them";
+    check.replaceChildren(link);
+    check.classList.add("is-done");
+  };
+  const poll = async () => {
+    try {
+      const response = await fetch(box.dataset.prSync, {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (response.ok) {
+        const data = await response.json();
+        if (data.changed) return showNew();
+        if (!data.checking) {
+          if (data.failed) return finish("GitHub could not be reached just now", "is-failed");
+          if (typeof data.synced_seconds_ago === "number") {
+            syncedAt = Date.now() - data.synced_seconds_ago * 1000;
+          }
+          draw();
+          return finish("Up to date", "is-done");
+        }
+      }
+    } catch (error) {
+      // offline or the server restarted: ask again at the next tick
+    }
+    if (Date.now() - began > LIMIT) {
+      return finish("Still checking GitHub: reload the page later for the latest", "is-failed");
+    }
+    window.setTimeout(poll, INTERVAL);
+  };
+  window.setTimeout(poll, 1000);
+})();
+
 // A pull request's page pins the nav band and its own heading while scrolling. The rail and
 // in-page links sit below both, so their heights are kept in --head-h and --pin-h; the heading
 // gets a shadow once it is pinned.

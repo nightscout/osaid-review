@@ -306,7 +306,7 @@ def test_local_mode_with_the_outage_switch_refuses_the_start(local_client):
     assert unconfirmed_in(response)
     # the form again, under a heading that says what could not be read
     html = body(response)
-    assert "GitHub could not be reached just now, so some of this page is missing." in html
+    assert "GitHub could not be reached just now, so this page shows what was last saved" in html
     assert 'name="f_agent_instructions"' in html
     assert not TestRun.objects.exists()
     assert refusals()[0].detail == PULL_UNCONFIRMED
