@@ -266,7 +266,10 @@ def test_projects_with_their_strategies_and_your_access(api):
     trio = projects[0]
     assert trio["may_start"] is True and trio["root"] == "nightscout/Trio"
     assert {"repo": "nightscout/Trio", "role": "root"} in trio["repos"]
-    assert trio["access"] == [{"team": "nightscout/trio-codeowners"}]
+    assert trio["access"] == [
+        {"team": "nightscout/trio-codeowners"},
+        {"repo": "nightscout/Trio", "permission": "write"},
+    ]
     assert trio["strategies"] and trio["strategies"][0]["runners"]
     assert projects[1]["may_start"] is False and projects[1]["reason"]
     nocturne = get(api, "projects/nocturne/")["strategies"]

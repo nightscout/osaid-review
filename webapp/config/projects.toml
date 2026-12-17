@@ -24,7 +24,9 @@ description = "Posts comments on pull requests"
 # ------------------------------------------------------------------ Trio
 [projects.trio]
 name = "Trio"
-access = [{ team = "nightscout/trio-codeowners" }]
+# Members of the codeowners team, or anyone with write access to nightscout/Trio (its
+# maintainers and anyone who merges there, whatever team gives them that access)
+access = [{ team = "nightscout/trio-codeowners" }, { permission = "write" }]
 root = "nightscout/Trio"
 base_branch = "dev"
 discover = "gitmodules"             # every github.com repository in root's .gitmodules
