@@ -44,14 +44,18 @@ class Person:
 
 
 def request_for(login, django_user_model=None):
-    """A signed-in request with no session, so nothing is cached between calls."""
+    """A signed-in request with no session."""
     request = RequestFactory().get("/")
     request.user = Person(login)
     return request
 
 
 def decisions(gateway, login, django_user_model, use_gateway):
+    """Decided afresh: what an earlier call saved is forgotten first."""
+    from housekeeping.models import AccessDecision
+
     use_gateway(gateway)
+    AccessDecision.objects.all().delete()
     return project_decisions(request_for(login, django_user_model))
 
 
@@ -368,3 +372,85 @@ def test_acceptance_10_a_permission_rule_works_without_an_installation(
         False, "Starting Plain tests needs write access to LoopKit/LoopWorkspace."
     )
     assert {call[0] for call in gw.asked} == {"permission"}
+
+
+# ---------------------------------------------------------------- saved, read by housekeeping
+
+
+class OwnTokenOnly(FixtureGateway):
+    """GitHub as it is where the App is not installed on LoopKit/LoopWorkspace: a permission
+    there is told only to the person's own token."""
+
+    def answers_permission(self, full_name):
+        return full_name.lower() != "loopkit/loopworkspace"
+
+    def repo_permission(self, full_name, login, user_token):
+        if not self.answers_permission(full_name) and user_token is None:
+            return "none"
+        return super().repo_permission(full_name, login, user_token)
+
+
+BOTH_KINDS = (
+    NO_INSTALLATION
+    + """
+[projects.team]
+name = "Team"
+access = [{ team = "nightscout/trio-codeowners" }]
+root = "nightscout/Trio"
+base_branch = "main"
+discover = "none"
+"""
+)
+
+
+def test_housekeeping_keeps_what_only_a_sign_in_could_read_and_reads_the_rest_again(
+    use_registry, use_gateway, django_user_model
+):
+    from accounts import access
+    from housekeeping.models import AccessDecision
+
+    use_registry(BOTH_KINDS)
+    gw = use_gateway(
+        OwnTokenOnly.from_path(
+            SHIPPED_FIXTURES,
+            {
+                DEV: Identity(
+                    teams={"nightscout/trio-codeowners"},
+                    permissions={"LoopKit/LoopWorkspace": "write"},
+                )
+            },
+        )
+    )
+    user = django_user_model.objects.create(username=DEV)
+    # signing in reads both with the person's own token
+    access.save(DEV, access.BROWSER, access.decide_all(gw, DEV, "ghu_own", {}))
+
+    gw.identities[DEV].teams.clear()
+    assert access.refresh_everyone() == "1 people checked"
+    browser = {
+        k: d["allowed"] for k, d in AccessDecision.objects.get(kind="browser").decisions.items()
+    }
+    app = {k: d["allowed"] for k, d in AccessDecision.objects.get(kind="app").decisions.items()}
+    assert browser == {"plain": True, "team": False}  # the sign-in's answer, and the team's now
+    assert app == {"plain": False, "team": False}  # a token only has what the App can read
+
+    # someone with no browser answers saved gets none: their next page reads them as they sign in
+    AccessDecision.objects.filter(kind="browser").delete()
+    access.refresh(user)
+    assert not AccessDecision.objects.filter(kind="browser").exists()
+
+
+def test_a_page_reads_the_saved_answers_once_and_asks_github_nothing(
+    use_gateway, django_user_model
+):
+    from accounts import access
+
+    gw = use_gateway(spy(**{DEV: Identity(teams={"nightscout/trio-codeowners"})}))
+    request = request_for(DEV)
+    first = project_decisions(request)
+    assert gw.asked
+    gw.asked.clear()
+    assert project_decisions(request) is first  # once per request
+    assert project_decisions(request_for(DEV)) == first  # and from the saved row after
+    assert gw.asked == []
+    assert access.saved(DEV, access.BROWSER)[0] == first

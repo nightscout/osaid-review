@@ -62,6 +62,7 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
         "repo_privacy",
         "discovery",
         "repo_readers",
+        "access_decisions",
         "home_reads_public",
         "sessions",
     ]

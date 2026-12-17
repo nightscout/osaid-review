@@ -99,3 +99,31 @@ class RepoReader(models.Model):
 
     def __str__(self) -> str:
         return f"{self.login} {'reads' if self.allowed else 'cannot read'} {self.repo}"
+
+
+class AccessDecision(models.Model):
+    """One person's access to every project, as the gate goes by (accounts.access): worked out
+    when they sign in and again on every housekeeping run, so that no page asks GitHub. `login`
+    is lower-cased. `kind` says whose answers they are: "browser" for a browser session, read
+    with the person's own GitHub token at sign-in, and "app" for an API or MCP token, read with
+    the GitHub App's installation alone. `decisions` maps each project's key to its decision
+    (accounts.access.Decision, as a dict)."""
+
+    BROWSER = "browser"
+    APP = "app"
+    KINDS = [(BROWSER, "Browser session"), (APP, "API or MCP token")]
+
+    login = models.CharField(max_length=100)
+    kind = models.CharField(max_length=7, choices=KINDS)
+    decisions = models.JSONField(default=dict)
+    checked_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["login", "kind"], name="access_decision_unique"),
+        ]
+        verbose_name = "project access decision"
+
+    def __str__(self) -> str:
+        allowed = sorted(key for key, d in self.decisions.items() if d.get("allowed"))
+        return f"{self.login} ({self.kind}): {', '.join(allowed) or 'no project'}"

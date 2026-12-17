@@ -248,9 +248,10 @@ GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 # Hand-written histories of pull requests, with the images and videos they show in fixtures/media/
 GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
 
-# Sign-in and the access check. A person's access to each project is read from GitHub at
-# sign-in and again once it is this many seconds old. So is their read access to each private
-# repository (accounts.repo_access): someone removed from a repository stops seeing it this soon.
+# Sign-in and the access check. A person's access to each project is read from GitHub at sign-in
+# and on every housekeeping run, and saved (accounts.access). Someone it let into no project is
+# asked about again once their answers are this many seconds old, and so is whether a fork's
+# owner may use the tool (pulls.lookup).
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)

@@ -62,10 +62,6 @@ class ApiToken(models.Model):
     saved. `prefix` is its first characters, which say nothing useful about the rest, to tell
     tokens apart on the page and in the audit log.
 
-    `access` is the person's access decisions as last read from GitHub for this token, in the
-    shape the session keeps them (accounts.access.remember), so a token is checked again as
-    often as a session is.
-
     An MCP client's tokens (`kind` mcp_access or mcp_refresh) also name the client, the
     resource they are for (the MCP endpoint's address: a token is good there and nowhere else)
     and their `grant`: every token from one consent, through every refresh, so that revoking
@@ -88,7 +84,6 @@ class ApiToken(models.Model):
     expires_at = models.DateTimeField()
     last_used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
-    access = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["-created_at", "-id"]

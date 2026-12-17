@@ -781,7 +781,9 @@ def test_autofill_and_refresh_are_the_pages_buttons(connected, settings, tmp_pat
 
 def test_someone_who_loses_all_access_is_refused_at_the_gate(connected, gw):
     gw.identities["someone"].teams.clear()
-    ApiToken.objects.filter(kind=MCP_ACCESS).update(access={})  # as when the cache runs out
+    from accounts import access
+
+    access.refresh_everyone()  # as housekeeping reads it again
     response = Mcp(connected["access_token"]).send("ping")
     assert response.status_code == 403 and response.json()["code"] == "access_denied"
 

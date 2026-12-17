@@ -157,6 +157,11 @@ class CoreReads(Protocol):
         """One of PERMISSION_LEVELS."""
         ...
 
+    def answers_permission(self, full_name: str) -> bool:
+        """Whether repo_permission answers for anyone without their own token (user_token None)
+        as it would with it, from what this setup already holds: never asks GitHub."""
+        ...
+
     def visibility(self, full_name: str) -> str:
         """Whether the repository is public (PUBLIC), private (PRIVATE), or not known here
         (UNKNOWN), from what this setup already holds: never asks GitHub. Only a PUBLIC answer

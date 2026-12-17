@@ -347,6 +347,10 @@ class FixtureGateway(FixturePullReads):
             raise CannotCheck(f"osaid-review is not installed in {org}")
         return f"{org}/{team_slug}".lower() in self._identity(login).teams
 
+    def answers_permission(self, full_name: str) -> bool:
+        """These fixtures answer a permission without anyone's token."""
+        return True
+
     def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
         self._down()
         level = self._identity(login).permissions.get(full_name.lower(), "none")

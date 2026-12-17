@@ -495,6 +495,21 @@ class LiveGateway(PullReadsMixin):
             return False
         raise CannotCheck(f"osaid-review cannot read the teams of {org}")
 
+    def answers_permission(self, full_name: str) -> bool:
+        """Where App A is installed on the repository its installation is asked (way 1 below),
+        for anyone. Elsewhere only the person's own token can say. Without Apps the personal
+        token is asked, for anyone."""
+        if not self._app_mode():
+            return True
+        from django.core.exceptions import ImproperlyConfigured
+
+        from . import apps
+
+        try:
+            return apps.default_app().installation_for_repo(full_name) is not None
+        except (ImproperlyConfigured, NotFound):
+            return False
+
     def repo_permission(self, full_name: str, login: str, user_token: str | None) -> str:
         """The person's permission on the repository, one of PERMISSION_LEVELS (plan 6.3).
 

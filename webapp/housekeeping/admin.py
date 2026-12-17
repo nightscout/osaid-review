@@ -4,7 +4,7 @@ from django.contrib import admin
 
 from osaid_review.admin_tools import ReadOnlyAdmin, when
 
-from .models import Fact, Installation, RepoReader, Run
+from .models import AccessDecision, Fact, Installation, RepoReader, Run
 
 
 @admin.register(Run)
@@ -59,3 +59,12 @@ class RepoReaderAdmin(ReadOnlyAdmin):
     list_filter = ("allowed",)
     search_fields = ("login", "repo")
     ordering = ("login", "repo")
+
+
+@admin.register(AccessDecision)
+class AccessDecisionAdmin(ReadOnlyAdmin):
+    needs_every_repo = True  # a reason can name a private repository
+    list_display = ("login", "kind", "__str__", when("checked_at", "Checked"))
+    list_filter = ("kind",)
+    search_fields = ("login",)
+    ordering = ("login", "kind")

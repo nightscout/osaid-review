@@ -220,18 +220,18 @@ def test_last_used_is_recorded_at_most_once_a_minute(script, monkeypatch):
     assert ApiToken.objects.get().last_used_at == later
 
 
-def test_the_access_check_is_kept_on_the_token_for_as_long_as_a_sessions(script, gw, monkeypatch):
-    clock = {"t": 1_000_000.0}
-    monkeypatch.setattr(access, "now", lambda: clock["t"])
+def test_the_access_check_is_saved_for_tokens_and_read_again_by_housekeeping(script, gw):
+    from housekeeping.models import AccessDecision
+
     call(script, "get", "me/", script.secret)
-    assert ApiToken.objects.get().access["allowed"] == ["demo"]
+    row = AccessDecision.objects.get(login="someone", kind="app")
+    assert [key for key, d in row.decisions.items() if d["allowed"]] == ["demo"]
     gw.asked.clear()
     call(script, "get", "me/", script.secret)
-    assert gw.asked == []  # fresh: not asked again
+    assert gw.asked == []  # saved: not asked again
     gw.identities["someone"].teams.clear()  # taken out of the team
-    clock["t"] += 599
     assert call(script, "get", "me/", script.secret).status_code == 200  # as a session would
-    clock["t"] += 2
+    access.refresh_everyone()  # housekeeping
     response = call(script, "get", "me/", script.secret)
     assert response.status_code == 403 and response.json()["code"] == "access_denied"
 
@@ -269,7 +269,11 @@ def test_a_repository_permission_only_a_sign_in_can_confirm_says_so(script, gw, 
     gw.repo_permission = needs_the_person
     response = call(script, "get", "me/", script.secret)
     assert response.status_code == 403 and seen == [None]
-    reason = ApiToken.objects.get().access["decisions"]["demo"]["reason"]
+    from django.test import RequestFactory
+
+    request = RequestFactory().get("/api/v1/me/")
+    request.user, request.api_token = script.token.user, script.token
+    reason = access.project_decisions(request)["demo"].reason
     assert "only a browser session can confirm your access" in reason
     assert "where the App is not installed on nightscout/Trio" in reason
 
