@@ -11,10 +11,10 @@
       {% if next and next != "/" %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       <p><button type="submit" class="btn">Sign in with GitHub</button></p>
     </form>
-    <p class="hint">For developers of any project listed above with GitHub repo access.</p>
+    <p class="hint">For developers of any configured projects with GitHub repo access.</p>
 {% else %}
     <p><button type="button" class="btn" disabled aria-disabled="true">Sign in with GitHub</button></p>
-    <p class="hint">For developers of any project listed above with GitHub repo access.</p>
+    <p class="hint">For developers of any configured projects with GitHub repo access.</p>
     <p class="hint">Signing in with GitHub is not switched on in this setup. Local setups sign you in automatically.</p>
 {% endif %}
   </section>
