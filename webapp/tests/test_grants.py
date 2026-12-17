@@ -250,19 +250,25 @@ def test_a_person_who_passes_no_rule_gets_in_once_they_are_in_a_group(client, pe
     assert "An administrator of osaid-review can also allow a person by hand." in page
 
 
+def saved_answers(login="example-dev"):
+    from housekeeping.models import AccessDecision
+
+    return AccessDecision.objects.get(login=login, kind="browser")
+
+
 def test_adding_someone_takes_effect_on_their_next_page_not_ten_minutes_later(
     local_client, django_user_model, use_gateway, clock
 ):
     use_gateway(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})}))
     assert local_client.get("/").status_code == 200
-    stored = local_client.session["access"]
-    assert stored["allowed"] == ["trio"]
+    stored = saved_answers()
+    assert [key for key, d in stored.decisions.items() if d["allowed"]] == ["trio"]
 
     django_user_model.objects.get(username="example-dev").groups.add(group("loop"))
     clock.advance(5)
     page = local_client.get("/strategies/").content.decode()
     assert "An administrator added you to the group Loop testers." in page
-    assert local_client.session["access"]["checked_at"] == stored["checked_at"]  # GitHub not asked
+    assert saved_answers().checked_at == stored.checked_at  # GitHub not asked
 
 
 def test_removing_someone_takes_effect_on_their_next_page_too(
@@ -274,9 +280,9 @@ def test_removing_someone_takes_effect_on_their_next_page_too(
     testers = group("trio")
     user.groups.add(testers)
     assert local_client.get("/").status_code == 200
-    clock.advance(700)  # the session's copy is asked for again, and now remembers the grant
+    access.refresh_everyone()  # housekeeping reads it again, and now saves the grant
     assert local_client.get("/").status_code == 200
-    assert local_client.session["access"]["decisions"]["trio"]["granted"] is True
+    assert saved_answers().decisions["trio"]["granted"] is True
 
     user.groups.remove(testers)
     clock.advance(5)  # well inside ten minutes

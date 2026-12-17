@@ -109,14 +109,20 @@ def gw(use_gateway) -> Changing:
 def me(client, gw, django_user_model):
     user = django_user_model.objects.create(username="someone")
     client.force_login(user)
-    client.get("/strategies/")  # the gate checks, and the session keeps the answers
+    client.get("/strategies/")  # the gate checks, and saves the answers
     gw.asked.clear()
     return user
 
 
 def kept(client, project: str) -> bool:
-    """Whether the session's copy of the access decisions lets the person start in `project`."""
-    return client.session["access"]["decisions"][project]["allowed"]
+    """Whether the saved access decisions of the client's person let them start in `project`."""
+    from django.contrib.auth import get_user_model
+
+    from housekeeping.models import AccessDecision
+
+    user = get_user_model().objects.get(pk=client.session["_auth_user_id"])
+    row = AccessDecision.objects.get(login=user.get_username().lower(), kind="browser")
+    return row.decisions[project]["allowed"]
 
 
 def refusals(action: str = "start_refused") -> list[AuditEvent]:
@@ -154,9 +160,8 @@ def test_someone_taken_out_of_the_team_since_the_last_check_cannot_start(
     [event] = refusals()
     assert event.login == "someone" and NOT_IN_TEAM in event.detail
     assert (event.project_key, event.repo, event.number) == ("demo", "jwoglom/TandemKit", 9004)
-    # the session's copy now says the same, so the pages agree
+    # the saved answers now say the same, so the pages agree
     assert kept(client, "demo") is False
-    assert "demo" not in client.session["access"]["allowed"]
 
 
 def test_a_start_whose_access_github_cannot_confirm_is_refused_and_starts_nothing(
@@ -301,7 +306,7 @@ def test_local_mode_with_the_outage_switch_refuses_the_start(local_client):
     assert unconfirmed_in(response)
     # the form again, under a heading that says what could not be read
     html = body(response)
-    assert "GitHub could not be reached just now, so some of this page is missing." in html
+    assert "GitHub could not be reached just now, so this page shows what was last saved" in html
     assert 'name="f_agent_instructions"' in html
     assert not TestRun.objects.exists()
     assert refusals()[0].detail == PULL_UNCONFIRMED

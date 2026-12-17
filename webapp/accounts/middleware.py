@@ -36,12 +36,13 @@ def _api_refusal(detail: str, code: str, status: int, challenge: str = "") -> Js
 
 
 class GateMiddleware:
-    """Lets in only people whose access to at least one project was confirmed lately.
+    """Lets in only people with access to at least one project.
 
     Every path but the health check, static files and /accounts/ needs a signed-in person whose
-    access was read from GitHub in the last ACCESS_RECHECK_SECONDS. Someone who passes no
-    project's rule is signed out and refused. If GitHub cannot be reached nobody is let in on a
-    first check and nobody is removed: the person sees an error and keeps what they had.
+    access, as saved at sign-in or by housekeeping (accounts.access), lets them into a project.
+    Someone who passes no project's rule is signed out and refused. If GitHub has to be asked and
+    cannot be reached nobody is let in on a first check and nobody is removed: the person sees an
+    error and keeps what they had.
 
     Under /api/ a request may instead carry an API token (tokens.auth), which makes it its owner's
     for every check here and after, and the answers are JSON: 401 with the code

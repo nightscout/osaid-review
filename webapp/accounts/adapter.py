@@ -153,15 +153,17 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 
 @receiver(user_logged_in)
 def keep_what_the_login_found(sender, request, user, **kwargs) -> None:
-    """Signing in a different person starts a new session and empties the old one, so what
-    pre_social_login put in the session is put there again, now that the person is signed in."""
+    """Signing in a different person starts a new session and empties the old one, so the token
+    pre_social_login put in the session is put there again, now that the person is signed in.
+    The access it found is saved as the answers their browser goes by (accounts.access), until
+    housekeeping or their next sign-in reads it again."""
     pending = getattr(request, PENDING, None) if request is not None else None
     if pending is None:
         return
     login, access_token, expires_at, decisions = pending
     SocialAccountAdapter._claim_username(user, login)  # allauth may have chosen another name
     session_token.store(request.session, access_token, expires_at)
-    access.remember(request.session, login, decisions, access.now())
+    access.save(login, access.BROWSER, decisions)
     delattr(request, PENDING)
 
 

@@ -522,6 +522,12 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .facts > * { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .facts > *::before { content: ""; align-self: center; width: 1px; height: 14px; margin: 0 6px 0 12px; background: var(--line-strong); }
 .facts .mono { color: var(--ink); font-size: 13.5px; }
+/* When the page's reads were synced from GitHub, and the check of GitHub after the page (pulls.pagerefresh) */
+.pr-sync-check { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; color: var(--run); }
+.pr-sync-check.is-done { color: var(--ok); }
+.pr-sync-check.is-failed { color: var(--bad); }
+.pr-sync-spin { width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .pr-sync-spin { animation: none; border-right-color: currentColor; opacity: 0.6; } }
 /* The state leads the title, as large as GitHub's and in its colours; the title wraps beside it */
 .pr-pin-titlerow { display: flex; align-items: flex-start; gap: 6px 12px; }
 .pr-pin-title { flex: 0 1 auto; min-width: 0; margin-top: 1px; }

@@ -251,13 +251,28 @@ def test_an_expired_token_is_not_handed_out(client, mocked, team_member, monkeyp
     assert access.user_token(request) is None
 
 
+def saved(login):
+    from housekeeping.models import AccessDecision
+
+    return AccessDecision.objects.get(login=login, kind="browser").decisions
+
+
+def saved_exists(login):
+    from housekeeping.models import AccessDecision
+
+    return AccessDecision.objects.filter(login=login).exists()
+
+
+def allowed(login):
+    return [key for key, d in saved(login).items() if d["allowed"]]
+
+
 def test_the_access_decided_at_sign_in_is_kept_so_nothing_is_asked_again(
     client, mocked, team_member
 ):
     sign_in(client, mocked)
-    session = client.session
-    assert session["access"]["login"] == "example-dev"
-    assert "trio" in session["access"]["allowed"]
+    assert "trio" in allowed("example-dev")
+    assert "access" not in client.session  # saved, not kept in the session
 
 
 def test_the_page_after_sign_in_is_the_one_asked_for(client, mocked, team_member):
@@ -272,7 +287,7 @@ def test_signing_in_as_someone_else_replaces_the_token(client, mocked, team_memb
     sign_in(client, mocked, login="example-dev", uid=1, access_token="ghu_FIRSTPERSON")
     sign_in(client, mocked, login="other-dev", uid=2, access_token="ghu_SECONDPERSON")
     assert session_token.load(client.session) == "ghu_SECONDPERSON"
-    assert client.session["access"]["login"] == "other-dev"
+    assert allowed("other-dev") == ["trio"]
     assert "ghu_FIRSTPERSON" not in stored_row(client)
 
 
@@ -284,7 +299,7 @@ def test_a_person_who_renamed_on_github_keeps_their_account_under_the_new_name(
     team_member.identities["renamed-dev"] = Identity(teams={"nightscout/trio-codeowners"})
     sign_in(client, mocked, login="renamed-dev", uid=7)
     assert django_user_model.objects.get().get_username() == "renamed-dev"
-    assert client.session["access"]["login"] == "renamed-dev"
+    assert allowed("renamed-dev") == ["trio"]
 
 
 def test_a_name_is_never_two_people(client, mocked, team_member, django_user_model):
@@ -306,6 +321,7 @@ def test_a_person_who_passes_no_rule_is_refused_and_not_signed_in(client, mocked
     assert not signed_in(client)
     assert session_token.SESSION_KEY not in client.session
     assert "access" not in client.session
+    assert not saved_exists("outsider")
     assert client.get("/").status_code == 302  # still behind the gate
 
 
@@ -457,8 +473,8 @@ def test_a_person_an_administrator_added_beforehand_signs_in_as_that_user(
     user = django_user_model.objects.get()
     assert user.pk == waiting.pk and user.get_username() == "outsider"  # GitHub's spelling
     assert SocialAccount.objects.get().user_id == waiting.pk
-    assert client.session["access"]["allowed"] == ["loop"]
-    assert client.session["access"]["decisions"]["loop"]["granted"] is True
+    assert allowed("outsider") == ["loop"]
+    assert saved("outsider")["loop"]["granted"] is True
     assert client.get("/strategies/").status_code == 200
 
 
@@ -493,7 +509,7 @@ def test_a_grant_lets_someone_back_in_after_github_stops_passing_them(
 
     django_user_model.objects.get().groups.add(_testers("trio"))
     assert sign_in(client, mocked, login="example-dev", uid=7).status_code == 302
-    assert client.session["access"]["allowed"] == ["trio"]
+    assert allowed("example-dev") == ["trio"]
 
 
 def test_a_user_who_already_signs_in_with_github_is_never_taken_over(
@@ -509,4 +525,4 @@ def test_a_user_who_already_signs_in_with_github_is_never_taken_over(
     sign_in(client, mocked, login="example-dev", uid=8)
     newcomer = client.get("/strategies/").wsgi_request.user
     assert newcomer.pk != first.pk and not newcomer.groups.exists()
-    assert client.session["access"]["allowed"] == ["trio"]  # their own team, and no more
+    assert allowed("example-dev") == ["trio"]  # their own team, and no more

@@ -45,9 +45,9 @@ The gate answers in JSON under `/api/`:
 
 ### Your GitHub access, for a token
 
-A browser session checks your access to each project with GitHub when you sign in and every
-`ACCESS_RECHECK_SECONDS` (10 minutes) after, and again at the moment of each start and cancel. A
-token is checked exactly as often, and its answers are kept on the token instead of in a session.
+Your access to each project is read from GitHub when you sign in and on every housekeeping run
+(every 6 hours), and again at the moment of each start and cancel. Pages and the API read the
+saved answers. A token's answers are read and saved separately from the browser's, as below.
 
 What a token does not have is your own GitHub token. That stays in the browser's session,
 encrypted, for 8 hours at most, and is never kept for an API token. So a token request's access is
@@ -61,7 +61,7 @@ read through the osaid-review GitHub App alone:
   a sentence saying that only a browser session can confirm it there.
 
 A token never gets more than a session would, and someone who loses access on GitHub loses it for
-their tokens within the same 10 minutes, or at once for a start or a cancel.
+their tokens at the next housekeeping run, or at once for a start or a cancel.
 
 ### CSRF
 

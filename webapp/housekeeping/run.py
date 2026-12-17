@@ -16,9 +16,13 @@ not stop the others.
   every repository of its root's owner (pulls.discovery).
 - repo_readers: for everyone who has signed in, which private repositories they may read
   (accounts.repo_readers), so that no page has to ask GitHub. Their sign-in checks too.
+- access_decisions: for everyone who has signed in, which projects they may start tests in
+  (accounts.access.refresh), so that no page has to ask GitHub. Their sign-in checks too.
 - home_reads_public: whether App A's home installation reads a public repository it is not
   installed on (plan 7.1, "Verify first"), probed on the projects' own repositories.
 - sessions: expired sessions deleted (Django's clearsessions).
+- page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
+  weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
 
 A failure GitHub caused (an outage, a refusal) is recorded and the run still succeeds, so an
 outage never blocks a deploy; anything else is a bug, and the run fails after the other steps.
@@ -149,9 +153,21 @@ def repo_readers() -> str:
     return readers.refresh_everyone()
 
 
+def access_decisions() -> str:
+    from accounts import access
+
+    return access.refresh_everyone()
+
+
 def sessions() -> str:
     call_command("clearsessions")
     return "expired sessions deleted"
+
+
+def page_reads() -> str:
+    from pulls import pagerefresh
+
+    return f"{pagerefresh.prune()} old saved reads deleted"
 
 
 STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
@@ -159,8 +175,10 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("repo_privacy", repo_privacy),
     ("discovery", discover),
     ("repo_readers", repo_readers),
+    ("access_decisions", access_decisions),
     ("home_reads_public", home_reads_public),
     ("sessions", sessions),
+    ("page_reads", page_reads),
 )
 
 

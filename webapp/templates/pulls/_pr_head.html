@@ -14,7 +14,8 @@
       <span>by {{ pr.author_login }}</span>
       <span><span class="mono">{{ pr.head_ref }}</span>→<span class="mono">{{ pr.base_ref }}</span></span>
       <span>head {% commit_link pr.head_sha pr %}</span>
-    </div>
+{% with sync=data.page_sync %}{% if sync.synced_at %}      <span class="pr-sync" data-pr-sync="/pr/{{ pr.repo }}/{{ pr.number }}/sync/?since={{ sync.since_token }}" data-synced-seconds="{{ sync.seconds_ago }}" role="status"><span data-sync-text>Synced from GitHub {{ sync.words }}</span>{% if sync.checking %}<span class="pr-sync-check" data-sync-check><span class="pr-sync-spin" aria-hidden="true"></span>Checking GitHub for changes…</span>{% endif %}</span>
+{% endif %}{% endwith %}    </div>
     <div class="pr-tabbar">
     <nav class="pr-tabs" aria-label="This pull request">
 {% for item in tabs %}
@@ -27,5 +28,5 @@
     </div>
   </div>
 {% if data.unavailable %}
-  <p class="banner warn" role="status">GitHub could not be reached just now, so some of this page is missing.</p>
+  <p class="banner warn" role="status">GitHub could not be reached just now, so this page shows what was last saved, and some of it may be missing.</p>
 {% endif %}

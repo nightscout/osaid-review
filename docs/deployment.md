@@ -452,6 +452,18 @@ Pages read the projects' pull requests from the database; they do not wait for G
   ago is not asked again, and one pass at a time runs, under a lease of its own
   (`runs_sync:running_until`, at most 5 minutes). `RUN_BACKGROUND_SYNC=false` turns it off; the
   pages, the API and the MCP tools still ask about the runs they show when their state is stale.
+- **A pull request's page is drawn from the database** (`webapp/pulls/prdata.py`,
+  `webapp/pulls/pagerefresh.py`): what each tab reads first (the pull request, its conversation,
+  review threads, commits, files and checks) is saved in `pulls_keptread` when it is read, and
+  the page is drawn from those rows, so only a page never opened before waits for GitHub. Its
+  heading says when they were synced ("Synced from GitHub 12 minutes ago"). When one it shows is
+  older than its time (a minute for the pull request itself, 30 seconds for the conversation and
+  the checks, 10 minutes for the commits and files of a head), the heading also says "Checking
+  GitHub for changes", and a thread pool in the worker (2 threads) reads those again with their
+  ETags after the page is sent. The page asks `/pr/<owner>/<name>/<number>/sync/` every 2 seconds
+  for up to a minute; when the check found something new it loads again, otherwise it says it is
+  up to date (or that GitHub could not be reached). `PULLS_PAGE_REFRESH=inline` reads old rows
+  again while the page is drawn instead, as the tests do.
 - **GitHub sees at most 5 requests in flight** from a worker, from every thread together
   (`github.client.MAX_IN_FLIGHT`); the repositories are read by one pool of 5 threads per
   worker, kept for its life.
@@ -473,8 +485,10 @@ steps run in order, each on its own:
 | `installations` | Every installation of each connection's GitHub App: one listing per App (`GET /app/installations`), and the repository list of an installation on selected repositories | The token that reads a repository or organisation, and how an access rule is checked (`github.live.token_for`) |
 | `discovery` | Each project's discovered repositories: from its root's `.gitmodules` on its base branch (`discover = "gitmodules"`), or every unarchived repository of its root's owner (`discover = "org"`, `GET /orgs/{org}/repos`, read with App A's installation there, else only the public ones) | Every list of a project's repositories (`pulls.discovery`) |
 | `repo_readers` | For everyone who has signed in, whether they may read each private repository the app knows of, asked as App A's installation (`collaborators/{login}/permission`); a repository App A is not installed on keeps the answer from the person's last sign-in, which asks with their own token. Each sign-in checks the same for that person | Every list and page that shows a repository (`accounts.repo_access`): a page only reads these rows. A page of one repository found since the person's last check checks that one repository, once |
+| `access_decisions` | For everyone who has signed in, whether they may start tests in each project, read with App A's installations alone: a team rule always, a repository permission rule where App A is installed on the repository. A browser keeps the answer of the person's last sign-in, which asks with their own token, for a project whose rule only that token can answer, unless a team or an administrator now lets them in. API and MCP tokens go by the App's answers. Each sign-in checks the same for that person | The gate and every page that offers a test (`accounts.access`): a page only reads these rows. Starting and cancelling a test still ask GitHub, about that one project |
 | `home_reads_public` | Whether App A's home installation reads a public repository it is not installed on, probed on up to three of the projects' own repositories | `token_for`: if it does, the home installation reads every repository App A is not installed on, and GitHub answers 404 for a private one; if not, `GITHUB_READ_TOKEN` does |
 | `sessions` | Expired sessions deleted (`clearsessions`) | |
+| `page_reads` | The pull request pages' saved reads (`pulls_keptread`) not read from GitHub for two weeks deleted: their pages have not been opened since | The pull request pages (`pulls.prdata`): one opened again reads GitHub once |
 
 A step that GitHub fails (an outage, a refusal) keeps what the previous run saved and does not stop
 the others, and the run still succeeds, so an outage never blocks a deploy. A step that fails for

@@ -123,13 +123,21 @@ def test_the_browser_is_signed_in_as_the_clis_account(gh_mode, local_client, mon
     assert not users.get(username=ME).has_usable_password()
 
 
+def allowed(login):
+    """The projects the person's saved browser answers let them into, in the registry's order."""
+    from housekeeping.models import AccessDecision
+
+    row = AccessDecision.objects.get(login=login.lower(), kind="browser")
+    return [key for key, d in row.decisions.items() if d["allowed"]]
+
+
 def test_what_they_may_do_is_read_from_github_with_the_clis_token(
     gh_mode, local_client, monkeypatch, mocked
 ):
     FakeGh(monkeypatch, (0, CLI_TOKEN))
     github_says(mocked)
     local_client.get("/runs/")
-    assert local_client.session["access"]["allowed"] == ["nocturne", "trio"]
+    assert allowed(ME) == ["trio", "nocturne"]
     sent = {call.request.url: call.request.headers["Authorization"] for call in mocked.calls}
     assert set(sent.values()) == {f"Bearer {CLI_TOKEN}"}
     assert f"{API}/repos/LoopKit/LoopWorkspace" in sent  # asked as the person
@@ -160,7 +168,7 @@ def test_someone_github_lets_in_nowhere_is_refused_and_stays_signed_in(
     page = local_client.get("/runs/")
     assert page.status_code == 403
     assert "Access denied" in page.content.decode()
-    assert local_client.session["access"]["allowed"] == []
+    assert allowed(ME) == []
 
 
 def test_a_gh_auth_switch_signs_the_browser_in_as_the_other_account(
@@ -170,11 +178,11 @@ def test_a_gh_auth_switch_signs_the_browser_in_as_the_other_account(
     github_says(mocked, ME)
     github_says(mocked, OTHER)
     local_client.get("/runs/")
-    assert local_client.session["access"]["login"] == ME
+    assert allowed(ME)
     clock.now += personal.GH_KEEP  # the CLI is asked again, and now names the other account
     page = local_client.get("/runs/").content.decode()
     assert f"<span>{OTHER}</span>" in page and f"<span>{ME}</span>" not in page
-    assert local_client.session["access"]["login"] == OTHER
+    assert allowed(OTHER)
 
 
 def test_there_is_no_strip_because_the_data_and_the_runs_are_real(

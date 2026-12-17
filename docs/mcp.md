@@ -97,7 +97,7 @@ GitHub is how the person signs in.
   only, from a public address only (no loopback, private, link-local or reserved address, checked
   before connecting), no redirects, 5 seconds, 32 kB, kept a day.
 - **Access, as for a token.** Each request is checked as an [API token](api.md#your-github-access-for-a-token)
-  is: the same gate, the same access decisions cached for `ACCESS_RECHECK_SECONDS` on the token,
+  is: the same gate, the same saved access decisions (read again on every housekeeping run),
   and access read through the GitHub App's installation alone.
 - **The endpoint.** POST only, JSON responses, no sessions and no server-sent events; an `Origin`
   header that is not this site's is refused.

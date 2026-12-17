@@ -170,14 +170,28 @@ def test_access_is_read_from_the_gateway_for_the_signed_in_person(local_client):
 # ---------------------------------------------------------------- the access check over time
 
 
-def test_access_lost_mid_session_ends_in_403_after_ten_minutes(local_client, use_gateway, clock):
+def housekeeping_reads_access_again():
+    from accounts import access
+
+    return access.refresh_everyone()
+
+
+def saved_answers(login="example-dev", kind="browser"):
+    from housekeeping.models import AccessDecision
+
+    return AccessDecision.objects.get(login=login, kind=kind)
+
+
+def test_access_lost_mid_session_ends_in_403_at_the_next_housekeeping_run(
+    local_client, use_gateway, clock
+):
     gw = use_gateway(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})}))
     assert local_client.get("/").status_code == 200
     gw.identities["example-dev"].teams.clear()  # GitHub now says no
 
-    clock.advance(599)
-    assert local_client.get("/").status_code == 200  # not looked at again yet
-    clock.advance(2)
+    clock.advance(6 * 3600)
+    assert local_client.get("/").status_code == 200  # pages only read the saved answers
+    assert "1 people checked" in housekeeping_reads_access_again()
     response = local_client.get("/")
     assert response.status_code == 403
     assert DENIED in body(response)
@@ -192,9 +206,7 @@ def test_access_gained_mid_session_shows_up_after_ten_minutes(local_client, use_
     assert local_client.get("/").status_code == 200
 
 
-def test_within_ten_minutes_github_is_not_asked_again(
-    local_client, use_gateway, clock, monkeypatch
-):
+def test_once_saved_no_page_asks_github_about_access(local_client, use_gateway, clock, monkeypatch):
     # the sign-in's own check of private repositories (accounts.repo_readers) is not the gate's
     monkeypatch.setattr("accounts.repo_readers.refresh", lambda *args, **kwargs: (0, 0))
     counted = use_gateway(Counting(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})})))
@@ -202,20 +214,24 @@ def test_within_ten_minutes_github_is_not_asked_again(
     asked = counted.count
     assert asked > 0
     for _ in range(5):
-        clock.advance(100)
+        clock.advance(3600)
         assert local_client.get("/strategies/").status_code == 200
     assert counted.count == asked
-    clock.advance(200)  # 700 seconds in
-    local_client.get("/")
+    housekeeping_reads_access_again()  # the one place it is read again
     assert counted.count == 2 * asked
 
 
-def test_the_recheck_interval_is_a_setting(local_client, use_gateway, clock, settings, monkeypatch):
+def test_someone_refused_everywhere_is_asked_about_again_after_the_recheck_interval(
+    local_client, use_gateway, clock, settings, monkeypatch
+):
     monkeypatch.setattr("accounts.repo_readers.refresh", lambda *args, **kwargs: (0, 0))
     settings.ACCESS_RECHECK_SECONDS = 30
-    counted = use_gateway(Counting(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})})))
-    local_client.get("/")
+    counted = use_gateway(Counting(make_gateway(**{"example-dev": Identity()})))
+    assert local_client.get("/").status_code == 403
     asked = counted.count
+    switch(local_client, "example-dev")
+    assert local_client.get("/").status_code == 403
+    assert counted.count == asked  # within the interval: the saved refusal
     clock.advance(31)
     local_client.get("/")
     assert counted.count == 2 * asked
@@ -228,20 +244,20 @@ def test_a_different_person_is_never_served_the_last_ones_answers(local_client, 
     assert local_client.get("/").status_code == 403  # within ten minutes, and still refused
 
 
-def test_the_session_keeps_the_allowed_set_the_decisions_and_the_time(local_client, clock):
+def test_the_answers_are_saved_with_the_time_and_nothing_in_the_session(local_client, clock):
     local_client.get("/")
-    stored = local_client.session["access"]
-    assert stored["login"] == "example-dev"
-    assert stored["allowed"] == ["trio"]
-    assert stored["checked_at"] == clock.t
-    assert stored["decisions"]["loop"] == {
+    row = saved_answers()
+    assert row.checked_at.timestamp() == clock.t
+    assert row.decisions["trio"]["allowed"] is True
+    assert row.decisions["loop"] == {
         "allowed": False,
         "reason": "Starting Loop tests needs write access to LoopKit/LoopWorkspace.",
         "cannot_check": False,
         "involved": False,
         "granted": False,
     }
-    assert "token" not in str(stored).lower()
+    assert "token" not in str(row.decisions).lower()
+    assert "access" not in local_client.session
 
 
 # ---------------------------------------------------------------- GitHub down
@@ -256,7 +272,9 @@ def test_with_github_down_nobody_is_let_in_on_a_first_check(client, django_user_
     response = client.get("/")
     assert response.status_code == 503
     assert UNAVAILABLE in body(response)
-    assert "access" not in client.session  # nothing was remembered
+    from housekeeping.models import AccessDecision
+
+    assert not AccessDecision.objects.exists()  # nothing was saved
     simulate_outage(False)
     assert client.get("/").status_code == 200
 
@@ -266,23 +284,38 @@ def test_an_outage_removes_nobody_and_ends_cleanly(local_client, use_gateway, cl
 
     gw = use_gateway(make_gateway(**{"example-dev": Identity(teams={TRIO_TEAM})}))
     assert local_client.get("/").status_code == 200
-    before = local_client.session["access"]
+    before = saved_answers().decisions
 
+    clock.advance(6 * 3600)
+    simulate_outage(True)
+    assert "1 not reached" in housekeeping_reads_access_again()
+    assert saved_answers().decisions == before  # what they had is kept
+    assert local_client.get("/strategies/").status_code == 200  # and no page asks GitHub
+
+    simulate_outage(False)
+    housekeeping_reads_access_again()
+    assert saved_answers().checked_at.timestamp() == clock.t
+    # Back to normal means an ordinary answer, including a "no"
+    gw.identities["example-dev"].teams.clear()
+    housekeeping_reads_access_again()
+    assert local_client.get("/").status_code == 403
+
+
+def test_an_outage_on_a_check_that_is_due_shows_the_outage_page_and_keeps_the_answers(
+    local_client, use_gateway, clock
+):
+    from github.fixtures import simulate_outage
+
+    use_gateway(make_gateway(**{"example-dev": Identity()}))
+    assert local_client.get("/").status_code == 403
+    before = saved_answers().decisions
+    switch(local_client, "example-dev")
     clock.advance(601)
     simulate_outage(True)
     response = local_client.get("/")
     assert response.status_code == 503
     assert UNAVAILABLE in body(response)
-    assert local_client.session["access"] == before  # what they had is kept
-    assert local_client.get("/strategies/").status_code == 503
-
-    simulate_outage(False)
-    assert local_client.get("/").status_code == 200
-    assert local_client.session["access"]["checked_at"] == clock.t
-    # Back to normal means an ordinary answer, including a "no"
-    gw.identities["example-dev"].teams.clear()
-    clock.advance(601)
-    assert local_client.get("/").status_code == 403
+    assert saved_answers().decisions == before
 
 
 def test_the_503_page_has_no_navigation_and_stays_in_local_mode_for_the_footer(local_client):

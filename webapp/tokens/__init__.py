@@ -7,8 +7,8 @@ expires (EXPIRY_DAYS), may be read only, and is revoked by its owner from a brow
 token cannot make or revoke tokens (the page is not under /api/, where tokens are read).
 
 A request with a token passes the same gate as a session (accounts.middleware) and is the same
-person to every check after it. The one difference is where the person's access decisions are
-kept between checks: on the token row instead of in the session (accounts.access), for the same
-ACCESS_RECHECK_SECONDS. What a token request cannot use is the person's own GitHub token, which
-only a browser sign-in has; see accounts.access.user_token.
+person to every check after it. The one difference is whose answers it goes by: the person's
+access as read with the GitHub App's installation alone, saved for all their tokens
+(accounts.access), since a token request cannot use the person's own GitHub token, which only a
+browser sign-in has; see accounts.access.user_token.
 """
