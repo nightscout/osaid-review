@@ -129,6 +129,14 @@ already in the lockfile in `.trivyignore`, dated, so that only new ones fail. A 
 has no earlier version, and every finding in it counts. `greenfield` mode in `.review/tiers.toml`
 makes every finding in a changed file count.
 
+In a fork, a changed file can also hold lines upstream wrote. `review.py checks` runs the kit's
+Semgrep rules through `review.py semgrep`, which counts a finding as upstream's only when the same
+rule matches the same text in upstream's copy of the file (each upstream finding covering one here)
+and every line of it blames to a commit upstream contains. Those findings go to a Markdown report
+under `upstream-findings/` in the ledger, or in `.review/` where the kit is installed, to send
+upstream, and do not fail the check. Upstream is the branches `review.upstream` names, or each
+non-origin remote's default branch.
+
 ## Review records
 
 Each change to a file that `tiers.toml` does not exempt needs a record before it can be committed.
