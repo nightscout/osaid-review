@@ -12,11 +12,13 @@ import re
 import pytest
 from django.test import Client
 
-from accounts import repo_access
+from accounts import repo_access, repo_readers
 from github import GitHubUnavailable
 from github import gateway as visibility
 from github.fixtures import Identity
+from housekeeping import run as housekeeping
 from housekeeping import state
+from housekeeping.models import RepoReader
 from pulls import background
 from pulls.models import Repository
 from registry.describe import applies_to_words
@@ -62,6 +64,21 @@ def outsider(local_client, spy):
     """A browser signed in as another-example, who can read no private repository."""
     assert switch(local_client, OUTSIDER).status_code == 302
     return local_client
+
+
+@pytest.fixture
+def reader_checks(monkeypatch):
+    """The names accounts.repo_readers asks GitHub about, as they are asked (the sign-in gate's own
+    questions, accounts.access, are not among them)."""
+    asked = []
+    real = repo_readers._ask
+
+    def counting(names, login, token):
+        asked.extend(name.lower() for name in names)
+        return real(names, login, token)
+
+    monkeypatch.setattr(repo_readers, "_ask", counting)
+    return asked
 
 
 def asked_about(spy, name: str) -> int:
@@ -290,19 +307,17 @@ def test_the_api_leaves_it_out(spy, django_user_model):
     assert "private-kit" in client.get(API + "runs/", **reader).content.decode()
 
 
-def test_a_tokens_answers_are_kept_on_its_row(spy):
-    from tokens.models import ApiToken
-
+def test_a_tokens_requests_ask_github_nothing(spy, reader_checks):
     client = Client(HTTP_HOST="localhost")
     user = person(OUTSIDER)
     auth = bearer(user)
-    assert client.get(API + "runs/", **auth).status_code == 200
-    kept = ApiToken.objects.get(user=user).repo_access
-    assert kept["login"] == OUTSIDER
-    assert kept["repos"][PRIVATE][0] is False
-    before = asked_about(spy, PRIVATE)
-    client.get(API + "runs/", **auth)
-    assert asked_about(spy, PRIVATE) == before  # not asked again
+    repo_readers.refresh(OUTSIDER, signing_in=True)  # as their sign-in would
+    assert RepoReader.objects.get(login=OUTSIDER, repo=PRIVATE).allowed is False
+    client.get(API + "runs/", **auth)  # (local mode also signs its browser person in, once)
+    reader_checks.clear()
+    for _ in range(3):
+        assert client.get(API + "runs/", **auth).status_code == 200
+    assert reader_checks == []
 
 
 def test_the_mcp_tools_leave_it_out(spy):
@@ -363,34 +378,46 @@ def test_the_admin_pages_that_name_every_repository_are_closed_to_them(admin_wit
 # ---------------------------------------------------------------- how access is decided
 
 
-def test_github_is_asked_once_per_repository_and_again_after_the_interval(
-    outsider, spy, monkeypatch, settings
+def test_github_is_asked_at_sign_in_and_by_housekeeping_never_by_a_page(
+    outsider, spy, reader_checks
 ):
-    clock = {"t": 1_000_000.0}
-    monkeypatch.setattr("accounts.access.now", lambda: clock["t"])
+    reader_checks.clear()
     switch(outsider, READER)
     switch(outsider, OUTSIDER)
-    spy.reset()
-    outsider.get("/p/trio/")
-    first = asked_about(spy, PRIVATE)
-    assert first == 1
-    outsider.get("/runs/")
-    outsider.get("/")
-    assert asked_about(spy, PRIVATE) == 1  # kept in the session
-    assert outsider.session["repo_access"]["repos"][PRIVATE][0] is False
-    clock["t"] += settings.ACCESS_RECHECK_SECONDS + 1
-    outsider.get("/p/trio/")
-    assert asked_about(spy, PRIVATE) == 2
+    outsider.get("/")  # (local mode signs the chosen person in on the next request)
+    assert reader_checks.count(PRIVATE) >= 2  # at each sign-in
+    assert RepoReader.objects.get(login=OUTSIDER, repo=PRIVATE).allowed is False
+    assert RepoReader.objects.get(login=READER, repo=PRIVATE).allowed is True
+    reader_checks.clear()
+    for path in ("/p/trio/", "/runs/", "/", "/all/", "/strategies/", PRIVATE_PR):
+        outsider.get(path)
+    assert reader_checks == []
+    housekeeping.run(only=["repo_readers"])
+    assert reader_checks.count(PRIVATE) >= 2  # again, for everyone who has signed in
 
 
-def test_access_given_on_github_shows_it_after_the_next_check(outsider, spy, monkeypatch, settings):
-    clock = {"t": 1_000_000.0}
-    monkeypatch.setattr("accounts.access.now", lambda: clock["t"])
+def test_access_given_on_github_shows_it_after_the_next_housekeeping_run(outsider, spy):
     assert PRIVATE_TITLE not in body(outsider.get("/p/trio/"))
     spy.inner.identities[OUTSIDER].permissions[PRIVATE] = "read"
-    clock["t"] += settings.ACCESS_RECHECK_SECONDS + 1
+    assert PRIVATE_TITLE not in body(outsider.get("/p/trio/"))  # not asked by a page
+    housekeeping.run(only=["repo_readers"])
     assert PRIVATE_TITLE in body(outsider.get("/p/trio/"))
     assert outsider.get(PRIVATE_PR).status_code == 200
+
+
+def test_a_repository_found_since_the_last_check_is_checked_by_its_own_page_once(
+    local_client, spy, reader_checks
+):
+    local_client.get("/")  # signs the reader in
+    # their answer for the repository is gone, as for one found since their last check
+    RepoReader.objects.filter(repo=PRIVATE).delete()
+    reader_checks.clear()
+    assert PRIVATE_TITLE not in body(local_client.get("/p/trio/"))  # a list does not check
+    assert reader_checks == []
+    assert local_client.get(PRIVATE_PR).status_code == 200  # its own page checks it, once
+    assert reader_checks == [PRIVATE]
+    assert PRIVATE_TITLE in body(local_client.get("/p/trio/"))
+    assert reader_checks == [PRIVATE]
 
 
 def test_an_answer_github_cannot_give_hides_it_and_is_not_kept(rf, db, use_gateway):
@@ -407,7 +434,7 @@ def test_an_answer_github_cannot_give_hides_it_and_is_not_kept(rf, db, use_gatew
     request.session = {}
     viewer = repo_access.RepoAccess(request)
     assert viewer.can_see(PRIVATE) is False
-    assert not request.session.get("repo_access", {}).get("repos")
+    assert not RepoReader.objects.exists()
 
 
 def test_a_different_person_is_never_served_the_last_ones_answers(rf, db, use_gateway):

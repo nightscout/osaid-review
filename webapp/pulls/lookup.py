@@ -163,7 +163,7 @@ def find(
     not there, it raises Unconfirmed: nothing is answered from a saved copy."""
     full_name = f"{owner}/{repo}"
     viewer = repo_access.current()
-    if viewer.name_hidden(full_name):
+    if viewer.name_hidden(full_name, check_unsaved=True):
         raise Http404(NOT_IN_A_PROJECT)
     listings = Listings.load(gateway=gateway)
     if strict:
@@ -179,7 +179,7 @@ def find(
     if not viewer.everything:
         # A project the person may not see is not one the repository is part of, for them
         resolution = replace(resolution, members=viewer.members(resolution.members))
-        if viewer.name_hidden(resolution.repo):
+        if viewer.name_hidden(resolution.repo, check_unsaved=True):
             raise Http404(NOT_IN_A_PROJECT)
     if not resolution.members or not resolution.readable:
         raise Http404(NOT_IN_A_PROJECT)

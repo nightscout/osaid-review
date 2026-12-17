@@ -137,7 +137,7 @@ class RepoAccessMiddleware:
         if viewer.everything:
             return None
         owner, repo = view_kwargs.get("owner"), view_kwargs.get("repo")
-        if owner and repo and viewer.name_hidden(f"{owner}/{repo}"):
+        if owner and repo and viewer.name_hidden(f"{owner}/{repo}", check_unsaved=True):
             raise Http404("No such pull request.")
         key = view_kwargs.get("key")
         if key and viewer.project_hidden(key):
@@ -170,7 +170,7 @@ def _hidden_record(viewer, model: str, pk) -> bool:
         return False
     return (
         row["pull__repository_id"] in viewer.hidden_repo_ids()
-        or viewer.name_hidden(row["repo"])
+        or viewer.name_hidden(row["repo"], check_unsaved=True)
         or viewer.project_hidden(row["project_key"])
         or (has_strategy and viewer.strategy_hidden(row["project_key"], row["strategy_key"]))
     )

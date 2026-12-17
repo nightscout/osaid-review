@@ -163,3 +163,18 @@ def keep_what_the_login_found(sender, request, user, **kwargs) -> None:
     session_token.store(request.session, access_token, expires_at)
     access.remember(request.session, login, decisions, access.now())
     delattr(request, PENDING)
+
+
+@receiver(user_logged_in)
+def check_private_repositories(sender, request, user, **kwargs) -> None:
+    """Work out which private repositories the person may read, now, so that no page has to ask
+    GitHub (accounts.repo_readers). Runs after keep_what_the_login_found, which puts their GitHub
+    token back in the session. A failure here never stops the sign-in: the last saved answers
+    stand, and the next housekeeping run checks again."""
+    from . import repo_readers
+
+    try:
+        token = access.user_token(request) if request is not None else None
+        repo_readers.refresh(user.get_username(), token, signing_in=True)
+    except Exception:
+        logger.exception("checking private repositories at sign-in failed")

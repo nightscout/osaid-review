@@ -4,7 +4,7 @@ from django.contrib import admin
 
 from osaid_review.admin_tools import ReadOnlyAdmin, when
 
-from .models import Fact, Installation, Run
+from .models import Fact, Installation, RepoReader, Run
 
 
 @admin.register(Run)
@@ -50,3 +50,12 @@ class FactAdmin(ReadOnlyAdmin):
     list_display = ("name", "value", when("checked_at", "Checked"))
     search_fields = ("name",)
     ordering = ("name",)
+
+
+@admin.register(RepoReader)
+class RepoReaderAdmin(ReadOnlyAdmin):
+    needs_every_repo = True
+    list_display = ("login", "repo", "allowed", when("checked_at", "Checked"))
+    list_filter = ("allowed",)
+    search_fields = ("login", "repo")
+    ordering = ("login", "repo")

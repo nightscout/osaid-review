@@ -349,12 +349,12 @@ def _open_by_link(request: HttpRequest, link: str) -> HttpResponseRedirect | Ope
     viewer = repo_access.for_request(request)
     # A repository the person may not see gets what one osaid-review cannot read gets, asked
     # before GitHub is, so the answer cannot tell the two apart
-    if viewer.name_hidden(f"{owner}/{name}"):
+    if viewer.name_hidden(f"{owner}/{name}", check_unsaved=True):
         return OpenError("unreadable", "")
     try:
         listings = Listings.load(gateway=gateway)
         resolution = resolve(f"{owner}/{name}", listings=listings, gateway=gateway)
-        if not resolution.readable or viewer.name_hidden(resolution.repo):
+        if not resolution.readable or viewer.name_hidden(resolution.repo, check_unsaved=True):
             return OpenError("unreadable", "")
         resolution = lookup.shown_by_address(resolution, listings, gateway)
         if not viewer.members(resolution.members):
