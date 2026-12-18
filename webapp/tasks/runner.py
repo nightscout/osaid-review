@@ -105,6 +105,7 @@ def spawn(row: models.Model, *, kind: str, command: list[str]) -> bool:
         finish(type(row), row.pk, FAILED, error="It could not be started on this server.")
         return False
     type(row).objects.filter(pk=row.pk).update(pid=process.pid, host=socket.gethostname())
+    logger.info("%s %s started as process %s", kind, row.pk, process.pid)
     return True
 
 

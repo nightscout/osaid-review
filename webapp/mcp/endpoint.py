@@ -23,6 +23,7 @@ from typing import Any
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from osaid_review import timing
 from tokens.models import MCP_ACCESS, WRITE
 from tokens.oauth import SCOPES_SUPPORTED
 
@@ -112,6 +113,7 @@ def endpoint(request: HttpRequest) -> HttpResponse:
     params = message.get("params") or {}
     if not isinstance(params, dict):
         return _error(rid, INVALID_PARAMS, "params must be an object.", 400)
+    timing.label(_timing_label(method, params))
     meta = params.get("_meta")
     modern = isinstance(meta, dict) and VERSION_KEY in meta
     refused = _check_headers(request, rid, method, params, meta if modern else None)
@@ -150,6 +152,20 @@ def _unsupported(rid, requested) -> JsonResponse:
         400,
         {"supported": list(SUPPORTED), "requested": requested},
     )
+
+
+KNOWN_METHODS = frozenset({"initialize", "server/discover", "ping", "tools/list", "tools/call"})
+
+
+def _timing_label(method: str, params: dict) -> str:
+    """What the request's timing line says it did: names this server knows, never the client's
+    own text, so nothing a client sends reaches the log."""
+    if method not in KNOWN_METHODS:
+        return "mcp other"
+    if method != "tools/call":
+        return f"mcp {method}"
+    name = params.get("name")
+    return f"mcp tools/call {name if name in tools.BY_NAME else 'unknown'}"
 
 
 def _dispatch(request, rid, method: str, params: dict, modern: bool) -> JsonResponse:

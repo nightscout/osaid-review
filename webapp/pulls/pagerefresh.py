@@ -20,6 +20,7 @@ settings.PULLS_PAGE_REFRESH says how:
 import logging
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -29,6 +30,7 @@ from django.conf import settings
 from django.db import connections
 
 from github import get_gateway
+from osaid_review import timing
 
 from . import clock
 from .models import KeptRead, PullRequest
@@ -130,13 +132,28 @@ def _executor() -> ThreadPoolExecutor:
 
 
 def _run(pk: int, keys: list[Key], asked: datetime) -> None:
+    """One check, in the pool. Logs one line however it ends, with its database and GitHub
+    counts, so the log shows that checks run and what they cost, not only when one fails."""
+    stats = timing.Stats()
+    started = time.perf_counter()
+    outcome = "failed"
     try:
-        check(pk, keys, asked)
+        with timing.attached(stats):
+            outcome = check(pk, keys, asked)
     except Exception:
         logger.exception("checking a pull request's page against GitHub failed")
         _finish(pk, changed=False, failed=True)
     finally:
         connections.close_all()  # this thread's own connections
+        took = (time.perf_counter() - started) * 1000
+        logger.info(
+            "page check of pull request %s: %d reads, %s in %.0f ms; %s",
+            pk,
+            len(keys),
+            outcome,
+            took,
+            timing.counts(stats),
+        )
 
 
 def run_deferred() -> int:
@@ -149,11 +166,12 @@ def run_deferred() -> int:
     return ran
 
 
-def check(pk: int, keys: list[Key], asked: datetime) -> None:
+def check(pk: int, keys: list[Key], asked: datetime) -> str:
     """Read `keys` of the pull request's page again from GitHub and save them; then record that
     the check finished, whether it reached GitHub, and whether anything changed. The pull request
     itself is read first: when its head moved, the head's commits, files and checks are read at
-    the new head. A read saved since `asked` (another check, another worker) is not read again."""
+    the new head. A read saved since `asked` (another check, another worker) is not read again.
+    Returns how it ended: "changed", "unchanged" or "unavailable" (GitHub could not be read)."""
     from .prdata import PullData  # prdata starts checks: import it only when one runs
 
     pr = PullRequest.objects.select_related("repository").get(pk=pk)
@@ -172,6 +190,9 @@ def check(pk: int, keys: list[Key], asked: datetime) -> None:
         elif name in ("timeline", "threads"):
             getattr(data, name)()
     _finish(pk, changed=data.changed, failed=data.unavailable)
+    if data.unavailable:
+        return "unavailable"
+    return "changed" if data.changed else "unchanged"
 
 
 def _finish(pk: int, *, changed: bool, failed: bool) -> None:

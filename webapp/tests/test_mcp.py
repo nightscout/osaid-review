@@ -5,6 +5,7 @@ API's own code with its refusals. The invented GitHub and the stand-in drivers o
 
 import base64
 import json
+import logging
 import secrets
 import socket
 from datetime import timedelta
@@ -812,3 +813,24 @@ def test_someone_else_cannot_disconnect_your_app(connected, django_user_model, g
     intruder.force_login(django_user_model.objects.create(username="intruder"))
     assert intruder.post(f"/tokens/apps/{grant}/disconnect/").status_code == 404
     assert Mcp(connected["access_token"]).send("ping").status_code == 200
+
+
+def test_each_calls_timing_line_names_its_method_and_tool_never_what_the_client_made_up(
+    connected, caplog
+):
+    from tests.test_timing import timing_lines
+
+    mcp = Mcp(connected["access_token"])
+    with caplog.at_level(logging.INFO, logger="osaid_review.timing"):
+        mcp.send("ping")
+        mcp.call("whoami")
+        mcp.send("tools/call", {"name": "made-up\nrequest GET /fake 200", "arguments": {}})
+        mcp.send("made/up")
+    labels = [line["label"] for line in timing_lines(caplog) if line]
+    assert labels == [
+        "mcp ping",
+        "mcp tools/call whoami",
+        "mcp tools/call unknown",
+        "mcp other",
+    ]
+    assert "made-up" not in caplog.text and "made/up" not in caplog.text

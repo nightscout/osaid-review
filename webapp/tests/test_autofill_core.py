@@ -3,6 +3,7 @@ command and what it may see, reading its stream, and a session run end to end (t
 mocked, or the offline stand-in)."""
 
 import json
+import logging
 import re
 import sys
 import threading
@@ -730,7 +731,7 @@ def test_the_command_runs_one_and_says_how_it_ended(use_gateway, capsys):
 
 
 def test_spawning_runs_the_command_detached_with_the_apps_environment_but_claudecode(
-    monkeypatch, settings
+    monkeypatch, settings, caplog
 ):
     made = []
 
@@ -744,7 +745,9 @@ def test_spawning_runs_the_command_detached_with_the_apps_environment_but_claude
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("SOMETHING_OF_THE_APPS", "kept")
     autofill = make_autofill()
-    runner.spawn(autofill)
+    with caplog.at_level(logging.INFO, logger="tasks.runner"):
+        runner.spawn(autofill)
+    assert f"autofill {autofill.pk} started as process 31337" in caplog.text
     ((args, kwargs),) = made
     top = Path(settings.REPO_DIR)
     assert args == [sys.executable, str(top / "manage.py"), "autofill_run", str(autofill.pk)]

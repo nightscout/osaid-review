@@ -2,6 +2,8 @@
 against GitHub after the page is sent (pulls.prdata, pulls.pagerefresh)."""
 
 import json
+import logging
+import re
 from dataclasses import replace
 from datetime import timedelta
 
@@ -266,7 +268,7 @@ def test_synced_words():
 
 
 @pytest.mark.django_db(transaction=True)
-def test_a_check_runs_in_a_thread_of_the_worker(spy, keeping, clock):
+def test_a_check_runs_in_a_thread_of_the_worker(spy, keeping, clock, caplog):
     keeping.PULLS_PAGE_REFRESH = "background"
     pr = sync.store_pull(spy.inner.get_pull(REPO, NUMBER), asked=REPO)
     page_reads(PullData(pr, spy))
@@ -277,7 +279,14 @@ def test_a_check_runs_in_a_thread_of_the_worker(spy, keeping, clock):
     asked = clock.current
     PullRequest.objects.filter(pk=pr.pk).update(page_check_at=asked)
     clock.advance(1)
-    pagerefresh._executor().submit(pagerefresh._run, pr.pk, keys, asked).result(timeout=30)
+    with caplog.at_level(logging.INFO, logger="pulls.pagerefresh"):
+        pagerefresh._executor().submit(pagerefresh._run, pr.pk, keys, asked).result(timeout=30)
+    # a check that went well is logged too, with what it cost
+    assert re.search(
+        rf"page check of pull request {pr.pk}: {len(keys)} reads, (un)?changed in \d+ ms; "
+        r"db \d+ queries \d+ ms, \d+ new connections \d+ ms; github \d+ calls \d+ ms",
+        caplog.text,
+    )
     found = pagerefresh.state(pr, data.started)
     assert not found.checking and not found.failed
     assert found.synced_at == clock.current

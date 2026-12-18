@@ -18,7 +18,7 @@ from osaid_review import timing
 LINE = re.compile(
     r"request (?P<method>\S+) (?P<path>\S+) (?P<status>\d+) in \d+ ms; "
     r"db (?P<queries>\d+) queries \d+ ms, (?P<connections>\d+) new connections \d+ ms; "
-    r"github (?P<calls>\d+) calls \d+ ms$"
+    r"github (?P<calls>\d+) calls \d+ ms(?:; (?P<label>.+))?$"
 )
 
 
@@ -90,3 +90,14 @@ def test_a_pool_thread_attached_to_the_request_adds_to_its_counts():
 def test_nothing_is_counted_outside_a_request():
     timing.record_github("GET", "/x", 200, 0.5)  # no request: no error, nowhere to count
     assert timing.current() is None
+
+
+def test_a_label_goes_at_the_end_of_the_line_and_only_inside_a_request():
+    timing.label("outside")  # nothing to label: no error, nothing kept
+    stats = timing.Stats()
+    with timing.attached(stats):
+        timing.label("mcp tools/call whoami")
+    line = timing.line("POST", "/mcp", 200, 0.5, stats)
+    assert line.endswith("github 0 calls 0 ms; mcp tools/call whoami")
+    assert LINE.fullmatch(line)["label"] == "mcp tools/call whoami"
+    assert LINE.fullmatch(timing.line("GET", "/", 200, 0.1, timing.Stats()))["label"] is None
