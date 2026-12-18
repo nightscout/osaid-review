@@ -1,0 +1,51 @@
+{# The side rail's CI checks box (pulls.rail). Drawn in the rail, and alone by pr_views.rail_checks: when some failing check's details were left for later (rail.pending), the box asks that address and is swapped for its answer (app.js loadAfter). Takes base_context's `head_checks` and `tab_urls`, and `rail`, `rail_checks_url`. #}
+{% load repo_tags %}
+      <section class="rail-box" aria-labelledby="checks-title"{% if rail.pending %} data-load-after="{{ rail_checks_url }}"{% endif %}>
+        <h2 class="rail-h" id="checks-title"><a href="{{ tab_urls.checks }}">CI Checks</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
+{% if head_checks.items %}
+        <ul class="checks">
+{% for row in rail.attention %}
+          <li class="check-row">
+            <span class="ci ci-{{ row.item.glyph }}"><span class="sr-only">{{ row.item.word }}</span></span>
+            <div>
+              <div class="check-head"><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.item.full_name }}</a>{% if row.item.took %}<span class="check-took">{{ row.item.took }}</span>{% endif %}</div>
+{% if row.pending %}
+              <span class="check-meta">{{ row.word }}. <span class="muted" data-loading-text>Loading why it failed…</span></span>
+{% else %}
+              <span class="check-meta">{{ row.word }}</span>
+{% endif %}
+{% if row.errors %}
+              <details class="annots">
+                <summary>{{ row.found }} error{{ row.found|pluralize }}</summary>
+                <ul>
+{% for error in row.errors %}
+                  <li>{% if error.link %}<a class="annot-link" href="{{ error.link.url }}" title="{{ error.title }}" target="_blank" rel="noopener noreferrer">{% endif %}{% if error.failure.where %}<span class="mono annot-where"{% if not error.link %} title="{{ error.failure.full_where }}"{% endif %}><span class="annot-file">{{ error.failure.file }}</span><span>:{{ error.failure.line }}</span></span> {% endif %}<span class="annot-msg">{{ error.failure.message }}</span>{% if error.link %}<span class="annot-go" aria-hidden="true">↗</span><span class="sr-only"> in the job log</span></a>{% endif %}</li>
+{% endfor %}
+                </ul>
+{% if row.more %}
+                <a class="annots-more" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ row.item.key|urlencode }}">{{ row.more }} more on the CI checks tab</a>
+{% endif %}
+              </details>
+{% endif %}
+            </div>
+          </li>
+{% endfor %}
+{% if rail.passed %}
+          <li>
+            <details class="passed">
+              <summary>{% if rail.passed_count %}<span class="ci ci-success">{{ rail.passed_count }} passed</span>{% endif %}{% if rail.skipped_count %} <span class="ci ci-skipped">{{ rail.skipped_count }} skipped</span>{% endif %}</summary>
+              <ul class="checks">
+{% for item in rail.passed %}
+                <li class="check-row"><span class="ci ci-{{ item.glyph }}"><span class="sr-only">{{ item.word }}</span></span><div class="check-head"><a class="check-name" href="{{ tab_urls.checks }}{% if '?' in tab_urls.checks %}&amp;{% else %}?{% endif %}check={{ item.key|urlencode }}">{{ item.full_name }}</a>{% if item.took %}<span class="check-took">{{ item.took }}</span>{% endif %}</div></li>
+{% endfor %}
+              </ul>
+            </details>
+          </li>
+{% endif %}
+        </ul>
+{% elif head_checks %}
+        <p class="muted">No checks on this commit.</p>
+{% else %}
+        <p class="muted">Checks could not be read.</p>
+{% endif %}
+      </section>

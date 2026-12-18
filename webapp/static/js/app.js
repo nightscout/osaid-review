@@ -439,6 +439,34 @@ clampBoxes();
   window.setTimeout(poll, 1000);
 })();
 
+// Parts of a pull request's page that wait on GitHub (a failing check's steps, errors and log, in
+// the side rail and on the Checks tab) are drawn without them when GitHub was not asked lately, and
+// marked data-load-after with the address of the same part with them read (pulls.rail,
+// checks_view). This asks that address once the page is shown and puts the answer in the part's
+// place. When it cannot (GitHub or the server failed), the part keeps what it has and says so.
+(function loadAfter() {
+  const parts = document.querySelectorAll("[data-load-after]");
+  const failed = (part) => {
+    for (const line of part.querySelectorAll("[data-loading-text]")) {
+      line.textContent = "Could not load this from GitHub just now. Reload the page to try again.";
+    }
+  };
+  for (const part of parts) {
+    const address = part.dataset.loadAfter;
+    if (!address) continue;
+    fetch(address, { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+      .then(async (response) => {
+        if (!response.ok) return failed(part);
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const fresh = page.body.firstElementChild;
+        if (!fresh || fresh.tagName !== part.tagName) return failed(part);
+        part.replaceWith(document.adoptNode(fresh));
+        clampBoxes();
+      })
+      .catch(() => failed(part));
+  }
+})();
+
 // A pull request's page pins the nav band and its own heading while scrolling. The rail and
 // in-page links sit below both, so their heights are kept in --head-h and --pin-h; the heading
 // gets a shadow once it is pinned.

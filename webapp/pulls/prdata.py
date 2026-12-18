@@ -78,6 +78,7 @@ IMAGE_SECONDS = 240
 
 MIN_PREFIX = 7
 _MISSING = object()
+_DEFERRED = object()
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,29 @@ class PullData:
         self._old: list[tuple[str, tuple]] = []  # the saved reads shown that are old
         self._page_sync: PageSync | None = None
         self.started = clock.now()
+        self._cached_only = False
+        self.deferred = 0  # reads left for later by `cached_only`, in this request
+
+    @property
+    def defers(self) -> bool:
+        """Whether a page may leave what the checks tab and the side rail open on demand (a
+        check's steps, annotations and log) for after it is sent, and fetch them from the
+        browser (pulls.pr_views.rail_checks, check_detail). Not where pages are read at once
+        (settings.PULLS_PAGE_REFRESH "inline": the tests), nor in offline local mode, which
+        keeps nothing and whose reads are instant."""
+        return self._keep and settings.PULLS_PAGE_REFRESH != "inline"
+
+    @contextlib.contextmanager
+    def cached_only(self):
+        """While open, a read that is not saved in the cache already is not made: it returns None
+        and adds one to `deferred`. Only the reads kept in the cache (not `KEPT`) are left out:
+        the page's own reads are drawn from the database as ever."""
+        before = self._cached_only
+        self._cached_only = True
+        try:
+            yield
+        finally:
+            self._cached_only = before
 
     # ---- reading, once per request and briefly across requests
 
@@ -162,12 +186,17 @@ class PullData:
             value = self._read_kept(name, seconds, call, args)
         else:
             value = self._read_cached(name, seconds, call, args)
+            if value is _DEFERRED:
+                return None  # not remembered: a later read in this request may make it
         self._memo[memo_key] = value
         return value
 
     def _read_cached(self, name: str, seconds: int, call: Callable[..., T], args: tuple) -> Any:
         key = self._key(name, args)
         value = caching.get(key, _MISSING) if self._keep else _MISSING
+        if value is _MISSING and self._cached_only:
+            self.deferred += 1
+            return _DEFERRED
         if value is _MISSING and self.unavailable:
             # GitHub already failed once in this request: a hanging GitHub would otherwise cost
             # a full timeout for every read the page makes
@@ -389,8 +418,12 @@ class PullData:
             check_id,
         )
 
-    def steps(self, job_id: int) -> list[Step] | None:
-        return self._read("steps", CHANGING, self._gateway.job_steps, self.repo, job_id)
+    def steps(self, job_id: int, *, finished: bool = False) -> list[Step] | None:
+        """A finished job's steps do not change (a re-run is another job), so they are kept as
+        long as its log."""
+        return self._read(
+            "steps", FIXED if finished else CHANGING, self._gateway.job_steps, self.repo, job_id
+        )
 
     def job_log(self, job_id: int, *, finished: bool = False) -> JobLog | None:
         """The end of the job's log (at most the last 256 KiB of it, github.live_pulls). A

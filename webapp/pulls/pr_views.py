@@ -197,6 +197,13 @@ def sync_state(request: HttpRequest, owner: str, repo: str, number: str) -> Json
 # ---------------------------------------------------------------- Overview
 
 
+def _fragment_url(pr: PullRequest, suffix: str, query: dict[str, str]) -> str:
+    """The address a page asks for a part of itself after it is drawn (pulls.rail_checks,
+    check_detail), with the page's own query where it matters."""
+    kept = {key: value for key, value in query.items() if value}
+    return f"{pr.path}{suffix}" + (f"?{urlencode(kept)}" if kept else "")
+
+
 def rail_context(
     request: HttpRequest, pr: PullRequest, data: PullData, context: dict[str, Any]
 ) -> dict[str, Any]:
@@ -207,7 +214,10 @@ def rail_context(
     from reviews import offer
 
     return {
-        "rail": rail.build(data, context["head_checks"]),
+        "rail": rail.build(data, context["head_checks"], defer=data.defers),
+        "rail_checks_url": _fragment_url(
+            pr, "rail-checks/", {"project": context["context_project"]}
+        ),
         "reviews": reviews.for_page(pr, data.timeline()),
         "review_offer": offer.for_rail(
             request,
@@ -253,6 +263,21 @@ def overview(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRe
     # GitHub's rendering of the description, cleaned; None when GitHub could not be reached
     context["description"] = clean_html(detail.body_html) if detail else None
     return render(request, "pulls/pr_overview.html", context)
+
+
+@require_safe
+@follows_renames
+def rail_checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
+    """The side rail's CI checks box alone, with every failing check's details read: what the
+    page asks for after it is drawn when some were left for later (pulls.rail)."""
+    try:
+        resolution, pr, data = _find(owner, repo, number)
+    except GitHubUnavailable:
+        return HttpResponse(status=503)
+    context = base_context(request, pr, resolution, data, "overview")
+    context["rail"] = rail.build(data, context["head_checks"])
+    context["rail_checks_url"] = ""
+    return render(request, "pulls/_rail_checks.html", context)
 
 
 # ---------------------------------------------------------------- Commits
@@ -331,11 +356,46 @@ def checks(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResp
         context["context_project"],
         request.GET.get("sha", "").strip().lower(),
         request.GET.get("check", ""),
+        defer=data.defers,
     )
     if page is None:
         raise Http404("That commit is not part of this pull request.")
     context["page"] = page
+    context["check_detail_url"] = _fragment_url(
+        pr,
+        "checks/detail/",
+        {
+            "sha": request.GET.get("sha", ""),
+            "check": request.GET.get("check", ""),
+            "project": context["context_project"],
+        },
+    )
     return render(request, "pulls/pr_checks.html", context)
+
+
+@require_safe
+@follows_renames
+def check_detail(request: HttpRequest, owner: str, repo: str, number: str) -> HttpResponse:
+    """The Checks tab's open check alone, with its steps, annotations and log read: what the tab
+    asks for after it is drawn when they were left for later (pulls.checks_view). Takes the
+    tab's own ?sha= and ?check=."""
+    try:
+        resolution, pr, data = _find(owner, repo, number)
+    except GitHubUnavailable:
+        return HttpResponse(status=503)
+    context = base_context(request, pr, resolution, data, "checks")
+    page = checks_view.build_checks(
+        pr,
+        data,
+        context["context_project"],
+        request.GET.get("sha", "").strip().lower(),
+        request.GET.get("check", ""),
+    )
+    if page is None or page.detail is None:
+        raise Http404("That check is not part of this pull request.")
+    context["page"] = page
+    context["check_detail_url"] = ""
+    return render(request, "pulls/_check_detail.html", context)
 
 
 # ---------------------------------------------------------------- Files changed

@@ -19,6 +19,9 @@ urlpatterns = [
     re_path(PR + r"commits/$", pr_views.commits, name="pull_commits"),
     re_path(PR + r"commits/(?P<sha>[0-9a-f]{7,40})/$", pr_views.commit, name="pull_commit"),
     re_path(PR + r"checks/$", pr_views.checks, name="pull_checks"),
+    # What the Checks tab and the side rail fetch after they are drawn (pulls.rail, checks_view)
+    re_path(PR + r"checks/detail/$", pr_views.check_detail, name="pull_check_detail"),
+    re_path(PR + r"rail-checks/$", pr_views.rail_checks, name="pull_rail_checks"),
     re_path(PR + r"files/$", pr_views.files, name="pull_files"),
     re_path(PR + r"testing/$", pr_views.testing, name="pull_testing"),
     re_path(PR + r"testing/new/$", pr_views.testing_new, name="pull_testing_new"),
