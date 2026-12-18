@@ -396,6 +396,26 @@ def test_github_is_asked_at_sign_in_and_by_housekeeping_never_by_a_page(
     assert reader_checks.count(PRIVATE) >= 2  # again, for everyone who has signed in
 
 
+def test_housekeeping_works_out_what_to_check_once_for_everyone(
+    outsider, spy, reader_checks, monkeypatch
+):
+    switch(outsider, READER)
+    switch(outsider, OUTSIDER)
+    outsider.get("/")  # both have signed in now
+    worked_out = []
+    real = repo_readers._to_check
+
+    def counting(signing_in):
+        worked_out.append(signing_in)
+        return real(signing_in)
+
+    monkeypatch.setattr(repo_readers, "_to_check", counting)
+    reader_checks.clear()
+    housekeeping.run(only=["repo_readers"])
+    assert worked_out == [False]  # once for the run, not once per person
+    assert reader_checks.count(PRIVATE) >= 2  # and still asked for each of them
+
+
 def test_access_given_on_github_shows_it_after_the_next_housekeeping_run(outsider, spy):
     assert PRIVATE_TITLE not in body(outsider.get("/p/trio/"))
     spy.inner.identities[OUTSIDER].permissions[PRIVATE] = "read"

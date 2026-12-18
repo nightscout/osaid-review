@@ -4,6 +4,10 @@ database connections it opened and its calls to GitHub, counted and timed.
     request GET /pulls/example/ 200 in 21534 ms; db 312 queries 4012 ms, 8 new connections
     412 ms; github 121 calls 15230 ms
 
+A view may add a label of its own at the end (`label`): /mcp says which method and tool, as in
+"; mcp tools/call whoami", since its path is the same for every call. A label is made of names
+the server knows, never of what the client sent.
+
 The line carries the method, the path without its query string (a /media/ address carries
 GitHub's signed URL there), the status and the numbers. Nothing from the request's headers,
 cookies or body. /healthz and /static/ are not logged: they are the load balancer's and the
@@ -43,6 +47,7 @@ class Stats:
     db_connect_seconds: float = 0.0
     github_calls: int = 0
     github_seconds: float = 0.0
+    label: str = ""
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, **amounts: float) -> None:
@@ -68,6 +73,13 @@ def attached(stats: Stats | None) -> Iterator[None]:
         yield
     finally:
         _current.reset(token)
+
+
+def label(text: str) -> None:
+    """Name what this request did, at the end of its line (see the module's docstring)."""
+    stats = _current.get()
+    if stats is not None:
+        stats.label = text
 
 
 def record_github(method: str, path: str, status: int | None, seconds: float) -> None:
@@ -124,12 +136,19 @@ def _patch_connect() -> None:
 _patch_connect()
 
 
-def line(method: str, path: str, status: int, seconds: float, stats: Stats) -> str:
+def counts(stats: Stats) -> str:
+    """The database and GitHub part of a line: "db 3 queries 12 ms, 1 new connections 2 ms;
+    github 4 calls 310 ms". Also for work done outside a request (pulls.pagerefresh)."""
     return (
-        f"request {method} {path} {status} in {seconds * 1000:.0f} ms; "
         f"db {stats.db_queries} queries {stats.db_seconds * 1000:.0f} ms, "
         f"{stats.db_connections} new connections {stats.db_connect_seconds * 1000:.0f} ms; "
         f"github {stats.github_calls} calls {stats.github_seconds * 1000:.0f} ms"
+    )
+
+
+def line(method: str, path: str, status: int, seconds: float, stats: Stats) -> str:
+    return f"request {method} {path} {status} in {seconds * 1000:.0f} ms; {counts(stats)}" + (
+        f"; {stats.label}" if stats.label else ""
     )
 
 

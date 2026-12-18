@@ -363,6 +363,82 @@ def test_a_bad_key_is_named_by_its_variable_and_never_shown(monkeypatch):
     assert "SUPERSECRETVALUE" not in str(error.value)
 
 
+# ---------------------------------------------------------------- the key, read once
+
+
+@pytest.fixture
+def key_reads(monkeypatch):
+    """How many times the App's private key is read (each read costs tens of ms of CPU)."""
+    count = {"n": 0}
+    real = apps.load_pem_private_key
+
+    def counted(*args, **kwargs):
+        count["n"] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(apps, "load_pem_private_key", counted)
+    return count
+
+
+def test_the_key_is_read_once_however_many_lookups_and_jwts(monkeypatch, clock, key_reads):
+    configure(monkeypatch)
+    first = apps.app_for("nightscout")
+    for _ in range(50):
+        assert apps.app_for("nightscout") is first
+        apps.credentials("nightscout")
+    for _ in range(5):
+        first.app_jwt()
+    # once to check it, once to sign with it; never again per lookup or per JWT
+    assert key_reads["n"] == 2
+
+
+def test_threads_looking_up_together_still_get_one_client(monkeypatch, key_reads):
+    configure(monkeypatch)
+    found = []
+    threads = [
+        threading.Thread(target=lambda: found.extend(apps.app_for("nightscout") for _ in range(20)))
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len({id(app) for app in found}) == 1
+    assert key_reads["n"] <= 4  # threads that raced the first read may each read it once
+
+
+def test_a_key_changed_in_the_environment_is_read_again_and_makes_a_new_client(
+    monkeypatch, clock, key_reads
+):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    configure(monkeypatch)
+    before = apps.app_for("nightscout")
+    other = (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        .private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        .decode()
+    )
+    configure(monkeypatch, key=other)
+    after = apps.app_for("nightscout")
+    assert after is not before
+    assert key_reads["n"] == 2
+    assert apps.app_for("nightscout") is after
+    assert key_reads["n"] == 2
+
+
+def test_a_bad_key_is_refused_every_time_not_remembered(monkeypatch):
+    configure(monkeypatch, key="-----BEGIN-NOT-A-KEY-SUPERSECRETVALUE")
+    for _ in range(2):
+        with pytest.raises(ImproperlyConfigured, match="CONN_NIGHTSCOUT_PRIVATE_KEY"):
+            apps.app_for("nightscout")
+
+
 def test_missing_variables_are_named(monkeypatch):
     configure(monkeypatch, app_id=None, key="", installation=None)
     with pytest.raises(ImproperlyConfigured) as error:
