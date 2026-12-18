@@ -78,13 +78,32 @@ def _clean_pem(raw: str) -> str:
     return raw.replace("\\n", "\n").strip()
 
 
+# Keys already read and found sound, by their PEM text. Reading an RSA key checks its numbers,
+# which takes tens of milliseconds of CPU and holds the interpreter lock all that time, so no
+# other thread of the worker runs meanwhile. credentials() runs on every GitHub lookup (several
+# dozen in one access check), so each key is read once per process and its text remembered
+# here. A key that fails is not remembered, so it fails again with the same message, and a
+# key changed in the environment has new text and is read again.
+_sound_keys: set[str] = set()
+_sound_keys_lock = threading.Lock()
+SOUND_KEYS = 16  # more different keys than this in one process is a mistake: start again
+
+
 def check_private_key(variable: str, raw: str) -> str:
-    """The key as PEM text, or ImproperlyConfigured naming `variable` (never the key)."""
+    """The key as PEM text, or ImproperlyConfigured naming `variable` (never the key). Each key
+    is read once per process (see _sound_keys)."""
     pem = _clean_pem(raw)
+    with _sound_keys_lock:
+        if pem in _sound_keys:
+            return pem
     try:
         load_pem_private_key(pem.encode(), password=None)
     except (ValueError, TypeError):
         raise ImproperlyConfigured(f"{variable} is not a readable PEM private key.") from None
+    with _sound_keys_lock:
+        if len(_sound_keys) >= SOUND_KEYS:
+            _sound_keys.clear()
+        _sound_keys.add(pem)
     return pem
 
 
@@ -133,6 +152,7 @@ class GitHubApp(GitHubClient):
         # be read by anything on its network. Each process asks GitHub for its own.
         self._tokens: dict[int, tuple[str, float]] = {}  # installation -> (token, expires_at)
         self._retired: OrderedDict[str, int] = OrderedDict()  # replaced token -> installation
+        self._signing_key: Any = None  # the key read once, for every JWT (see app_jwt)
 
     # ---- the App itself
 
@@ -143,7 +163,10 @@ class GitHubApp(GitHubClient):
             "exp": int(at) + JWT_LIFETIME,
             "iss": self.creds.app_id,
         }
-        return jwt.encode(claims, self.creds.private_key, algorithm="RS256")
+        # Given the PEM text, PyJWT would read the key again for every JWT; read it once.
+        if self._signing_key is None:
+            self._signing_key = load_pem_private_key(self.creds.private_key.encode(), password=None)
+        return jwt.encode(claims, self._signing_key, algorithm="RS256")
 
     def _as_app(self, method: str, path: str) -> Any:
         """A call authenticated as the App. Returns the response; the caller reads its status."""
@@ -366,3 +389,5 @@ def reset() -> None:
     lookups) as well."""
     with _apps_lock:
         _apps.clear()
+    with _sound_keys_lock:
+        _sound_keys.clear()
