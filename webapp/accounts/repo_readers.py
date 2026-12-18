@@ -83,15 +83,23 @@ def _ask(names: list[str], login: str, token: str | None) -> dict[str, bool | No
         return {name.lower(): future.result() for name, future in futures.items()}
 
 
-def refresh(login: str, token: str | None = None, *, signing_in: bool = False) -> tuple[int, int]:
+def refresh(
+    login: str,
+    token: str | None = None,
+    *,
+    signing_in: bool = False,
+    names: list[str] | None = None,
+) -> tuple[int, int]:
     """Check every private repository for the person and save the answers. `token` is their
     own GitHub token, where there is one (at sign-in). Housekeeping (`signing_in` False) leaves
-    out the repositories the App is not installed on, whose last answer stands. Returns (answers
-    saved, of which yes)."""
+    out the repositories the App is not installed on, whose last answer stands. `names` is the
+    list to check when the caller already worked it out (housekeeping, once for everyone);
+    otherwise it is worked out here. Returns (answers saved, of which yes)."""
     if not login:
         return 0, 0
-    with state.using(state.snapshot()):
-        names = _to_check(signing_in)
+    if names is None:
+        with state.using(state.snapshot()):
+            names = _to_check(signing_in)
     if not names:
         return 0, 0
     found = _ask(names, login, token)
@@ -126,15 +134,20 @@ def check_one(login: str, full_name: str, token: str | None) -> bool | None:
 
 
 def refresh_everyone() -> str:
-    """The housekeeping step: check again for everyone who has signed in."""
-    logins = (
+    """The housekeeping step: check again for everyone who has signed in. Which repositories to
+    check is the same for everyone, so it is worked out once for the run, not once per person."""
+    logins = list(
         get_user_model()
         .objects.filter(is_active=True, last_login__isnull=False)
         .values_list("username", flat=True)
     )
+    names: list[str] = []
+    if logins:
+        with state.using(state.snapshot()):
+            names = _to_check(signing_in=False)
     people = saved = yes = 0
     for login in logins:
-        done, allowed = refresh(login)
+        done, allowed = refresh(login, names=names)
         people += 1
         saved += done
         yes += allowed
