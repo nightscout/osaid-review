@@ -8,6 +8,11 @@ has finished, the end of its log with the error lines marked. Every annotation a
 links to the line it was written on in the job's log on GitHub (pulls.joblog). Everything read
 from GitHub is escaped here; the log is the one place markup is built by hand, line by line, from
 escaped text.
+
+The open check's steps, annotations and log are not saved with the page's own reads, so the first
+look at it waits for GitHub. Where the page may leave them for later (`PullData.defers`), it is
+drawn without them (`Detail.pending`, which says they are loading) unless they were read lately,
+and the browser fetches the check's part again whole from pulls.pr_views.check_detail.
 """
 
 import html
@@ -82,6 +87,7 @@ class Detail:
     errors_heading: str
     log_title: str
     log: SafeString  # "" when there is none to show
+    pending: bool = False  # steps, annotations and log not read yet: the browser fetches them
 
 
 @dataclass(frozen=True)
@@ -167,7 +173,7 @@ def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
     if run is not None:
         done = run.status == "completed"
         if run.is_actions:
-            found = data.steps(run.id)
+            found = data.steps(run.id, finished=done)
             steps = step_rows(found or ())
             if run.annotation_count:
                 annotations = data.annotations(run.id, finished=done) or []
@@ -213,6 +219,20 @@ def _detail(data: PullData, item: CheckItem, files_url: str) -> Detail:
     )
 
 
+def _detail_or_pending(data: PullData, item: CheckItem, files_url: str, defer: bool) -> Detail:
+    if not defer:
+        return _detail(data, item, files_url)
+    before = data.deferred
+    with data.cached_only():
+        detail = _detail(data, item, files_url)
+    if data.deferred == before:
+        return detail
+    empty = mark_safe("")
+    return Detail(
+        item, _meta(item), detail.link_url, detail.link_label, (), (), "", (), "", "", empty, True
+    )
+
+
 def _default(summary: Summary) -> CheckItem:
     """The first failed check, else the first running one, else the first."""
     for outcome in ("failure", "running"):
@@ -243,9 +263,16 @@ def _option_label(commit: Commit, short: str, pr: PullRequest) -> str:
 
 
 def build_checks(
-    pr: PullRequest, data: PullData, project: str, prefix: str, wanted_key: str
+    pr: PullRequest,
+    data: PullData,
+    project: str,
+    prefix: str,
+    wanted_key: str,
+    *,
+    defer: bool = False,
 ) -> ChecksPage | None:
-    """None when `prefix` is not a commit of the pull request."""
+    """None when `prefix` is not a commit of the pull request. With `defer`, the open check's
+    details are `pending` unless they were read lately."""
     found = data.find_commit(prefix) if prefix else None
     commits = data.commits() or []
     if prefix and found is None and not (data.unavailable and not commits):
@@ -278,7 +305,7 @@ def build_checks(
         return NavItem(item, url, item is selected)
 
     files_url = pr_link(pr, "files/", project, commits="" if is_head else short)
-    detail = _detail(data, selected, files_url)
+    detail = _detail_or_pending(data, selected, files_url, defer)
     return ChecksPage(
         options, summary, _groups(summary, url_for), detail, github_link(summary.approval_url)
     )
