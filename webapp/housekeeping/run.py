@@ -20,6 +20,9 @@ not stop the others.
   (accounts.access.refresh), so that no page has to ask GitHub. Their sign-in checks too.
 - home_reads_public: whether App A's home installation reads a public repository it is not
   installed on (plan 7.1, "Verify first"), probed on the projects' own repositories.
+- closed_pulls: for each pull request the lists' sync marked closed (it left the open list, which
+  does not say whether it was merged), GitHub's own state read and saved (pulls.closed), so the
+  pages, the API and the MCP tools show it merged or closed as GitHub does.
 - sessions: expired sessions deleted (Django's clearsessions).
 - page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
   weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
@@ -159,6 +162,12 @@ def access_decisions() -> str:
     return access.refresh_everyone()
 
 
+def closed_pulls() -> str:
+    from pulls import closed
+
+    return closed.settle(get_gateway())
+
+
 def sessions() -> str:
     call_command("clearsessions")
     return "expired sessions deleted"
@@ -177,6 +186,7 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("repo_readers", repo_readers),
     ("access_decisions", access_decisions),
     ("home_reads_public", home_reads_public),
+    ("closed_pulls", closed_pulls),
     ("sessions", sessions),
     ("page_reads", page_reads),
 )

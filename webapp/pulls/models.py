@@ -129,7 +129,8 @@ class ProjectRepo(models.Model):
 
 class PullRequest(models.Model):
     """A pull request, once per repository however many projects use it. Never deleted: runs
-    refer to it. One that is no longer in the open list is marked closed.
+    refer to it. One that is no longer in the open list is marked closed, and whether it was
+    merged is read later (`merge_unread`).
 
     `repo` is not a column: it is the repository's name now (`repository.full_name`), so the
     pull request's address follows a rename. Querysets that show many pull requests
@@ -157,6 +158,11 @@ class PullRequest(models.Model):
     html_url = models.CharField(max_length=500, blank=True, default="")
     state = models.CharField(max_length=16, default="open")  # open | closed
     merged = models.BooleanField(default=False)
+    # True while `merged` is not known: the pull request was marked closed because it left a
+    # complete open list (pulls.sync), which does not say whether it was merged. Housekeeping's
+    # closed_pulls step reads each such one from GitHub (pulls.closed) and clears it; so does any
+    # read of the pull request itself (sync.store_pull)
+    merge_unread = models.BooleanField(default=False)
     seen_at = models.DateTimeField()
 
     # Not a column: True on the instance lookup.load_pull returns when it was asked to read the

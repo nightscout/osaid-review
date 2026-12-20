@@ -37,6 +37,7 @@ class PullSerializer(serializers.ModelSerializer):
     first_time_contributor = serializers.BooleanField(source="first_time", read_only=True)
     url = serializers.CharField(source="path", read_only=True)
     github_url = serializers.CharField(read_only=True)
+    merged = serializers.SerializerMethodField()
     facts = serializers.SerializerMethodField()
 
     class Meta:
@@ -65,6 +66,11 @@ class PullSerializer(serializers.ModelSerializer):
             "facts",
         )
         read_only_fields = fields
+
+    def get_merged(self, pr: PullRequest) -> bool | None:
+        """None for a closed pull request whose merge has not been read from GitHub yet (it left
+        the open list since housekeeping last ran): not known, rather than false."""
+        return None if pr.merge_unread else pr.merged
 
     def get_facts(self, pr: PullRequest) -> dict | None:
         """None until they have been read for the commit the pull request is at now."""
