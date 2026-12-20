@@ -270,7 +270,8 @@ TOOLS: tuple[Tool, ...] = (
         "Open pull requests of the projects' repositories, newest update first, with their "
         "checks, reviews and size. scope=yours keeps the projects you are part of (write access "
         "to the root, one of its teams, or asked to review). A submodule that a project follows "
-        "on a branch lists only the pull requests into it, unless all_branches is true.",
+        "on a branch lists only the pull requests into it, unless all_branches is true. merged "
+        "is null for a closed one whose merge has not been read from GitHub yet: not known.",
         {
             "project": {"type": "string"},
             "scope": {"type": "string", "enum": ["all", "yours"]},

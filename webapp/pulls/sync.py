@@ -8,8 +8,9 @@ not written again, only marked seen with the others in one query. Reads run in a
 pool and touch no database (where the Apps are installed, which chooses the token, is read once
 before them: housekeeping.state.snapshot); every write happens on the calling thread. A pull
 request that is no longer in a complete open list is marked closed, never deleted: runs refer to
-it. If GitHub cannot be reached the saved copy stays and the failure is recorded, for the page
-to say so.
+it. The list cannot say whether it was merged, so it is marked `merge_unread` until housekeeping
+reads it from GitHub (pulls.closed). If GitHub cannot be reached the saved copy stays and the
+failure is recorded, for the page to say so.
 
 The facts the lists show beside each pull request (checks, review, size, comments) are one
 GraphQL query per repository, and GraphQL has no "not modified": every query costs points. So
@@ -127,6 +128,7 @@ def _values(info: PullInfo) -> dict:
         "html_url": info.html_url,
         "state": info.state,
         "merged": info.merged,
+        "merge_unread": False,  # GitHub said, here, whether it was merged
     }
     if info.created_at is not None:  # a source that does not say leaves what is saved
         values["created_at"] = info.created_at
@@ -199,7 +201,9 @@ def _apply(row: Repository, page: PullPage) -> Repository:
                 gone = PullRequest.objects.filter(repository=row, state="open").exclude(
                     number__in=listed
                 )
-                gone.update(state="closed")
+                # The list does not say whether they were merged: housekeeping reads each
+                # (pulls.closed), not this read, which a page view may be waiting on
+                gone.update(state="closed", merge_unread=True)
         row.etag = page.etag or ""
         row.fetched_at = now
         row.last_error_at = None

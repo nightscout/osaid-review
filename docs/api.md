@@ -138,6 +138,10 @@ GitHub has asked you to review one of their pull requests), `repo` (`owner/name`
 on a branch (`branch =` in the root's `.gitmodules`) lists only the pull requests into that
 branch, unless `all_branches` is `true`.
 
+A pull request's `merged` is `true` or `false` as GitHub says, or `null` for a closed one whose merge
+has not been read yet: it left the open list since housekeeping's `closed_pulls` step last ran, and
+the list does not say whether it was merged.
+
 `/runs/`, as on the Runs page: `who=mine`, `project` (a key, or `key/strategy`), `state` (`any`,
 the default, `active`, `finished`, `failed` or `cancelled`), `pull` (an `id` from `/pulls/`),
 `repo`, `number`.
