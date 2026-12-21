@@ -66,6 +66,10 @@ def team_member(use_gateway):
     )
 
 
+# GitHub redirects to the callback, which is the "Signing in" page; it passes on to this one
+FINISH = "/accounts/github/login/callback/finish/"
+
+
 def github_says(
     mocked,
     login="example-dev",
@@ -107,9 +111,7 @@ def go_to_github_and_back(client, code="a-code"):
     assert target.netloc == "github.com" and target.path == "/login/oauth/authorize"
     query = parse_qs(target.query)
     assert query["redirect_uri"][0].endswith("/accounts/github/login/callback/")
-    return client.get(
-        "/accounts/github/login/callback/", {"code": code, "state": query["state"][0]}
-    )
+    return client.get(FINISH, {"code": code, "state": query["state"][0]})
 
 
 def sign_in(client, mocked, **kwargs):
@@ -139,8 +141,33 @@ def test_the_sign_in_button_posts_to_githubs_login_and_the_gate_sends_people_the
 
 def test_the_login_page_is_open_to_the_gate_and_so_is_the_callback(client):
     assert client.get("/accounts/login/").status_code == 200
+    assert client.get("/accounts/github/login/callback/").status_code == 200
     # an error on the callback is allauth's, not the gate's redirect to sign-in
-    assert client.get("/accounts/github/login/callback/").status_code == 302
+    assert client.get(FINISH).status_code == 302
+
+
+def test_githubs_redirect_shows_signing_in_and_passes_its_answer_on_unchanged(
+    client, mocked, team_member
+):
+    github_says(mocked)
+    start = client.post("/accounts/github/login/", {"process": "login"})
+    state = parse_qs(urlsplit(start["Location"]).query)["state"][0]
+    page = client.get("/accounts/github/login/callback/", {"code": "a-code", "state": state})
+    assert page.status_code == 200 and not signed_in(client)
+    assert "no-store" in page["Cache-Control"]
+    body = page.content.decode()
+    assert "Signing you in" in body
+    finish = f"{FINISH}?code=a-code&amp;state={state}"
+    assert f'<meta http-equiv="refresh" content="0;url={finish}">' in body
+    assert f'<a href="{finish}">continue</a>' in body
+    assert not mocked.calls  # nothing asked of GitHub until the browser moves on
+    done = client.get(FINISH, {"code": "a-code", "state": state})
+    assert done.status_code == 302 and signed_in(client)
+
+
+def test_the_signing_in_page_escapes_what_it_passes_on(client):
+    body = client.get('/accounts/github/login/callback/?code="><script>x</script>').content
+    assert b"<script>x" not in body
 
 
 def test_nothing_else_of_allauth_is_routed(client):
@@ -279,7 +306,7 @@ def test_the_page_after_sign_in_is_the_one_asked_for(client, mocked, team_member
     github_says(mocked)
     start = client.post("/accounts/github/login/", {"process": "login", "next": "/runs/"})
     state = parse_qs(urlsplit(start["Location"]).query)["state"][0]
-    done = client.get("/accounts/github/login/callback/", {"code": "c", "state": state})
+    done = client.get(FINISH, {"code": "c", "state": state})
     assert done["Location"] == "/runs/"
 
 
@@ -356,16 +383,14 @@ def test_a_failure_talking_to_github_during_sign_in_is_the_503_page(client, mock
 def test_a_cancelled_sign_in_goes_back_to_the_sign_in_page(client, team_member):
     start = client.post("/accounts/github/login/", {"process": "login"})
     state = parse_qs(urlsplit(start["Location"]).query)["state"][0]
-    response = client.get(
-        "/accounts/github/login/callback/", {"error": "access_denied", "state": state}
-    )
+    response = client.get(FINISH, {"error": "access_denied", "state": state})
     assert response.status_code == 302 and response["Location"] == "/accounts/login/"
     assert not signed_in(client)
 
 
 def test_a_forged_state_does_not_sign_anyone_in(client, mocked, team_member):
     github_says(mocked)
-    response = client.get("/accounts/github/login/callback/", {"code": "c", "state": "forged"})
+    response = client.get(FINISH, {"code": "c", "state": "forged"})
     assert response.status_code == 302 and response["Location"] == "/accounts/login/"
     assert not signed_in(client)
 

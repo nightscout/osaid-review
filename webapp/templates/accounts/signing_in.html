@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block extra_head %}
+  <meta http-equiv="refresh" content="0;url={{ finish }}">
+  <meta name="referrer" content="no-referrer">
+{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+  <section class="notice" aria-labelledby="signing-in-title" aria-busy="true">
+    <h1 id="signing-in-title">osaid-review</h1>
+    <p class="lede" role="status"><span class="pr-sync-spin" aria-hidden="true"></span> Signing you in and checking your access with GitHub…</p>
+    <p class="hint">This can take a few seconds. If nothing happens, <a href="{{ finish }}">continue</a>.</p>
+  </section>
+{% endblock %}

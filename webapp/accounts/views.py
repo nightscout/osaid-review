@@ -3,6 +3,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
 
 
@@ -29,6 +30,16 @@ def sign_in(request: HttpRequest) -> HttpResponse:
             "next": safe_next(request, request.GET.get("next", "")),
         },
     )
+
+
+@never_cache
+@require_safe
+def signing_in(request: HttpRequest) -> HttpResponse:
+    """GitHub's redirect after sign-in. Checking the person's access takes seconds, so this page
+    shows at once and passes GitHub's answer on unchanged to the callback that does the work."""
+    query = request.META.get("QUERY_STRING", "")
+    finish = reverse("github_callback_finish") + (f"?{query}" if query else "")
+    return render(request, "accounts/signing_in.html", {"title": "Signing in", "finish": finish})
 
 
 @require_POST

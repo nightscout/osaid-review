@@ -1193,3 +1193,4 @@ a.tab-row-name:hover { text-decoration: underline; }
 @media (max-width: 760px) {
   .tabbar { flex: 1; }
 }
+.notice .pr-sync-spin { display: inline-block; vertical-align: -1px; margin-right: 6px; }

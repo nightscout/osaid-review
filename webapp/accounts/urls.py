@@ -27,7 +27,13 @@ else:
     # Sign-in with GitHub (a deployment, and the real-sign-in local mode): the GitHub provider's
     # login and callback, and allauth's pages for a cancelled or failed sign-in. Nothing else
     # of allauth is routed: no password, signup, email or social-connection pages.
+    from allauth.socialaccount.providers.github.views import oauth2_callback
+
     urlpatterns += [
+        # GitHub's redirect lands on a page that says "Signing in" and goes straight on to the
+        # real callback, which can take seconds. The address GitHub knows stays the same.
+        path("github/login/callback/", views.signing_in, name="github_callback"),
+        path("github/login/callback/finish/", oauth2_callback, name="github_callback_finish"),
         path("", include("allauth.socialaccount.providers.github.urls")),
         path("3rdparty/", include("allauth.socialaccount.urls")),
     ]
