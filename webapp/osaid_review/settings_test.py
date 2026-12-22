@@ -40,3 +40,6 @@ STORAGES = {
 # A pull request's page reads an old saved read again while it is drawn, as the tests expect;
 # the tests of the check after the page set "deferred" (pulls.pagerefresh)
 PULLS_PAGE_REFRESH = "inline"
+
+# No administrator seeded by accounts/migrations/0002_initial_admin.py
+INITIAL_ADMIN = False

@@ -17,7 +17,9 @@ in gets a 403. Staff see a link to it in the header.
 Neither lets anyone past the sign-in check or start a test. That takes a project's access rule,
 or a group, as below.
 
-The first administrator is made from a shell on the server; they make the others on a user's page:
+`migrate` makes the GitHub login `jwoglom` an administrator
+(`webapp/accounts/migrations/0002_initial_admin.py`), once on each database. Others are made on a
+user's page, or from a shell on the server:
 
 ```
 python manage.py make_admin <github-login>            # staff and superuser

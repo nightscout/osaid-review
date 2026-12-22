@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
@@ -233,3 +234,20 @@ def test_backwards_the_names_go_back_where_they_were():
         ]
         assert old.get_model("pulls", "KnownRepo").objects.get().resolved_at == now
         assert old.get_model("pulls", "RepoSync").objects.get().etag == '"e"'
+
+
+def test_the_first_administrator_is_added_by_a_migration(settings):
+    settings.INITIAL_ADMIN = True
+    with at(("accounts", "0001_initial")):
+        pass  # leaving applies accounts.0002 again
+    user = get_user_model().objects.get()
+    assert (user.username, user.is_staff, user.is_superuser) == ("jwoglom", True, True)
+    assert not user.has_usable_password()
+
+
+def test_the_first_administrator_may_already_be_a_user(settings):
+    settings.INITIAL_ADMIN = True
+    with at(("accounts", "0001_initial")):
+        get_user_model().objects.create(username="JWoglom")
+    user = get_user_model().objects.get()
+    assert (user.username, user.is_staff, user.is_superuser) == ("JWoglom", True, True)
