@@ -13,7 +13,9 @@ adding or removing someone takes effect on their next page.
 
 The answers for every project are worked out when the person signs in and again on every
 housekeeping run, and saved (housekeeping.models.AccessDecision), so that no page asks GitHub:
-a page reads the saved answers once per request. A browser session goes by the answers read
+a page reads the saved answers once per request. Only a first sign-in waits for GitHub: after
+that the saved answers let the person in (`lets_back_in`), and are read again in the background
+(accounts.recheck). A browser session goes by the answers read
 with the person's own GitHub token at sign-in; an API or MCP token by those read with the GitHub
 App's installation alone (`user_token`). Housekeeping, which has no one's own token, reads the
 App's answers for everyone, and brings a browser's answers up to date for every project whose
@@ -266,6 +268,30 @@ def save(login: str, kind: str, decisions: dict[str, Decision], checked: float |
     )
 
 
+def _withdrawn(decisions: dict[str, Decision], granted: dict[str, Decision]) -> bool:
+    """Whether the decisions count on an administrator's grant that has since been taken away."""
+    return any(d.granted and key not in granted for key, d in decisions.items())
+
+
+def lets_back_in(user, login: str) -> bool:
+    """Whether the saved answers let `user`, whose GitHub account signs in now as `login`, back in
+    without asking GitHub first. False when they let them in nowhere, since access may have been
+    given since, and when there are none a page could go by (`project_decisions`).
+
+    Answers are saved by login, and a login given up on GitHub can be taken by someone else, so
+    they count only for the user who already goes by it."""
+    if user.get_username().lower() != login.lower():
+        return False
+    found = saved(login, BROWSER)
+    if found is None:
+        return False
+    decisions, checked = found
+    granted = granted_decisions(user)
+    if checked <= 0 or _withdrawn(decisions, granted):
+        return False
+    return bool(granted) or any(d.allowed for d in decisions.values())
+
+
 def _for_request(request: HttpRequest, decisions: dict[str, Decision], granted) -> dict:
     """The saved decisions as the request sees them: an administrator's grant where there is
     one, and a token's refusals saying why they may differ from the browser's."""
@@ -297,10 +323,9 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     found = saved(login, kind)
     if found is not None:
         decisions, checked = found
-        withdrawn = any(d.granted and key not in granted for key, d in decisions.items())
         refused = not any(d.allowed for d in decisions.values()) and not granted
         stale = not 0 <= now() - checked < settings.ACCESS_RECHECK_SECONDS
-        if checked > 0 and not withdrawn and not (refused and stale):
+        if checked > 0 and not _withdrawn(decisions, granted) and not (refused and stale):
             result = _for_request(request, decisions, granted)
             setattr(request, _MEMO, result)
             return result
