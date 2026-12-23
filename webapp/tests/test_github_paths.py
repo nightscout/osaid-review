@@ -258,7 +258,7 @@ def test_the_apps_own_pages_are_unchanged(local_client, spy):
 def test_addresses_that_are_not_githubs_names_are_plain_404s(local_client, spy, path):
     assert local_client.get(path).status_code == 404
     # only the sign-in gate and the sign-in's check of private repositories (accounts.repo_readers)
-    sign_in = ("team_membership", "repo_permission", "visibility")
+    sign_in = ("team_membership", "repo_permission", "answers_permission", "visibility")
     asked = [call for call in spy.calls if call[0] not in sign_in]
     assert asked == []  # nothing about the address was asked of GitHub
 
