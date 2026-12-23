@@ -26,6 +26,11 @@ an administrator took a grant away are read again at once.
 Starting and cancelling a run do not go by the saved answers: they ask GitHub about the one
 project concerned there and then (`decide_now`), so someone removed from a team or a repository
 cannot start anything on the strength of an answer that is hours old.
+
+A session lasts 7 days and the person's GitHub token in it 8 hours at most. Between the two,
+a rule the App can answer is answered as before. One that only the person's own token can answer
+is never taken for a no: the saved answer stands (`_kept`), and starting or cancelling asks the
+person to sign in with GitHub again (`SignInAgain`).
 """
 
 import logging
@@ -72,6 +77,19 @@ class Decision:
     involved: bool = False
     # Allowed by an administrator's grant (accounts.grants), not by a rule GitHub answered
     granted: bool = False
+    # Not known: only a new sign-in with GitHub can say (`_kept`)
+    sign_in: bool = False
+
+
+SIGN_IN_TO_CHECK = (
+    "Sign in with GitHub again to check whether you can start {name} tests: "
+    "your last sign-in is too old to check with."
+)
+
+
+class SignInAgain(Exception):
+    """Only the person's own GitHub token could answer, and the one in their session has expired.
+    Not a refusal: nothing is saved."""
 
 
 def user_token(request: HttpRequest) -> str | None:
@@ -81,7 +99,8 @@ def user_token(request: HttpRequest) -> str | None:
     have none. Never log it, show it, or hand it to a driver.
 
     A request with an API token has none either: the person's GitHub token lives only in a
-    browser's session, for 8 hours at most, and is never kept for a token. Their access is then
+    browser's session, for 8 hours at most (then a browser request has none either, until the
+    next sign-in), and is never kept for a token. A token request's access is then
     read with the GitHub App's installation alone (github.live: team membership always is; a
     repository permission is where the App is installed on the repository), and a rule that
     could only be answered with their own token is a no (APP_ONLY_NOTE)."""
@@ -229,17 +248,13 @@ def _kind(request: HttpRequest) -> str:
 
 def _parse(value) -> dict[str, Decision] | None:
     try:
-        decisions = {key: Decision(**item) for key, item in value.items()}
+        return {key: Decision(**item) for key, item in value.items()}
     except (AttributeError, TypeError, ValueError):
         return None
-    if set(decisions) != set(get_registry().project_keys):
-        return None  # saved before a project was added or removed
-    return decisions
 
 
-def saved(login: str, kind: str) -> tuple[dict[str, Decision], float] | None:
-    """The saved decisions of that kind for the person, and when they were read (a time from
-    `now`), or None when there are none, or they are of another set of projects."""
+def _last_saved(login: str, kind: str) -> tuple[dict[str, Decision], float] | None:
+    """What `saved` gives, even if saved before a project was added or removed."""
     from housekeeping.models import AccessDecision
 
     row = AccessDecision.objects.filter(login=login.lower(), kind=kind).first()
@@ -249,6 +264,17 @@ def saved(login: str, kind: str) -> tuple[dict[str, Decision], float] | None:
     if decisions is None:
         return None
     return decisions, row.checked_at.timestamp()
+
+
+def _current(decisions: dict[str, Decision]) -> bool:
+    return set(decisions) == set(get_registry().project_keys)
+
+
+def saved(login: str, kind: str) -> tuple[dict[str, Decision], float] | None:
+    """The saved decisions of that kind for the person, and when they were read (a time from
+    `now`), or None when there are none, or they are of another set of projects."""
+    found = _last_saved(login, kind)
+    return found if found is not None and _current(found[0]) else None
 
 
 def save(login: str, kind: str, decisions: dict[str, Decision], checked: float | None = None):
@@ -276,6 +302,45 @@ def _for_request(request: HttpRequest, decisions: dict[str, Decision], granted) 
     }
 
 
+def app_reads(gateway: Gateway, repo: str) -> bool:
+    """Whether the GitHub App alone answers a person's permission on the repository as their own
+    token would (github: answers_permission)."""
+    try:
+        return bool(gateway.answers_permission(repo))
+    except (AttributeError, GitHubError):
+        return False
+
+
+def _needs_own_token(gateway: Gateway, project: Project) -> bool:
+    """Whether one of the project's rules is answered only to the person's own token: a
+    repository permission where the App is not installed on the repository."""
+    return any(
+        not app_reads(gateway, rule.repo or project.root)
+        for rule in project.access
+        if not rule.team
+    )
+
+
+def _kept(
+    gateway: Gateway, project: Project, answer: Decision, before: Decision | None
+) -> Decision:
+    """What a browser goes by when `answer` was read without the person's own token: the answer,
+    where the App alone can give it, or where it lets them in; else what was saved (`before`),
+    their sign-in's answer. With none, or only a grant since taken away, it is not known until
+    they sign in again. Whether they are part of a project whose root the App is not installed on
+    is kept too."""
+    if answer.granted:
+        return answer
+    if before is not None and not app_reads(gateway, project.root):
+        answer = replace(answer, involved=answer.involved or before.involved)
+    if answer.allowed or not _needs_own_token(gateway, project):
+        return answer
+    if before is not None and not before.granted:
+        return before
+    reason = SIGN_IN_TO_CHECK.format(name=project.name)
+    return Decision(False, reason, cannot_check=True, involved=answer.involved, sign_in=True)
+
+
 def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     """The decision for every project, in the registry's order, for the signed-in person.
 
@@ -285,7 +350,8 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     them, or when they let the person into no project and are older than
     settings.ACCESS_RECHECK_SECONDS; the new answers
     are then saved. If GitHub cannot be reached this raises GitHubUnavailable and leaves what is
-    saved as it was: nobody is removed by an outage. Nobody signed in has no decisions."""
+    saved as it was: nobody is removed by an outage. Nor is anybody by their token's expiry: what
+    only it could answer stays as it was saved (`_kept`). Nobody signed in has no decisions."""
     if not request.user.is_authenticated:
         return {}
     memo = getattr(request, _MEMO, None)
@@ -294,8 +360,8 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
     granted = granted_decisions(request.user)
     login = request.user.get_username()
     kind = _kind(request)
-    found = saved(login, kind)
-    if found is not None:
+    found = _last_saved(login, kind)
+    if found is not None and _current(found[0]):
         decisions, checked = found
         withdrawn = any(d.granted and key not in granted for key, d in decisions.items())
         refused = not any(d.allowed for d in decisions.values()) and not granted
@@ -304,7 +370,14 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
             result = _for_request(request, decisions, granted)
             setattr(request, _MEMO, result)
             return result
-    decisions = decide_all(get_gateway(), login, user_token(request), granted)
+    gateway, token = get_gateway(), user_token(request)
+    decisions = decide_all(gateway, login, token, granted)
+    if kind == BROWSER and token is None:
+        before = found[0] if found is not None else {}
+        projects = get_registry().projects
+        decisions = {
+            p.key: _kept(gateway, p, decisions[p.key], before.get(p.key)) for p in projects
+        }
     save(login, kind, decisions)
     result = _for_request(request, decisions, granted)
     setattr(request, _MEMO, result)
@@ -319,8 +392,9 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
     was, since the other projects were not asked again.
 
     None for nobody signed in and for a project the registry does not have. Raises
-    GitHubUnavailable when GitHub cannot be reached, leaving what is saved as it was: the caller
-    refuses, and starts or stops nothing."""
+    GitHubUnavailable when GitHub cannot be reached, and SignInAgain when only the person's own
+    token could answer and it has expired, leaving what is saved as it was: the caller refuses,
+    and starts or stops nothing."""
     if not request.user.is_authenticated:
         return None
     try:
@@ -329,9 +403,13 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
         return None
     login = request.user.get_username()
     granted = granted_decisions(request.user).get(project.key)
-    answer = granted or decide(project, get_gateway(), login, user_token(request))
-    kind = _kind(request)
+    gateway, token, kind = get_gateway(), user_token(request), _kind(request)
+    answer = granted or decide(project, gateway, login, token)
     found = saved(login, kind)
+    if kind == BROWSER and token is None:
+        if not answer.allowed and _needs_own_token(gateway, project):
+            raise SignInAgain(project.key)
+        answer = _kept(gateway, project, answer, found[0][project.key] if found else None)
     if found is not None:
         decisions, checked = found
         decisions[project.key] = answer
@@ -340,6 +418,17 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
     if memo is not None:
         memo[project.key] = answer if granted else _noted(request, project, answer)
     return granted or _noted(request, project, answer)
+
+
+def needs_sign_in(request: HttpRequest, project_key: str) -> bool:
+    """Whether a start in the project would raise SignInAgain, so that a page can say so before
+    the person fills in a form. Asks GitHub nothing."""
+    decision = project_decisions(request).get(project_key)
+    if decision is None or decision.granted or not (decision.allowed or decision.sign_in):
+        return False
+    if _kind(request) != BROWSER or user_token(request) is not None:
+        return False
+    return _needs_own_token(get_gateway(), get_registry().project(project_key))
 
 
 def expire(request: HttpRequest) -> None:
@@ -361,15 +450,6 @@ def start_projects(request: HttpRequest) -> frozenset[str]:
 
 
 # ---------------------------------------------------------------- housekeeping
-
-
-def _app_reads(gateway: Gateway, repo: str) -> bool:
-    """Whether the GitHub App alone answers a person's permission on the repository as their own
-    token would (github: answers_permission)."""
-    try:
-        return bool(gateway.answers_permission(repo))
-    except (AttributeError, GitHubError):
-        return False
 
 
 def refresh(user, gateway: Gateway | None = None) -> bool:
@@ -394,21 +474,7 @@ def refresh(user, gateway: Gateway | None = None) -> bool:
         return True
     old = found[0]
     registry = get_registry()
-    browser = {}
-    for key, answer in app.items():
-        before = old[key]
-        project = registry.project(key)
-        rules = all(
-            _app_reads(gateway, rule.repo or project.root)
-            for rule in project.access
-            if not rule.team
-        )
-        if answer.granted or before.granted or rules or answer.allowed:
-            if not answer.granted and not _app_reads(gateway, project.root):
-                answer = replace(answer, involved=answer.involved or before.involved)
-            browser[key] = answer
-        else:
-            browser[key] = before  # only the person's own token can say: their sign-in's answer
+    browser = {k: _kept(gateway, registry.project(k), answer, old[k]) for k, answer in app.items()}
     save(login, BROWSER, browser)
     return True
 

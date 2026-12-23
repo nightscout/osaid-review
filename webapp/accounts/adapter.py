@@ -4,8 +4,8 @@ Signing in is the one moment the person's GitHub token exists, so it is also whe
 first decided. `pre_social_login` reads the access token off the login, works out which
 projects the person may start tests in, and refuses the login (before anyone is signed in) if
 there are none, or if GitHub could not be asked. Otherwise the token goes into the session,
-encrypted (accounts.session_token), the refresh token is dropped, and the session is made to
-end with the token.
+encrypted (accounts.session_token), and the refresh token is dropped. The session lasts
+SESSION_COOKIE_AGE (7 days) from the sign-in; the token stops being used after 8 hours at most.
 
 A person an administrator allowed by hand (accounts.grants) is decided the same way: the grant
 is read for the user GitHub's account already belongs to, or, the first time they sign in, for
@@ -172,6 +172,7 @@ def keep_what_the_login_found(sender, request, user, **kwargs) -> None:
     login, access_token, expires_at, decisions = pending
     SocialAccountAdapter._claim_username(user, login)  # allauth may have chosen another name
     session_token.store(request.session, access_token, expires_at)
+    session_token.limit_session(request.session)
     access.save(login, access.BROWSER, decisions)
     delattr(request, PENDING)
 

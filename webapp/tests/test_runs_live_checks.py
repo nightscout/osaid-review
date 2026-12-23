@@ -4,13 +4,17 @@ repository. If GitHub cannot answer, nothing is started or stopped, and the refu
 The confirm page may restate from what is saved, and says so when GitHub could not be asked."""
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
+from django.utils import timezone
 from django.utils.html import escape
 
+from accounts import access, session_token
 from github import GitHubUnavailable, NotFound
 from github.fixtures import FixtureGateway, Identity, simulate_outage
 from pulls.models import PullRequest, Repository
+from runs.flow import CANCEL_SIGN_IN
 from runs.models import AuditEvent, TestRun
 from runs.views import CANCEL_NO_ACCESS, CANCEL_UNCONFIRMED
 from runs.views import UNCONFIRMED as PULL_UNCONFIRMED
@@ -389,3 +393,96 @@ def test_a_cancel_whose_access_github_cannot_confirm_stops_nothing(client, gw, m
     [event] = refusals("cancel_refused")
     assert event.detail == CANCEL_UNCONFIRMED and event.run_id == run.pk
     assert kept(client, "trio") is True
+
+
+# ---------------------------------------------------------------- once their GitHub token expired
+
+SIGN_IN_FIRST = (
+    "Sign in with GitHub again to start Demo tests: your last sign-in is too old to check your "
+    "access with. Nothing was started."
+)
+FORM = PR + "testing/new/?project=demo&strategy=s"
+SIGN_IN_BUTTON = 'action="/accounts/github/login/"'
+
+
+@pytest.fixture
+def own_token(client, gw, me, use_registry, monkeypatch):
+    """The App is not installed on the project's repository, so only "someone"'s own token can
+    say they may write to it. Their sign-in did, and the token has since expired."""
+    use_registry(
+        DEPLOYED.replace(
+            'access = [{ team = "nightscout/trio-codeowners" }]',
+            'access = [{ permission = "write" }]',
+        )
+    )
+    gw.identities["someone"].permissions["nightscout/trio"] = "write"
+    real = gw.repo_permission
+
+    def asked_as(full_name, login, user_token):
+        return real(full_name, login, user_token) if user_token else "none"
+
+    monkeypatch.setattr(gw, "repo_permission", asked_as)
+    monkeypatch.setattr(gw, "answers_permission", lambda name: False)
+    access.save("someone", access.BROWSER, access.decide_all(gw, "someone", "ghu_own", {}))
+    assert kept(client, "demo") is True
+
+
+def sign_in_again(client):
+    session = client.session
+    session_token.store(session, "ghu_own", timezone.now() + timedelta(hours=8))
+    session.save()
+
+
+def test_a_start_only_a_new_sign_in_can_confirm_says_so_and_loses_no_access(client, own_token):
+    page = client.get(FORM)
+    assert page.status_code == 200
+    assert "Sign in with GitHub again before you start" in body(page)
+    assert SIGN_IN_BUTTON in body(page)
+    assert f'name="next" value="{escape(FORM)}"' in body(page)
+
+    response = client.post(PR + "test/start/", START)
+    assert response.status_code == 403
+    assert SIGN_IN_FIRST in body(response)
+    assert f'name="next" value="{escape(FORM)}"' in body(response)
+    assert not TestRun.objects.exists()
+    [event] = refusals()
+    assert event.detail == SIGN_IN_FIRST
+    assert kept(client, "demo") is True
+
+    sign_in_again(client)
+    assert "before you start" not in body(client.get(FORM))
+    assert client.post(PR + "test/start/", START).status_code == 302
+
+
+def test_the_form_asks_for_no_sign_in_where_the_app_can_check(client, opened):
+    page = body(client.get(FORM))
+    assert SIGN_IN_BUTTON not in page
+
+
+def test_a_cancel_only_a_new_sign_in_can_confirm_says_so_and_stops_nothing(
+    client, me, own_token, fake_pair
+):
+    driver, _ = fake_pair
+    run = make_run(me, state="in_progress", project_key="demo")
+    response = cancel(client, run)
+    assert response.status_code == 403
+    assert CANCEL_SIGN_IN in body(response) and SIGN_IN_BUTTON in body(response)
+    assert f'name="next" value="{run.path}"' in body(response)
+    assert driver.count("cancel") == 0
+    [event] = refusals("cancel_refused")
+    assert event.detail == CANCEL_SIGN_IN and event.run_id == run.pk
+    assert kept(client, "demo") is True
+
+    sign_in_again(client)
+    assert cancel(client, run).status_code == 302
+    assert driver.count("cancel") == 1
+
+
+def test_the_api_says_a_browser_session_has_to_sign_in_again(client, me, own_token, fake_pair):
+    data = {"repo": "jwoglom/TandemKit", "number": 9004, "confirm": True, **START}
+    response = client.post("/api/v1/runs/", data, content_type="application/json")
+    assert (response.status_code, response.json()["code"]) == (403, "sign_in_again")
+    assert response.json()["detail"] == SIGN_IN_FIRST
+    run = make_run(me, state="in_progress", project_key="demo")
+    response = client.post(f"/api/v1/runs/{run.pk}/cancel/")
+    assert (response.status_code, response.json()["code"]) == (403, "sign_in_again")

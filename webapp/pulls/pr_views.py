@@ -26,7 +26,7 @@ from django.utils.encoding import escape_uri_path
 from django.views.decorators.http import require_safe
 
 from accounts import repo_access
-from accounts.access import project_decisions
+from accounts.access import needs_sign_in, project_decisions
 from autofill import offer as autofill_offer
 from autofill.models import Autofill
 from github import GitHubUnavailable, get_gateway
@@ -604,6 +604,7 @@ def render_test_form(
     data = PullData(pr)
     context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
     can_autofill = entry is not None and pr.is_open and autofill_offer.offered(entry)
+    form_url = manual_url(pr, project_key, strategy_key) if entry else ""
     context.update(
         {
             "title": entry.title if entry else "Run a test",
@@ -614,7 +615,11 @@ def render_test_form(
             "autofill": autofill,
             "can_autofill": can_autofill,
             "autofill_blocked": autofill_offer.used_up(request.user) if can_autofill else "",
-            "manual_url": manual_url(pr, project_key, strategy_key) if entry else "",
+            "manual_url": form_url,
+            "sign_in_first": entry is not None
+            and pr.is_open
+            and needs_sign_in(request, project_key),
+            "sign_in_next": request.get_full_path() if request.method == "GET" else form_url,
         }
     )
     return render(request, "pulls/pr_testing_new.html", context, status=status)

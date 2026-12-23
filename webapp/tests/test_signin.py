@@ -262,19 +262,102 @@ def test_the_refresh_token_is_discarded(client, mocked, team_member, monkeypatch
     assert REFRESH_TOKEN not in json.dumps(dict(client.session.items()), default=str)
 
 
-def test_the_session_ends_with_the_token_and_in_any_case_within_eight_hours(
-    client, mocked, team_member
-):
+def session_left(client) -> timedelta:
+    return client.session.get_expiry_date() - timezone.now()
+
+
+def token_left(client) -> timedelta:
+    expires = client.session[session_token.SESSION_KEY]["expires_at"]
+    return timedelta(seconds=expires - timezone.now().timestamp())
+
+
+def test_the_session_lasts_seven_days_and_the_token_only_its_own_life(client, mocked, team_member):
     sign_in(client, mocked, expires_in=3600)
-    left = client.session.get_expiry_date() - timezone.now()
-    assert timedelta(minutes=55) < left <= timedelta(hours=1)
-    assert client.session.get_expiry_age() <= 3600
+    assert timedelta(days=6, hours=23) < session_left(client) <= timedelta(days=7)
+    assert timedelta(minutes=55) < token_left(client) <= timedelta(hours=1)
 
 
 def test_a_token_that_would_outlive_eight_hours_is_cut_to_eight(client, mocked, team_member):
     sign_in(client, mocked, expires_in=10 * 3600)
-    left = client.session.get_expiry_date() - timezone.now()
-    assert timedelta(hours=7, minutes=55) < left <= timedelta(hours=8)
+    assert timedelta(hours=7, minutes=55) < token_left(client) <= timedelta(hours=8)
+
+
+def later(monkeypatch, **delta):
+    """Move the token's clock on."""
+    moment = timezone.now() + timedelta(**delta)
+    monkeypatch.setattr(session_token, "now", moment.timestamp)
+
+
+def test_a_person_stays_signed_in_after_their_token_expires(
+    client, mocked, team_member, monkeypatch
+):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    page = client.get("/strategies/")
+    assert page.status_code == 200 and signed_in(client)
+    assert access.user_token(page.wsgi_request) is None
+
+
+def test_signing_in_again_while_signed_in_brings_a_new_token_and_seven_more_days(
+    client, mocked, team_member
+):
+    sign_in(client, mocked, access_token="ghu_FIRST")
+    session = client.session
+    session.set_expiry(timezone.now() + timedelta(days=1))
+    session.save()
+    mocked.reset()
+    sign_in(client, mocked, access_token="ghu_SECOND")
+    assert session_token.load(client.session) == "ghu_SECOND"
+    assert session_left(client) > timedelta(days=6)
+
+
+class OwnTokenOnly(RecordingGateway):
+    """The App is not installed on LoopKit/LoopWorkspace: a permission there is told only to the
+    person's own token."""
+
+    def answers_permission(self, full_name):
+        return full_name.lower() != "loopkit/loopworkspace"
+
+    def repo_permission(self, full_name, login, user_token):
+        if not self.answers_permission(full_name) and user_token is None:
+            return "none"
+        return super().repo_permission(full_name, login, user_token)
+
+
+@pytest.fixture
+def loop_maintainer(use_gateway):
+    return use_gateway(
+        OwnTokenOnly.from_path(
+            SHIPPED_FIXTURES,
+            {"example-dev": Identity(permissions={"LoopKit/LoopWorkspace": "write"})},
+        )
+    )
+
+
+def test_access_only_their_token_could_read_is_not_lost_with_it(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    sign_in(client, mocked)
+    assert allowed("example-dev") == ["loop"]
+    later(monkeypatch, hours=9)
+    access.expire(client.get("/strategies/").wsgi_request)
+    assert client.get("/strategies/").status_code == 200  # read again, without the token
+    assert allowed("example-dev") == ["loop"]
+
+
+def test_someone_whose_access_only_a_sign_in_can_say_is_sent_to_sign_in_and_not_denied(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    from housekeeping.models import AccessDecision
+
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    AccessDecision.objects.all().delete()
+    response = client.get("/runs/?x=1")
+    assert response.status_code == 302
+    assert response["Location"] == "/accounts/login/?next=%2Fruns%2F%3Fx%3D1"
+    assert not signed_in(client)
+    assert client.get(response["Location"]).status_code == 200  # and not back again
 
 
 def test_the_session_does_not_slide_when_it_is_saved_again(client, mocked, team_member):

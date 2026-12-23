@@ -21,7 +21,7 @@ from django.db.models import Q
 from django.http import HttpRequest
 from django.utils import timezone
 
-from accounts.access import decide_now
+from accounts.access import SignInAgain, decide_now
 from github import GitHubUnavailable, commenter
 from registry import get_registry
 
@@ -33,6 +33,10 @@ NOT_OFFERED = "This run has no comment that can be posted."
 NOT_ALLOWED = "This project does not post test comments on pull requests."
 NO_ACCESS = "Only people who may start this project's tests can post its comments."
 UNCONFIRMED = "GitHub could not confirm that you may post this comment. Nothing was posted."
+SIGN_IN = (
+    "Sign in with GitHub again to post this comment: your last sign-in is too old to check your "
+    "access with. Nothing was posted."
+)
 ALREADY = "This comment is already posted, or being posted."
 # A claim older than this was left by a request that died mid-post, and may be taken again
 CLAIM_SECONDS = 300
@@ -46,6 +50,7 @@ class Outcome:
     ok: bool
     message: str = ""
     status: int = 200
+    sign_in: bool = False  # the person has to sign in with GitHub again first
 
 
 def allowed(project_key: str) -> bool:
@@ -134,6 +139,9 @@ def post(request: HttpRequest, run: TestRun, page_url: str) -> Outcome:
     except GitHubUnavailable:
         _audit(run, login, AuditEvent.RUN_COMMENT_REFUSED, UNCONFIRMED, token)
         return Outcome(False, UNCONFIRMED, 403)
+    except SignInAgain:
+        _audit(run, login, AuditEvent.RUN_COMMENT_REFUSED, SIGN_IN, token)
+        return Outcome(False, SIGN_IN, 403, sign_in=True)
     if decision is None or not decision.allowed:
         _audit(run, login, AuditEvent.RUN_COMMENT_REFUSED, NO_ACCESS, token)
         return Outcome(False, NO_ACCESS, 403)

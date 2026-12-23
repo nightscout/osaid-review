@@ -457,6 +457,18 @@ def test_an_answer_github_cannot_give_hides_it_and_is_not_kept(rf, db, use_gatew
     assert not RepoReader.objects.exists()
 
 
+def test_a_no_without_the_persons_token_is_kept_only_where_the_app_can_say(rf, db, use_gateway):
+    gw = use_gateway(make_gateway(**{OUTSIDER: Identity()}))
+    assert repo_readers.check_one(OUTSIDER, PRIVATE, None) is False
+    assert RepoReader.objects.get().allowed is False
+    RepoReader.objects.all().delete()
+
+    gw.answers_permission = lambda name: False
+    assert repo_readers.check_one(OUTSIDER, PRIVATE, None) is None
+    assert not RepoReader.objects.exists()
+    assert repo_readers.check_one(OUTSIDER, PRIVATE, "ghu_own") is False
+
+
 def test_a_different_person_is_never_served_the_last_ones_answers(rf, db, use_gateway):
     use_gateway(make_gateway(**{READER: Identity(permissions={PRIVATE: "read"})}))
     request = rf.get("/")

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+  <section class="notice" aria-labelledby="again-title">
+    <h1 id="again-title">Sign in again</h1>
+    <p class="lede">{{ message }}</p>
+{% include "accounts/_sign_in_button.html" %}
+    <p class="hint"><a href="{{ next }}">Back to the test</a></p>
+  </section>
+{% endblock %}

@@ -48,6 +48,11 @@ def _unavailable(request: HttpRequest, message: str = "") -> HttpResponse:
     return render(request, "pulls/unavailable.html", context, status=503)
 
 
+def _sign_in_again(request: HttpRequest, message: str, run: TestRun) -> HttpResponse:
+    context = {"title": "Sign in again", "message": message, "next": run.path}
+    return render(request, "accounts/sign_in_again.html", context, status=403)
+
+
 def _selected(post) -> str:
     return f"{post.get('project', '')}/{post.get('strategy', '')}"
 
@@ -312,6 +317,8 @@ def run_cancel(request: HttpRequest, run_id: int) -> HttpResponse:
     if done.status == 502:  # the backend would not take it: the run's page, saying so
         context = _run_context(request, run, cancel_error=done.message)
         return render(request, "runs/run.html", context, status=502)
+    if done.sign_in:
+        return _sign_in_again(request, done.message, run)
     return HttpResponse(done.message, status=done.status)
 
 
@@ -326,6 +333,8 @@ def run_comment(request: HttpRequest, run_id: int) -> HttpResponse:
     if done.status == 502:  # GitHub would not take it: the run's page, saying why
         run.refresh_from_db()
         return render(request, "runs/run.html", _run_context(request, run), status=502)
+    if done.sign_in:
+        return _sign_in_again(request, done.message, run)
     return HttpResponse(done.message, status=done.status)
 
 

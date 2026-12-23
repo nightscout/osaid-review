@@ -1,6 +1,7 @@
 """Who may start tests where: the access rules, evaluated through the gateway (plan 6.3,
 requirements 1, 2, 10 and 12, acceptance test 10)."""
 
+import pytest
 from django.test import RequestFactory
 
 from accounts.access import Decision, decide, project_decisions, start_projects
@@ -438,6 +439,81 @@ def test_housekeeping_keeps_what_only_a_sign_in_could_read_and_reads_the_rest_ag
     AccessDecision.objects.filter(kind="browser").delete()
     access.refresh(user)
     assert not AccessDecision.objects.filter(kind="browser").exists()
+
+
+def _own_token(use_registry, use_gateway, **identity):
+    use_registry(BOTH_KINDS)
+    return use_gateway(OwnTokenOnly.from_path(SHIPPED_FIXTURES, {DEV: Identity(**identity)}))
+
+
+WRITER = {"LoopKit/LoopWorkspace": "write"}
+CODEOWNER = {"nightscout/trio-codeowners"}
+
+
+def test_reading_access_again_after_the_token_expired_takes_no_silence_for_a_no(
+    db, use_registry, use_gateway
+):
+    from accounts import access
+
+    gw = _own_token(use_registry, use_gateway, teams=set(CODEOWNER), permissions=WRITER)
+    access.save(DEV, access.BROWSER, access.decide_all(gw, DEV, "ghu_own", {}))
+    gw.identities[DEV].teams.clear()
+    access.expire(request_for(DEV))  # the request has no token, as once it expired
+    result = project_decisions(request_for(DEV))
+    assert result["plain"].allowed and result["plain"].involved  # as their sign-in read it
+    assert not result["team"].allowed  # the App can say
+
+
+def test_a_project_added_since_the_sign_in_is_not_known_and_the_others_stay(
+    db, use_registry, use_gateway
+):
+    from accounts import access
+
+    gw = _own_token(use_registry, use_gateway, teams=set(CODEOWNER), permissions=WRITER)
+    before = access.decide_all(gw, DEV, "ghu_own", {})
+    del before["team"]
+    access.save(DEV, access.BROWSER, before)
+    result = project_decisions(request_for(DEV))
+    assert result["plain"].allowed and result["team"].allowed
+
+    before = access.decide_all(gw, DEV, "ghu_own", {})
+    del before["plain"]
+    access.save(DEV, access.BROWSER, before)
+    plain = project_decisions(request_for(DEV))["plain"]
+    assert not plain.allowed and plain.sign_in and plain.cannot_check
+    assert plain.reason.startswith("Sign in with GitHub again")
+
+
+def test_deciding_now_without_the_token_asks_for_a_sign_in_and_saves_no_refusal(
+    db, use_registry, use_gateway
+):
+    from accounts import access
+
+    gw = _own_token(use_registry, use_gateway, teams=set(CODEOWNER), permissions=WRITER)
+    answers = access.decide_all(gw, DEV, "ghu_own", {})
+    access.save(DEV, access.BROWSER, answers)
+    request = request_for(DEV)
+    with pytest.raises(access.SignInAgain):
+        access.decide_now(request, "plain")
+    assert access.saved(DEV, access.BROWSER)[0] == answers
+    assert access.needs_sign_in(request, "plain") and not access.needs_sign_in(request, "team")
+
+    assert access.decide_now(request, "team").allowed  # the App can say
+    gw.identities[DEV].teams.clear()
+    assert not access.decide_now(request_for(DEV), "team").allowed
+
+
+def test_an_api_token_is_refused_there_as_before_and_not_asked_to_sign_in(
+    db, use_registry, use_gateway
+):
+    from accounts import access
+
+    _own_token(use_registry, use_gateway, permissions=WRITER)
+    request = request_for(DEV)
+    request.api_token = object()
+    decision = access.decide_now(request, "plain")
+    assert not decision.allowed and "only a browser session can confirm" in decision.reason
+    assert not access.needs_sign_in(request, "plain")
 
 
 def test_a_page_reads_the_saved_answers_once_and_asks_github_nothing(

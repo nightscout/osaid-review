@@ -35,12 +35,20 @@ def _api_refusal(detail: str, code: str, status: int, challenge: str = "") -> Js
     return response
 
 
+def _to_sign_in(request: HttpRequest, api: bool) -> HttpResponse:
+    if api:
+        return _api_refusal(API_SIGN_IN, "not_authenticated", 401, token_auth.REALM)
+    query = urlencode({"next": request.get_full_path()})
+    return HttpResponseRedirect(f"{settings.LOGIN_URL}?{query}")
+
+
 class GateMiddleware:
     """Lets in only people with access to at least one project.
 
     Every path but the health check, static files and /accounts/ needs a signed-in person whose
     access, as saved at sign-in or by housekeeping (accounts.access), lets them into a project.
-    Someone who passes no project's rule is signed out and refused. If GitHub has to be asked and
+    Someone who passes no project's rule is signed out and refused, or sent to sign in again when
+    only that can tell whether they pass one (accounts.access). If GitHub has to be asked and
     cannot be reached nobody is let in on a first check and nobody is removed: the person sees an
     error and keeps what they had.
 
@@ -85,10 +93,7 @@ class GateMiddleware:
                 challenge = f'{token_auth.REALM}, error="invalid_token"'
                 return _api_refusal(refused.message, "invalid_token", 401, challenge)
         if not request.user.is_authenticated:
-            if api:
-                return _api_refusal(API_SIGN_IN, "not_authenticated", 401, token_auth.REALM)
-            query = urlencode({"next": request.get_full_path()})
-            return HttpResponseRedirect(f"{settings.LOGIN_URL}?{query}")
+            return _to_sign_in(request, api)
         try:
             decisions = project_decisions(request)
         except GitHubUnavailable:
@@ -98,6 +103,8 @@ class GateMiddleware:
         if not any(d.allowed for d in decisions.values()):
             if settings.LOCAL_MODE not in AUTO_SIGN_IN_MODES and token is None:
                 logout(request)
+                if any(d.sign_in for d in decisions.values()):
+                    return _to_sign_in(request, api)  # not a no: a new sign-in can say
             # With automatic sign-in the selected person stays signed in, so the refusal
             # persists and the footer can switch to someone else. A token stays as it is: it
             # is let in again once its owner passes a rule.

@@ -1,0 +1,10 @@
+{% comment %}Signs the person in with GitHub again and brings them back to `next`.{% endcomment %}
+{% url 'github_login' as github_login_url %}
+{% if github_login_url %}
+      <form method="post" action="{{ github_login_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="process" value="login">
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit" class="btn btn-s">Sign in with GitHub</button>
+      </form>
+{% endif %}
