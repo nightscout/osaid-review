@@ -352,7 +352,7 @@ def test_no_secret_is_logged_or_in_an_error(app, mocked, clock, caplog):
     for secret in (token, jwt_text, "ghs_BODYSECRET", PRIVATE_KEY.splitlines()[1]):
         assert secret not in logged
         assert secret not in str(error.value)
-    assert "POST /app/installations/99/access_tokens -> 201" in logged  # method, path, status
+    assert "method=POST path=/app/installations/99/access_tokens status=201" in logged
 
 
 def test_a_bad_key_is_named_by_its_variable_and_never_shown(monkeypatch):
