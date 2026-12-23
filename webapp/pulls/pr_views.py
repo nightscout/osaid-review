@@ -28,6 +28,7 @@ from django.views.decorators.http import require_safe
 from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import offer as autofill_offer
+from autofill.models import FAILED as AUTOFILL_FAILED
 from autofill.models import Autofill
 from github import GitHubUnavailable, get_gateway
 from github.gateway import FileList
@@ -212,10 +213,15 @@ def rail_context(
     """What the side rail needs on the Overview, Agentic review and Agentic tests tabs (the same
     rail on each): the head's CI checks, the reviews people left, and whether the Agentic review
     card offers to start one (reviews.offer.for_rail). The head's agentic review and the tests
-    come from base_context and the template's runs_of."""
+    come from base_context and the template's runs_of. `rail_test` is the button for the first test
+    (None on the Agentic tests tab, whose picker has it, and where the view found tests)."""
     from reviews import offer
 
+    wants_test = context["tab"] != "testing" and not context.get("runs")
     return {
+        "rail_test": _rail_test(request, pr, context["resolution"], context["context_project"])
+        if wants_test
+        else None,
         "rail": rail.build(data, context["head_checks"], defer=data.defers),
         "rail_checks_url": _fragment_url(
             pr, "rail-checks/", {"project": context["context_project"]}
@@ -491,6 +497,63 @@ def _latest_autofills(request: HttpRequest, pr: PullRequest) -> dict[str, Autofi
     return found
 
 
+def _choices(
+    request: HttpRequest, pr: PullRequest, resolution: Resolution, context_key: str
+) -> tuple[picker.Picker | None, list[TestChoice], str]:
+    """The picker, its tests in order, and the sentence for a person who has used up the day's
+    autofills ("" for one who has not). A closed pull request has none."""
+    if not pr.is_open:
+        return None, [], ""
+    chosen = picker.build(
+        get_registry(),
+        resolution,
+        project_decisions(request),
+        request.user.get_username(),
+        context_key or None,
+    )
+    latest = _latest_autofills(request, pr)
+    choices = [
+        TestChoice(
+            entry,
+            manual_url(pr, entry.project_key, entry.strategy_key) if entry.enabled else "",
+            autofill_offer.offered(entry),
+            latest.get(entry.value),
+        )
+        for entry in chosen.entries
+    ]
+    blocked = autofill_offer.used_up(request.user) if any(c.autofill for c in choices) else ""
+    return chosen, choices, blocked
+
+
+@dataclass(frozen=True)
+class RailTest:
+    """The Agentic tests card's button while the pull request has no test: the person's own
+    autofill of it to open, one to start, or the empty form."""
+
+    entry: Entry
+    manual_url: str
+    autofill: bool
+    last_autofill: Autofill | None = None
+
+
+def _rail_test(
+    request: HttpRequest, pr: PullRequest, resolution: Resolution, context_key: str
+) -> RailTest | None:
+    """The first test the picker lists, None when this person cannot use it."""
+    _, choices, blocked = _choices(request, pr, resolution, context_key)
+    first = next((c for c in choices if c.entry.is_option), None)
+    if first is None or not first.manual_url:
+        return None
+    entry = first.entry
+    setup = get_registry().project(entry.project_key).strategy(entry.strategy_key).autofill
+    if not first.autofill or setup is None or not setup.rail_button:
+        return RailTest(entry, first.manual_url, False)
+    last = first.last_autofill
+    if last is not None and last.status == AUTOFILL_FAILED:
+        last = None
+    return RailTest(entry, first.manual_url, not blocked, last)
+
+
 def render_pull(
     request: HttpRequest,
     pr: PullRequest,
@@ -505,25 +568,7 @@ def render_pull(
     says why a request for an autofill was refused."""
     registry = get_registry()
     context_key = _context_project(request, resolution, context_project)
-    choices: list[TestChoice] = []
-    chosen = None
-    blocked = ""
-    if pr.is_open:
-        chosen = picker.build(
-            registry,
-            resolution,
-            project_decisions(request),
-            request.user.get_username(),
-            context_key or None,
-        )
-        latest = _latest_autofills(request, pr)
-        for entry in chosen.entries:
-            url = manual_url(pr, entry.project_key, entry.strategy_key) if entry.enabled else ""
-            choices.append(
-                TestChoice(entry, url, autofill_offer.offered(entry), latest.get(entry.value))
-            )
-        if any(choice.autofill for choice in choices):
-            blocked = autofill_offer.used_up(request.user)
+    chosen, choices, blocked = _choices(request, pr, resolution, context_key)
     data = PullData(pr)
     context = base_context(request, pr, resolution, data, "testing", context_project=context_key)
     forks_off = ""

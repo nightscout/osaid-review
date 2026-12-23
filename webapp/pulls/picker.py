@@ -120,6 +120,12 @@ class Entry:
         return f"{self.project_name} · {self.label}"
 
     @property
+    def button_label(self) -> str:
+        """The title as a button's words: "Example Nightly Check" """
+        words = f"{self.project_name} {self.label}".split()
+        return " ".join(word[:1].upper() + word[1:] for word in words)
+
+    @property
     def nothing_set_up(self) -> str:
         return f"No test is set up for {self.project_name} yet."
 

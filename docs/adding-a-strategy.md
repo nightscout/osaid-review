@@ -58,6 +58,7 @@ max_length = 500
 
 [projects.example.strategies.check.autofill]     # optional: an agent fills in the form
 facts = "autofill/example-check.md"              # relative to webapp/config/
+rail_button = true                               # optional: the side rail's button autofills
 
 [projects.example.strategies.check.runners.actions]
 driver = "github_workflow"
@@ -128,6 +129,12 @@ to the default, and the page says so under the field.
 Facts only, no instructions to the agent: the job, the shape of "What to test" and the safety rules
 are the app's, in `webapp/autofill/prompt.py`. No machine names, tokens, device identifiers or
 personal names. `webapp/config/autofill/trio-simulator.md` is an example.
+
+While a pull request has no test, the side rail's Agentic tests card has a button for the first test
+the tab lists. It opens the test's empty form. With `rail_button = true` (Trio's test has it) it has
+a sparkle and starts an autofill instead, or opens the person's own one that is running or done;
+where they cannot autofill, or have used up the day's autofills, it opens the empty form as well.
+Someone who cannot use the test at all gets no button.
 
 ## 5. The result
 

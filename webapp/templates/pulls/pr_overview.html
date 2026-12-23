@@ -2,6 +2,7 @@
 {% load run_tags %}
 {% block title %}{{ pr.title }} #{{ pr.number }}{% endblock %}
 {% block content %}
+{% include "pulls/_sprite.html" %}
 {% include "pulls/_pr_head.html" %}
 
   <div class="pr-layout">

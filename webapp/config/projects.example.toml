@@ -175,6 +175,8 @@ other = { library = "{pr.repo}#{pr.number}" }
 # app, what the test machines can and cannot reach, and what each of the form's choices means.
 # [projects.example-project.strategies.nightly-check.autofill]
 # facts = "autofill/nightly-check.md"
+# rail_button = true      # the side rail's button for this test starts an autofill (default: false,
+#                         # it opens the empty form)
 
 # Inputs always sent and never shown. (They also take {placeholders}.)
 [projects.example-project.strategies.nightly-check.fixed_inputs]

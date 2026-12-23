@@ -128,6 +128,7 @@ def test_no_autofill_where_the_server_has_none_or_the_strategy_does_not_set_it_u
     block = (
         "[projects.trio.strategies.simulator.autofill]\n"
         'facts = "autofill/trio-simulator.md"   # relative to webapp/config/\n'
+        "rail_button = true                      # the side rail's button for this test autofills\n"
     )
     assert block in FORKS_ON
     use_registry(FORKS_ON.replace(block, ""))
@@ -200,6 +201,84 @@ def test_create_new_autofill_is_off_with_the_daily_limit(local_client, spawned):
     actions = actions_of(body(local_client.get(TAB)), "trio/simulator")
     assert "Use existing autofill</a>" in actions
     assert '<button type="submit" class="linkbtn" disabled>Create new autofill</button>' in actions
+
+
+# ---------------------------------------------------------------- the side rail's button
+
+
+def rail_tests(client, address: str = PR + "?project=trio") -> str:
+    """The rail's Agentic tests card."""
+    return body(client.get(address)).split('id="agentic-rail-title"')[1].split("</section>")[0]
+
+
+SPARKLE = r'<svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>'
+
+
+def test_the_rail_autofills_the_first_test_while_there_is_none(local_client, spawned):
+    for tab in ("", "review/"):
+        card = rail_tests(local_client, f"{PR}{tab}?project=trio")
+        assert "Not tested yet." in card
+        assert f'<form method="post" action="{ASK}"' in card and "csrfmiddlewaretoken" in card
+        assert 'name="project" value="trio"' in card and 'name="strategy" value="simulator"' in card
+        assert re.search(
+            rf'<button type="submit" class="btn btn-ico btn-s">{SPARKLE}Trio Simulator Test<', card
+        )
+        assert 'id="i-sparkle"' in body(local_client.get(f"{PR}{tab}"))  # the icon it draws
+    # the Agentic tests tab has the picker, so its card has no second button
+    card = rail_tests(local_client, TAB)
+    assert "Not tested yet." in card and "<form" not in card and "btn" not in card
+
+
+def test_the_rails_button_opens_the_autofill_there_is(local_client):
+    autofill = filled(local_client)
+    opens = rf'<a class="btn btn-ico btn-s" href="{autofill.path}">{SPARKLE}'
+    card = rail_tests(local_client)
+    assert re.search(opens + "Use existing autofill</a>", card) and "<form" not in card
+    Autofill.objects.update(status=RUNNING)
+    card = rail_tests(local_client)
+    assert re.search(opens + "Autofilling…</a>", card) and "<form" not in card
+    Autofill.objects.update(status=FAILED)  # nothing to use: ask again
+    card = rail_tests(local_client)
+    assert "Trio Simulator Test</button>" in card and autofill.path not in card
+
+
+def plain(label: str, project: str) -> str:
+    form = f"{PR}testing/new/?project={project}&amp;strategy=simulator"
+    return f'<a class="btn quiet btn-s" href="{form}">{label}</a>'
+
+
+def test_the_rails_button_opens_the_empty_form_where_it_cannot_autofill(
+    local_client, settings, spawned
+):
+    trio = plain("Trio Simulator Test", "trio")
+    settings.AUTOFILL_BACKEND = "off"
+    card = rail_tests(local_client)
+    assert trio in card and "<form" not in card and "i-sparkle" not in card
+    settings.AUTOFILL_BACKEND = "auto"
+    for _ in range(runner.DAILY_LIMIT):
+        ask(local_client)
+        Autofill.objects.update(status=FAILED)
+    card = rail_tests(local_client)
+    assert trio in card and "<form" not in card  # the day's autofills are used up
+    switch(local_client, "another-example")  # Trio's test is view only: the form has its command
+    card = rail_tests(local_client)
+    assert trio in card and "<form" not in card
+    # Loop's test, which they could autofill, does not ask for the rail's button
+    card = rail_tests(local_client, PR + "?project=loop")
+    assert plain("Loop Simulator Test", "loop") in card and "i-sparkle" not in card
+
+
+def test_the_rail_has_no_button_for_a_closed_pull_request_or_one_with_no_test(
+    local_client, monkeypatch, use_registry
+):
+    github_says(monkeypatch, "jwoglom/TandemKit", 9004, state="closed")
+    card = rail_tests(local_client)
+    assert "Not tested yet." in card and "btn" not in card
+    from tests.pulls_helpers import NO_LOOP_TEST
+
+    use_registry(NO_LOOP_TEST)
+    card = rail_tests(local_client, "/pr/LoopKit/Loop/9010/")
+    assert "Not tested yet." in card and "btn" not in card
 
 
 # ---------------------------------------------------------------- the Manual page
