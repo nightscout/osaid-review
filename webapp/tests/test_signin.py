@@ -19,6 +19,7 @@ from accounts import access, session_token
 from github import GitHubUnavailable
 from github.fixtures import FixtureGateway, Identity, simulate_outage
 from tests.conftest import SHIPPED_FIXTURES
+from tests.test_timing import lines
 
 ACCESS_TOKEN = "ghu_THE_USERS_ACCESS_TOKEN_0123456789"
 REFRESH_TOKEN = "ghr_THE_USERS_REFRESH_TOKEN_0123456789"
@@ -227,6 +228,20 @@ def test_allauth_stores_no_token_and_no_more_of_the_person_than_the_tool_uses(
     assert user.get_username() == "example-dev"
     assert user.email == "" and user.first_name == "" and user.last_name == ""
     assert not user.has_usable_password()
+
+
+def test_what_a_sign_in_asks_github_is_timed_and_logs_no_secret(
+    client, mocked, team_member, caplog
+):
+    with caplog.at_level(logging.INFO):
+        sign_in(client, mocked)
+    calls = lines(caplog, "github.requests")
+    assert [(c["method"], c["path"], c["status"]) for c in calls] == [
+        ("POST", "/login/oauth/access_token", "200"),
+        ("GET", "/user", "200"),
+    ]
+    for secret in (ACCESS_TOKEN, REFRESH_TOKEN, "invented-secret", "a-code"):
+        assert secret not in caplog.text
 
 
 def test_the_refresh_token_is_discarded(client, mocked, team_member, monkeypatch):

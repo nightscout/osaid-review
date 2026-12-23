@@ -20,14 +20,12 @@ Three things are particular to this module.
   only to an address `media_redirect_allowed` accepts.
 """
 
-import logging
 import re
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import requests
 
@@ -83,8 +81,6 @@ from .gateway import (
     media_redirect_allowed,
     media_url_allowed,
 )
-
-logger = logging.getLogger(__name__)
 
 GITHUB = "https://github.com"
 FULL_JSON = "application/vnd.github.full+json"  # adds body_html to a pull request
@@ -565,6 +561,13 @@ def _no_auth(request: requests.PreparedRequest) -> requests.PreparedRequest:
     return request
 
 
+@timing.github_call(hosts=(), elsewhere="[media]")
+def _request_media(method: str, url: str, **kwargs: Any) -> requests.Response:
+    return requests.request(
+        method, url, auth=_no_auth, timeout=TIMEOUT, allow_redirects=False, stream=True, **kwargs
+    )
+
+
 class PullReadsMixin(GitHubClient):
     """The `PullReads` half of `LiveGateway`."""
 
@@ -769,6 +772,7 @@ class PullReadsMixin(GitHubClient):
         with _shape("review threads"):
             return [t for t in (_thread(node) for node in nodes) if t is not None]
 
+    @timing.timed("github_row_facts")
     def row_facts(self, full_name: str, count: int | None = None) -> RowFactsPage:
         owner, repo = _split(full_name)
         if count is None:
@@ -1035,34 +1039,13 @@ class PullReadsMixin(GitHubClient):
         MAX_REDIRECTS redirects to allowed addresses. Each call is a new request with no
         session, cookie or credential. Only a host is logged: the rest of the address is signed."""
         for _ in range(MAX_REDIRECTS + 1):
-            host = urlsplit(url).hostname
-            started = time.perf_counter()
             try:
-                response = requests.request(
-                    "GET",
-                    url,
-                    headers=headers,
-                    auth=_no_auth,
-                    timeout=TIMEOUT,
-                    allow_redirects=False,
-                    stream=True,
-                )
+                response = _request_media("GET", url, headers=headers)
             except requests.RequestException as exc:
-                took = time.perf_counter() - started
-                timing.record_github("GET", "[media]", None, took)
-                logger.warning(
-                    "github media GET [%s] failed: %s in %.0f ms",
-                    host,
-                    type(exc).__name__,
-                    took * 1000,
-                )
                 raise GitHubUnavailable(
                     f"the media host could not be reached ({type(exc).__name__})"
                 ) from None
-            took = time.perf_counter() - started
             status = response.status_code
-            timing.record_github("GET", "[media]", status, took)
-            logger.info("github media GET [%s] -> %s in %.0f ms", host, status, took * 1000)
             if status in (301, 302, 303, 307, 308):
                 target = urljoin(url, response.headers.get("Location", ""))
                 response.close()

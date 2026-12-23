@@ -13,6 +13,8 @@ checks box again whole from pulls.pr_views.rail_checks, which reads them.
 
 from dataclasses import dataclass
 
+from osaid_review import timing
+
 from . import failures, joblog
 from .checks import FAILED, RUNNING, SKIPPED, CheckItem, Summary, failed_step
 from .failures import Failure
@@ -91,6 +93,7 @@ def _row_or_pending(
     return row
 
 
+@timing.timed("pull_rail")
 def build(data: PullData, summary: Summary | None, *, defer: bool = False) -> Rail | None:
     """None when the head's checks could not be read. With `defer`, a failing check whose details
     GitHub has not been asked for lately is `pending` instead of read."""

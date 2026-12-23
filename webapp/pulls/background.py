@@ -29,7 +29,6 @@ import logging
 import os
 import socket
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
@@ -191,35 +190,22 @@ def run_once(force: bool = False) -> str:
 
 def _sync() -> str:
     """Sync every project's repositories, holding the lease; release it however it ends."""
-    stats = timing.Stats()
-    started = time.perf_counter()
     outcome, count = "failed", 0
-    try:
-        names = repos()
-        count = len(names)
-        with timing.attached(stats):
+    with timing.work("pulls_sync") as stats:
+        try:
+            names = repos()
+            count = len(names)
             sync.refresh(names, gateway=get_gateway())
-        _fact(DONE)
-        Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
-        outcome = "synced"
-        # agentic reviews that start by themselves, in the worker holding the lease (reviews.auto)
-        from reviews import auto
+            _fact(DONE)
+            Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
+            outcome = "synced"
+            # agentic reviews that start by themselves, in the worker holding the lease
+            # (reviews.auto)
+            from reviews import auto
 
-        auto.safely()
-    finally:
-        seconds = time.perf_counter() - started
-        _release()
-        metrics.observe_background_sync(outcome, seconds)
-        logger.info(
-            "pull request sync %s: %d repositories in %.0f ms; db %d queries %.0f ms, "
-            "%d new connections; github %d calls %.0f ms",
-            outcome,
-            count,
-            seconds * 1000,
-            stats.db_queries,
-            stats.db_seconds * 1000,
-            stats.db_connections,
-            stats.github_calls,
-            stats.github_seconds * 1000,
-        )
+            auto.safely()
+        finally:
+            _release()
+            stats.note(outcome=outcome, repositories=count)
+            metrics.observe_background_sync(outcome, stats.seconds)
     return outcome

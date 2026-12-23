@@ -87,6 +87,7 @@ def decode(body: bytes) -> list[tuple[dict[str, str], float, int]]:
         ("/app/installations/99/access_tokens", "/app/installations/:x/access_tokens"),
         ("/repositories/123456/pulls", "/repositories/:x/pulls"),
         ("/graphql", "/graphql"),
+        ("/login/oauth/access_token", "/login/oauth/access_token"),
         ("[download]", "[download]"),
     ],
 )
@@ -124,6 +125,17 @@ def test_a_github_call_is_counted_with_its_endpoint_and_status():
     before = value("osaid_github_requests_total", **no_answer)
     timing.record_github("GET", "/repos/o/r/installation", None, 5.0)
     assert value("osaid_github_requests_total", **no_answer) == before + 1
+
+
+def test_the_wait_before_a_github_call_is_counted_apart_from_the_call():
+    labels = {"method": "GET", "endpoint": "/repos/:owner/:repo/installation"}
+    waited = value("osaid_github_wait_seconds_sum")
+    called = value("osaid_github_request_duration_seconds_sum", **labels)
+    timing.record_github("GET", "/repos/o/r/installation", 200, 0.25, 2.0)
+    assert value("osaid_github_wait_seconds_sum") == pytest.approx(waited + 2.0)
+    assert value("osaid_github_request_duration_seconds_sum", **labels) == pytest.approx(
+        called + 0.25
+    )
 
 
 # ---------------------------------------------------------------- remote-write

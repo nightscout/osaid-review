@@ -21,6 +21,7 @@ from django.db import transaction
 from adapters import get_adapter
 from adapters.base import Problem, Result, sha_matches
 from github import GitHubUnavailable, NotFound
+from osaid_review import timing
 
 from .execution import driver_for
 from .models import COMPLETED, TestRun
@@ -70,6 +71,7 @@ def _store(run: TestRun, result: Result) -> None:
         run.report_key = ""
 
 
+@timing.timed("run_result")
 def collect(run: TestRun, source=None) -> bool:
     """Collect the run's result unless that has been done. Returns whether it ran now. `source`
     stands in for the driver's artifact source (the demo data uses it to show a result whose

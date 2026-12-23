@@ -7,6 +7,7 @@ from django.http import HttpRequest
 
 from accounts.access import project_decisions
 from github import GitHubUnavailable
+from osaid_review import timing
 from registry import get_registry
 
 from .layout import Layout, resolve
@@ -101,6 +102,7 @@ def reset(request: HttpRequest) -> None:
         delattr(request, CACHE_ATTRIBUTE)
 
 
+@timing.timed("group_choices")
 def group_choices(request: HttpRequest | None = None) -> GroupChoices:
     """The projects and repositories the group forms offer, from the config and what discovery
     last saved (never GitHub), worked out once per request."""

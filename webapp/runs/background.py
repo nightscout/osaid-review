@@ -31,6 +31,7 @@ from django.db import connections
 from django.utils import timezone
 
 from housekeeping.models import Fact
+from osaid_review import timing
 
 from . import results, stale, sync
 from .models import COMPLETED, TestRun
@@ -146,32 +147,26 @@ def run_once(force: bool = False) -> str:
     return _pass()
 
 
+@timing.timed("runs_sync")
 def _pass() -> str:
     """Follow every run that is due, holding the lease; release it however it ends."""
-    started = time.perf_counter()
     outcome, checked, failed = "failed", 0, 0
-    try:
-        stale.expire_all()  # a run that never got past "starting" is given up on
-        limit = fresh_for()
-        for run in due():
-            asked = run.state in sync.FOLLOWED and sync.is_stale(run, limit)
-            if not sync.follow(run, limit):
-                failed += 1
-            elif asked:
-                checked += 1
-        _fact(DONE)
-        Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
-        outcome = "synced"
-    finally:
-        seconds = time.perf_counter() - started
-        _release()
-        level = logging.INFO if checked or failed else logging.DEBUG
-        logger.log(
-            level,
-            "active run sync %s: %d runs checked, %d could not be checked, in %.0f ms",
-            outcome,
-            checked,
-            failed,
-            seconds * 1000,
-        )
+    with timing.work("runs_sync") as stats:
+        try:
+            stale.expire_all()  # a run that never got past "starting" is given up on
+            limit = fresh_for()
+            for run in due():
+                asked = run.state in sync.FOLLOWED and sync.is_stale(run, limit)
+                if not sync.follow(run, limit):
+                    failed += 1
+                elif asked:
+                    checked += 1
+            _fact(DONE)
+            Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
+            outcome = "synced"
+        finally:
+            _release()
+            stats.note(outcome=outcome, checked=checked, unreachable=failed)
+            if not checked and not failed:
+                stats.level = logging.DEBUG  # nothing was running: every 30 seconds
     return outcome

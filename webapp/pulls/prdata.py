@@ -52,7 +52,7 @@ from github.gateway import (
     Step,
     Timeline,
 )
-from osaid_review import caching
+from osaid_review import caching, timing
 from osaid_review.localmode import OFFLINE
 
 from . import clock
@@ -120,6 +120,10 @@ def same_read(old: Any, new: Any, old_fetched_at: datetime | None, at: datetime)
     if _comparable(old) != _comparable(new):
         return False
     return old_fetched_at is not None and (at - old_fetched_at).total_seconds() < IMAGE_SECONDS
+
+
+def _read_step(data: "PullData", name: str, *args: Any) -> str:
+    return f"read_{name}"  # one of the dozen names PullData's reads have
 
 
 class PullData:
@@ -191,6 +195,7 @@ class PullData:
         self._memo[memo_key] = value
         return value
 
+    @timing.timed(_read_step)
     def _read_cached(self, name: str, seconds: int, call: Callable[..., T], args: tuple) -> Any:
         key = self._key(name, args)
         value = caching.get(key, _MISSING) if self._keep else _MISSING
@@ -244,6 +249,7 @@ class PullData:
         if self.synced_at is None or fetched_at < self.synced_at:
             self.synced_at = fetched_at
 
+    @timing.timed(_read_step)
     def _read_kept(self, name: str, seconds: int, call: Callable[..., T], args: tuple) -> Any:
         key = self._row_key(name, args)
         saved = self._saved(key)

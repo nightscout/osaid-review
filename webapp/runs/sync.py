@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from osaid_review import caching
+from osaid_review import caching, timing
 
 from . import results, stale
 from .execution import driver_for
@@ -72,6 +72,7 @@ def check_failed(run: TestRun) -> bool:
     return bool(caching.get(_failed_key(run)))
 
 
+@timing.timed("run_sync")
 def sync_run(run: TestRun) -> TestRun:
     """Read the run's state from its driver and save it, whatever its age; then collect its
     result if it has just completed. The driver may change `driver_state`, which is saved with

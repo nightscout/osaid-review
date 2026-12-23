@@ -27,6 +27,7 @@ from github.gateway import (
     Timeline,
     TimelineEvent,
 )
+from osaid_review import timing
 from runs.models import ACTIVE_STATES, START_FAILED, TestRun
 
 from .checks import GLYPH, WORDS, Summary, safe_link
@@ -267,6 +268,7 @@ def run_items(runs: list[TestRun]) -> list[Item]:
     return items
 
 
+@timing.timed("conversation")
 def build(
     timeline: Timeline | None,
     pr: PullRequest,

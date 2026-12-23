@@ -38,6 +38,7 @@ import jwt
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from django.core.exceptions import ImproperlyConfigured
 
+from osaid_review import timing
 from osaid_review.localmode import connection_env_prefix
 
 from .gateway import GitHubUnavailable
@@ -176,6 +177,7 @@ class GitHubApp(GitHubClient):
 
     # ---- installation tokens
 
+    @timing.timed("github_token")
     def installation_token(self, installation_id: int) -> str:
         """A token for the installation: cached until 5 minutes before it expires."""
         with self._token_lock:

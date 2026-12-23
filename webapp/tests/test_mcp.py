@@ -826,11 +826,6 @@ def test_each_calls_timing_line_names_its_method_and_tool_never_what_the_client_
         mcp.call("whoami")
         mcp.send("tools/call", {"name": "made-up\nrequest GET /fake 200", "arguments": {}})
         mcp.send("made/up")
-    labels = [line["label"] for line in timing_lines(caplog) if line]
-    assert labels == [
-        "mcp ping",
-        "mcp tools/call whoami",
-        "mcp tools/call unknown",
-        "mcp other",
-    ]
+    named = [line["mcp"] for line in timing_lines(caplog)]
+    assert named == ["ping", "tools/call whoami", "tools/call unknown", "other"]
     assert "made-up" not in caplog.text and "made/up" not in caplog.text

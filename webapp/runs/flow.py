@@ -21,6 +21,7 @@ from django.http import HttpRequest
 
 from accounts.access import decide_now
 from github import GitHubUnavailable, get_gateway
+from osaid_review import timing
 from pulls import lookup
 
 from . import execution, sync
@@ -142,6 +143,7 @@ def confirm(request: HttpRequest, owner: str, repo: str, number: int, post) -> O
     return Outcome(CONFIRM, pr, resolution, prepared=prepared)
 
 
+@timing.timed("run_start")
 def start(request: HttpRequest, owner: str, repo: str, number: int, post) -> Outcome:
     """Check everything again, then start the run. The pull request and its repository are read
     from GitHub now, never from a saved copy; every refusal is on record."""

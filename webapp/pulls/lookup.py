@@ -16,7 +16,7 @@ from django.http import Http404
 from accounts import access, repo_access
 from github import GitHubUnavailable, NotFound
 from github.gateway import Gateway
-from osaid_review import caching
+from osaid_review import caching, timing
 from registry.model import same_repo
 
 from . import membership, repositories, sync
@@ -145,6 +145,7 @@ def load_pull(
     return pr
 
 
+@timing.timed("pull_find")
 def find(
     owner: str,
     repo: str,
