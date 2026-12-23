@@ -30,6 +30,7 @@ from github import GitHubError, get_gateway
 from github.gateway import PUBLIC, at_least
 from housekeeping import state
 from housekeeping.models import RepoReader
+from osaid_review import timing
 
 from .repo_access import names_to_check, needs_a_reader_check
 
@@ -83,6 +84,7 @@ def _ask(names: list[str], login: str, token: str | None) -> dict[str, bool | No
         return {name.lower(): future.result() for name, future in futures.items()}
 
 
+@timing.timed("repo_readers")
 def refresh(
     login: str,
     token: str | None = None,
@@ -118,6 +120,7 @@ def refresh(
     return len(rows), sum(1 for row in rows if row.allowed)
 
 
+@timing.timed("repo_reader_check")
 def check_one(login: str, full_name: str, token: str | None) -> bool | None:
     """Check one repository for the person and save the answer (accounts.repo_access, for a
     page of a repository found since their last check). None when GitHub could not say."""

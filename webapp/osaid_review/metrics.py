@@ -20,13 +20,16 @@ The series (docs/deployment.md, "Metrics"):
     osaid_db_connect_seconds                                   histogram
     osaid_github_requests_total{method,endpoint,status}        counter
     osaid_github_request_duration_seconds{method,endpoint}     histogram
+    osaid_github_wait_seconds                                  histogram
+    osaid_step_duration_seconds{step}                          histogram
     osaid_background_sync_seconds{outcome}                     histogram
     process_*, python_*                                        prometheus_client's own
 
 `route` is Django's URL pattern (`pr/<str:owner>/<str:repo>/<int:number>/`), "unmatched" when
 none matched: never a path, so no repository name or number becomes a label. `endpoint` is a
 GitHub API path with every name and number replaced (`/repos/:owner/:repo/installation`);
-"[download]" and "[media]" stand for the hosts GitHub sends downloads and images from.
+"[download]" and "[media]" stand for the hosts GitHub sends downloads and images from. `step` is a
+name given in the code (osaid_review.timing.timed).
 
 The push is remote-write 1.0: a snappy-compressed protobuf WriteRequest, encoded here (it is
 four small messages) rather than by a dependency. The token goes in the X-Token header and is
@@ -106,7 +109,18 @@ GITHUB_SECONDS = Histogram(
     ["method", "endpoint"],
     buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15),
 )
-
+GITHUB_WAIT_SECONDS = Histogram(
+    "osaid_github_wait_seconds",
+    "Time a call to GitHub waited for its turn (github.client.MAX_IN_FLIGHT) before it was sent.",
+    buckets=(0.01, 0.1, 0.5, 1, 2.5, 10),
+)
+# Few buckets: every step is a series for each, and Cockpit bills by the sample
+STEP_SECONDS = Histogram(
+    "osaid_step_duration_seconds",
+    "Time of one step of the app (osaid_review.timing.timed), the steps inside it included.",
+    ["step"],
+    buckets=(0.1, 0.5, 1, 2.5, 10),
+)
 
 BACKGROUND_SYNCS = Histogram(
     "osaid_background_sync_seconds",
@@ -149,10 +163,17 @@ def observe_db_connect(seconds: float) -> None:
     DB_CONNECT_SECONDS.observe(seconds)
 
 
-def observe_github(method: str, path: str, status: int | None, seconds: float) -> None:
+def observe_step(step: str, seconds: float) -> None:
+    STEP_SECONDS.labels(step).observe(seconds)
+
+
+def observe_github(
+    method: str, path: str, status: int | None, seconds: float, waited: float = 0.0
+) -> None:
     where = endpoint(path)
     GITHUB_REQUESTS.labels(method, where, str(status) if status is not None else "none").inc()
     GITHUB_SECONDS.labels(method, where).observe(seconds)
+    GITHUB_WAIT_SECONDS.observe(waited)
 
 
 # The words of GitHub's API paths that this app calls; any other segment is a name or a number
@@ -192,6 +213,10 @@ _WORDS = frozenset(
         "memberships",
         "issues",
         "graphql",
+        # Sign-in's, on github.com (accounts.adapter)
+        "login",
+        "oauth",
+        "access_token",
     }
 )
 

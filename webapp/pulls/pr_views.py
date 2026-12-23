@@ -31,6 +31,7 @@ from autofill import offer as autofill_offer
 from autofill.models import Autofill
 from github import GitHubUnavailable, get_gateway
 from github.gateway import FileList
+from osaid_review import timing
 from registry import get_registry
 from runs import rerun
 from runs import sync as run_sync
@@ -114,6 +115,7 @@ def _context_project(request: HttpRequest, resolution: Resolution, given: str | 
     return key if key in resolution.project_keys else ""
 
 
+@timing.timed("pull_heading")
 def base_context(
     request: HttpRequest,
     pr: PullRequest,

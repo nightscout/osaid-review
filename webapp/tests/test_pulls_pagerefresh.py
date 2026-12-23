@@ -3,7 +3,6 @@ against GitHub after the page is sent (pulls.prdata, pulls.pagerefresh)."""
 
 import json
 import logging
-import re
 from dataclasses import replace
 from datetime import timedelta
 
@@ -17,6 +16,7 @@ from pulls.prdata import CHANGING, DETAIL, PullData, same_read
 from tests.conftest import SHIPPED_FIXTURES, SHIPPED_PULL_FIXTURES
 from tests.pulls_helpers import Spy, body, hand_gateway
 from tests.runs_helpers import DEPLOYED
+from tests.test_timing import timing_lines
 
 REPO, NUMBER = "jwoglom/TandemKit", 9004
 PAGE = f"/pr/{REPO}/{NUMBER}/"
@@ -279,14 +279,12 @@ def test_a_check_runs_in_a_thread_of_the_worker(spy, keeping, clock, caplog):
     asked = clock.current
     PullRequest.objects.filter(pk=pr.pk).update(page_check_at=asked)
     clock.advance(1)
-    with caplog.at_level(logging.INFO, logger="pulls.pagerefresh"):
+    with caplog.at_level(logging.INFO, logger="osaid_review.timing"):
         pagerefresh._executor().submit(pagerefresh._run, pr.pk, keys, asked).result(timeout=30)
     # a check that went well is logged too, with what it cost
-    assert re.search(
-        rf"page check of pull request {pr.pk}: {len(keys)} reads, (un)?changed in \d+ ms; "
-        r"db \d+ queries \d+ ms, \d+ new connections \d+ ms; github \d+ calls \d+ ms",
-        caplog.text,
-    )
+    [line] = timing_lines(caplog)
+    assert (line["work"], line["pull"], line["reads"]) == ("page_check", str(pr.pk), str(len(keys)))
+    assert line["outcome"] in ("changed", "unchanged") and int(line["db_queries"]) > 0
     found = pagerefresh.state(pr, data.started)
     assert not found.checking and not found.failed
     assert found.synced_at == clock.current

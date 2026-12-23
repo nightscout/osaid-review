@@ -370,22 +370,54 @@ gh workflow run deploy.yml --ref main
 ## Operations
 
 **Logs**: Scaleway console ▸ Cockpit ▸ Grafana, the "Serverless Containers" and "Serverless Jobs"
-log dashboards (the container's and the manage job's stdout). Each request is one line, with the
-path but never the query string:
+log dashboards (the container's and the manage job's stdout). Each request ends with one
+canonical log line, `key=value` throughout, that holds everything needed to explain it (one line,
+folded here):
 
 ```
-request GET /pulls/<project>/ 200 in 21534 ms; db 312 queries 4012 ms, 8 new connections 412 ms; github 121 calls 15230 ms
+canonical-log-line work=request request_id=9f2c41d07a3be815 method=GET view=pull
+  route=^pr/(?P<owner>[\w.-]+)/(?P<repo>[\w.-]+)/(?P<number>[0-9]+)/$ path=/pr/<owner>/<repo>/7/
+  status=200 worker_active=2 worker_served=84 duration_ms=4210 cpu_ms=380
+  db_queries=41 db_ms=310 db_connections=1 db_connect_ms=4 db_slowest_ms=95
+  db_slowest="SELECT pulls_keptread" github_calls=3 github_ms=3105 github_wait_ms=620
+  github_slowest_ms=2410 github_slowest="POST /graphql 200" step_pull_heading_ms=3300
+  step_read_timeline_ms=2425 step_template_ms=290 worker=<host>-17
 ```
 
-With the database pool, "new connections" counts the connections taken from the pool, and its
-time says whether one had to be opened (most of a second on Serverless SQL) or was there already
-(a health check). The background sync logs a line of the same shape per run (`pull request sync
-synced: 31 repositories in …`).
+| Key | What |
+|---|---|
+| `request_id` | Made by the app. Every other line logged for the request ends with it, so `request_id=9f2c…` finds them all. |
+| `duration_ms`, `cpu_ms` | The whole time, and the request thread's own processor time: a slow request with little of it was waiting. |
+| `db_*` | The queries and the connections taken from the pool, with their time (a connection that had to be opened costs most of a second on Serverless SQL), and the slowest query's verb and table. |
+| `github_calls`, `github_ms`, `github_slowest*` | The calls to GitHub. Pool threads add up, so their time can exceed the request's. |
+| `github_wait_ms` | How long those calls waited for their turn before they were sent (at most 5 are in flight in a worker), which is not in `github_ms`. |
+| `step_<name>_ms`, `step_<name>_n` | The time in each step of the app, longest first, and how often it ran when more than once. A step's time includes the steps, queries and calls inside it. |
+| `worker_active`, `worker_served` | How many requests the worker was answering when this one began, and which of its requests this was (1: the first since it started). |
+| `worker` | The `instance` label of the worker's metrics. |
 
-GitHub calls are logged at INFO when they fail or answer 400 or more, with their duration
-(`github GET /repos/<owner>/<repo>/installation -> 404 in 412 ms`); the others are at DEBUG
-(`LOG_LEVEL=DEBUG`). Pool threads count towards the request they work for, so the GitHub time can
-exceed the request's.
+The path never has its query string, and the line has nothing from the headers, cookies or body.
+The background work writes the same line with another `work`: `pulls_sync` (with `outcome` and
+`repositories`), `page_check` (the check of GitHub after a pull request's page is sent),
+`runs_sync` (only when it asked about a run) and `housekeeping` (a line per `part`).
+
+Every request to GitHub is a line of its own, at INFO (WARNING when there was no answer), with the
+step that made it:
+
+```
+github-request method=GET path=/repos/<owner>/<repo>/pulls status=304 duration_ms=212 wait_ms=0 step=github_open_pulls request_id=9f2c41d07a3be815
+```
+
+A person's login in a path is shown as `:login`, and a download's or an image's address as its
+host alone. In Grafana, the slowest pages of a time range, then everything one of them did:
+
+```
+{...} |= "canonical-log-line work=request" | logfmt | duration_ms > 2000
+{...} |= "request_id=9f2c41d07a3be815"
+```
+
+To time another step, mark its function `@timing.timed("<name>")`
+(`webapp/osaid_review/timing.py`); anything new that sends a request to GitHub goes through a
+function marked `@timing.github_call()`.
 
 **A management command** (for example `collect_results <run id>`), with the app's environment:
 
@@ -541,6 +573,8 @@ so sum over `instance`:
 | `osaid_background_sync_seconds{outcome}` | Histogram of one background sync's time, `synced` or `failed`. |
 | `osaid_github_requests_total{method,endpoint,status}` | Every call to GitHub. `endpoint` is the API path with names and numbers replaced (`/repos/:owner/:repo/installation`); `[download]` and `[media]` are the hosts downloads and images come from; `status="none"` is no answer. |
 | `osaid_github_request_duration_seconds{method,endpoint}` | Histogram of one call's time. |
+| `osaid_github_wait_seconds` | Histogram of the time a call waited for its turn before it was sent. |
+| `osaid_step_duration_seconds{step}` | Histogram of the time in one step of the app, the log line's `step_<name>_ms`. |
 | `process_*`, `python_*` | prometheus_client's own: memory, CPU, open files, garbage collection. |
 
 For example, the slowest pages, and where their time goes:
@@ -549,10 +583,12 @@ For example, the slowest pages, and where their time goes:
 histogram_quantile(0.95, sum by (route, le) (rate(osaid_http_request_duration_seconds_bucket[15m])))
 sum by (route) (rate(osaid_http_request_github_seconds_total[15m])) / sum by (route) (rate(osaid_http_requests_total[15m]))
 sum by (endpoint, status) (rate(osaid_github_requests_total[15m]))
+histogram_quantile(0.95, sum by (step, le) (rate(osaid_step_duration_seconds_bucket[15m])))
 ```
 
 Cockpit bills custom metrics by the samples it ingests: every push is one sample per series. With
-two workers and the pages in use, that is a few hundred series per worker. The variables
+two workers and the pages in use, that is a few hundred series per worker, of which the steps are
+at most about 300 (8 for each of 37 steps, once it has run). The variables
 `metrics_push_seconds`, `metrics_retention_days` and `metrics_enabled` of `modules/service` trade
 it off. Turning metrics on needs `ObservabilityFullAccess` for the Terraform identity
 (`bootstrap/main.tf`, applied with `bootstrap_state.sh apply`).

@@ -26,6 +26,7 @@ from django.utils.html import strip_tags
 from django.utils.safestring import SafeString, mark_safe
 
 from github.gateway import Commit, FileChange, FileList, ReviewThread
+from osaid_review import timing
 from registry import get_registry
 
 from . import text
@@ -326,6 +327,7 @@ def _tree_html(
     return "".join(out)
 
 
+@timing.timed("diff")
 def build_diff(
     pr: PullRequest,
     data: PullData,

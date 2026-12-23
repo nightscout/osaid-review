@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from django.utils.safestring import SafeString, mark_safe
 
 from github.gateway import Annotation, CheckRun, Commit, Step
+from osaid_review import timing
 
 from . import failures, joblog, text
 from .checks import FAILED, CheckItem, Summary, summarise, took
@@ -262,6 +263,7 @@ def _option_label(commit: Commit, short: str, pr: PullRequest) -> str:
     return f"{short}{head} {title_of(commit)}"
 
 
+@timing.timed("checks_page")
 def build_checks(
     pr: PullRequest,
     data: PullData,

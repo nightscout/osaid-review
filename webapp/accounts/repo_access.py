@@ -39,6 +39,7 @@ from django.http import HttpRequest
 
 from github import GitHubError, get_gateway
 from github.gateway import PUBLIC
+from osaid_review import timing
 from osaid_review.localmode import LIVE_READ
 from registry import get_registry
 from registry.model import Project, Registry, Strategy
@@ -175,24 +176,28 @@ class RepoAccess:
         if self.everything:
             return frozenset()
         if self._hidden is None:
-            from housekeeping import state
-            from pulls.models import Repository, RepositoryName
-
-            rows = {row.full_name.lower(): row for row in Repository.objects.all()}
-            hidden: set[str] = set()
-            with state.using(state.snapshot()):
-                for key, name in self._known_names().items():
-                    if key not in self._seen:
-                        self._seen[key] = self._decide(name, rows.get(key))
-                    if not self._seen[key]:
-                        hidden.add(key)
-            ids = {row.pk for key, row in rows.items() if key in hidden}
-            for old, repo_id in RepositoryName.objects.values_list("name", "repository_id"):
-                if repo_id in ids:
-                    hidden.add(old.lower())
-            self._hidden = frozenset(hidden)
-            self._hidden_ids = frozenset(ids)
+            self._hidden, self._hidden_ids = self._find_hidden()
         return self._hidden
+
+    @timing.timed("hidden_repos")
+    def _find_hidden(self) -> tuple[frozenset[str], frozenset[int]]:
+        """The hidden repositories' names and row ids."""
+        from housekeeping import state
+        from pulls.models import Repository, RepositoryName
+
+        rows = {row.full_name.lower(): row for row in Repository.objects.all()}
+        hidden: set[str] = set()
+        with state.using(state.snapshot()):
+            for key, name in self._known_names().items():
+                if key not in self._seen:
+                    self._seen[key] = self._decide(name, rows.get(key))
+                if not self._seen[key]:
+                    hidden.add(key)
+        ids = {row.pk for key, row in rows.items() if key in hidden}
+        for old, repo_id in RepositoryName.objects.values_list("name", "repository_id"):
+            if repo_id in ids:
+                hidden.add(old.lower())
+        return frozenset(hidden), frozenset(ids)
 
     def hidden_repo_ids(self) -> frozenset[int]:
         """The primary keys of the hidden repositories' rows."""

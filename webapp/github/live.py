@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 
+from osaid_review import timing
 from osaid_review.localmode import LIVE_READ
 
 from . import personal
@@ -348,6 +349,7 @@ class LiveGateway(PullReadsMixin):
             return list(repos.values())
         raise NotFound(owner)
 
+    @timing.timed("github_open_pulls")
     def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage:
         """The open pull requests, most recently updated first, following `Link: rel="next"`
         for up to MAX_PULL_PAGES pages of 100. The ETag goes on the first request only: a 304

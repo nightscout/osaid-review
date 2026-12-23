@@ -32,7 +32,6 @@ outage never blocks a deploy; anything else is a bug, and the run fails after th
 """
 
 import logging
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -42,6 +41,7 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from github import GitHubError, apps, get_gateway
+from osaid_review import timing
 from osaid_review.localmode import LIVE_READ, OFFLINE
 from pulls import discovery
 from registry import get_registry
@@ -193,18 +193,19 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
 
 
 def _step(name: str, work: Callable[[], str]) -> Outcome:
-    started = time.perf_counter()
-    try:
-        detail = work()
-        ok, bug = True, False
-    except GitHubError as error:
-        detail = f"GitHub: {error}"
-        ok, bug = False, False
-    except Exception as error:  # a bug: the other steps still run, and the run fails
-        logger.exception("housekeeping step %s failed", name)
-        detail = f"{type(error).__name__}: {error}"
-        ok, bug = False, True
-    return Outcome(name, ok, detail, time.perf_counter() - started, bug)
+    with timing.work("housekeeping") as stats:
+        try:
+            detail = work()
+            ok, bug = True, False
+        except GitHubError as error:
+            detail = f"GitHub: {error}"
+            ok, bug = False, False
+        except Exception as error:  # a bug: the other steps still run, and the run fails
+            logger.exception("housekeeping step %s failed", name)
+            detail = f"{type(error).__name__}: {error}"
+            ok, bug = False, True
+        stats.note(part=name, outcome="ok" if ok else "failed")
+        return Outcome(name, ok, detail, stats.seconds, bug)
 
 
 def run(only: list[str] | None = None) -> tuple[Run, bool]:

@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from django.utils.text import slugify
 
 from accounts.access import Decision
+from osaid_review import timing
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
 
@@ -226,6 +227,7 @@ def page_url(pr: PullRequest, project_key: str) -> str:
     return f"{pr.path}?{urlencode({'project': project_key})}"
 
 
+@timing.timed("open_pulls")
 def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
     """The open pull requests of each repository (key: the name asked for, lower-cased; any name
     the repository has had finds it), newest first."""
@@ -453,6 +455,7 @@ def sections(rows: list[Row]) -> list[Section]:
     return found
 
 
+@timing.timed("pull_rows")
 def build_rows(
     projects: list[Project],
     listings: Listings,

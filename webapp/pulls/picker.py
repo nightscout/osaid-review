@@ -14,6 +14,7 @@ command.
 from dataclasses import dataclass, replace
 
 from accounts.access import Decision
+from osaid_review import timing
 from registry.describe import minutes_words
 from registry.model import Registry, Runner, Strategy
 from runs.execution import executes, offered, runs_here
@@ -210,6 +211,7 @@ def _entry(
     )
 
 
+@timing.timed("test_picker")
 def build(
     registry: Registry,
     resolution: Resolution,

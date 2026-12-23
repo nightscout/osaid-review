@@ -31,6 +31,7 @@ from django.shortcuts import render
 from requests import RequestException
 
 from github import GitHubUnavailable, get_gateway
+from osaid_review import timing
 
 from . import access, session_token
 
@@ -56,6 +57,14 @@ class AccountAdapter(DefaultAccountAdapter):
 
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
+    def get_requests_session(self):
+        """What allauth asks GitHub with: the code for a token, then who the person is."""
+        session = super().get_requests_session()
+        session.request = timing.github_call(hosts=("api.github.com", "github.com"))(
+            session.request
+        )
+        return session
+
     def is_open_for_signup(self, request: HttpRequest, sociallogin) -> bool:
         return True  # a first sign-in with GitHub makes the user, after pre_social_login
 

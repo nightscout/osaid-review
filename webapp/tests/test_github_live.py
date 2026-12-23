@@ -853,8 +853,8 @@ def test_a_token_never_appears_in_logs_or_exceptions(gw, mocked, caplog):
         seen.append(repr(raised.value))
         assert raised.value.__cause__ is None
     log = caplog.text
-    assert "github GET /repos/a/gone -> 404" in log
-    assert "github GET /repos/a/q/pulls -> 200" in log
+    assert "github-request method=GET path=/repos/a/gone status=404" in log
+    assert "github-request method=GET path=/repos/a/q/pulls status=200" in log
     for text in [log, *seen]:
         assert TOKEN not in text
         assert "SECRET-BODY" not in text

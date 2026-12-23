@@ -87,7 +87,7 @@ REST_FRAMEWORK = {
 }
 
 MIDDLEWARE = [
-    # One log line per request: its time, database queries and GitHub calls
+    # One canonical log line per request: its time and where that went
     "osaid_review.timing.RequestTimingMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Static files from the image, with far-future caching of their hashed names
@@ -111,7 +111,8 @@ WSGI_APPLICATION = "osaid_review.wsgi.application"
 
 TEMPLATES = [
     {
-        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "BACKEND": "osaid_review.templating.TimedTemplates",
+        "NAME": "django",
         "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
@@ -227,12 +228,22 @@ CSRF_COOKIE_SECURE = not DEBUG
 X_FRAME_OPTIONS = "DENY"
 
 # Logs carry a line per problem and nothing from a request's body, headers or cookies: no
-# handler here formats the request itself, and nothing mails it to anyone.
+# handler here formats the request itself, and nothing mails it to anyone. A line logged while a
+# request is worked on ends with its request_id, as its canonical line has it (osaid_review.timing).
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
-    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "filters": {"work_tag": {"()": "osaid_review.timing.WorkTag"}},
+    "formatters": {
+        "plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s%(work_tag)s"}
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "plain",
+            "filters": ["work_tag"],
+        }
+    },
     "root": {"handlers": ["console"], "level": env.str("LOG_LEVEL", default="INFO")},
 }
 

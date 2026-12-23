@@ -39,6 +39,7 @@ from django.http import HttpRequest
 
 from github import CannotCheck, Gateway, GitHubError, GitHubUnavailable, get_gateway, personal
 from github.gateway import at_least
+from osaid_review import timing
 from registry import get_registry
 from registry.model import Project, same_repo
 
@@ -189,6 +190,7 @@ def decide(project: Project, gateway: Gateway, login: str, token: str | None) ->
     return Decision(False, reason, cannot_check=bool(unchecked), involved=involved)
 
 
+@timing.timed("access_check")
 def decide_all(
     gateway: Gateway, login: str, token: str | None, granted: dict[str, Decision] | None = None
 ) -> dict[str, Decision]:

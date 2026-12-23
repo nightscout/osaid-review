@@ -113,7 +113,7 @@ def endpoint(request: HttpRequest) -> HttpResponse:
     params = message.get("params") or {}
     if not isinstance(params, dict):
         return _error(rid, INVALID_PARAMS, "params must be an object.", 400)
-    timing.label(_timing_label(method, params))
+    timing.note(mcp=_timing_name(method, params))
     meta = params.get("_meta")
     modern = isinstance(meta, dict) and VERSION_KEY in meta
     refused = _check_headers(request, rid, method, params, meta if modern else None)
@@ -157,15 +157,15 @@ def _unsupported(rid, requested) -> JsonResponse:
 KNOWN_METHODS = frozenset({"initialize", "server/discover", "ping", "tools/list", "tools/call"})
 
 
-def _timing_label(method: str, params: dict) -> str:
+def _timing_name(method: str, params: dict) -> str:
     """What the request's timing line says it did: names this server knows, never the client's
     own text, so nothing a client sends reaches the log."""
     if method not in KNOWN_METHODS:
-        return "mcp other"
+        return "other"
     if method != "tools/call":
-        return f"mcp {method}"
+        return method
     name = params.get("name")
-    return f"mcp tools/call {name if name in tools.BY_NAME else 'unknown'}"
+    return f"tools/call {name if name in tools.BY_NAME else 'unknown'}"
 
 
 def _dispatch(request, rid, method: str, params: dict, modern: bool) -> JsonResponse:

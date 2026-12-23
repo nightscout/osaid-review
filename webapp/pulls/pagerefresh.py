@@ -20,7 +20,6 @@ settings.PULLS_PAGE_REFRESH says how:
 import logging
 import os
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -134,26 +133,16 @@ def _executor() -> ThreadPoolExecutor:
 def _run(pk: int, keys: list[Key], asked: datetime) -> None:
     """One check, in the pool. Logs one line however it ends, with its database and GitHub
     counts, so the log shows that checks run and what they cost, not only when one fails."""
-    stats = timing.Stats()
-    started = time.perf_counter()
-    outcome = "failed"
-    try:
-        with timing.attached(stats):
+    with timing.work("page_check") as stats:
+        outcome = "failed"
+        try:
             outcome = check(pk, keys, asked)
-    except Exception:
-        logger.exception("checking a pull request's page against GitHub failed")
-        _finish(pk, changed=False, failed=True)
-    finally:
-        connections.close_all()  # this thread's own connections
-        took = (time.perf_counter() - started) * 1000
-        logger.info(
-            "page check of pull request %s: %d reads, %s in %.0f ms; %s",
-            pk,
-            len(keys),
-            outcome,
-            took,
-            timing.counts(stats),
-        )
+        except Exception:
+            logger.exception("checking a pull request's page against GitHub failed")
+            _finish(pk, changed=False, failed=True)
+        finally:
+            connections.close_all()  # this thread's own connections
+            stats.note(pull=pk, reads=len(keys), outcome=outcome)
 
 
 def run_deferred() -> int:
@@ -166,6 +155,7 @@ def run_deferred() -> int:
     return ran
 
 
+@timing.timed("page_check")
 def check(pk: int, keys: list[Key], asked: datetime) -> str:
     """Read `keys` of the pull request's page again from GitHub and save them; then record that
     the check finished, whether it reached GitHub, and whether anything changed. The pull request

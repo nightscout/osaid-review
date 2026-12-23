@@ -18,10 +18,8 @@ Hygiene:
 """
 
 import io
-import logging
 import re
 import threading
-import time
 from typing import Any, BinaryIO
 from urllib.parse import parse_qsl, urlsplit
 
@@ -31,24 +29,15 @@ from osaid_review import timing
 
 from .gateway import GitHubUnavailable, NotFound
 
-logger = logging.getLogger(__name__)
-
 API_URL = "https://api.github.com"
 API_HOST = "api.github.com"
 
 
 # At most this many requests to GitHub's API in flight at once in this process, from every
 # thread together (the request threads, the pull request pool, the background sync). A call
-# waits for a slot; its timing starts once it has one.
+# waits for a slot, and that wait is timed apart from the call.
 MAX_IN_FLIGHT = 5
 _in_flight = threading.BoundedSemaphore(MAX_IN_FLIGHT)
-
-
-def _download_label(parts) -> str:
-    """What a download's call is counted as: its API path, or "[download]" for the blob host
-    GitHub redirects to (whose path and query are a pre-signed credential)."""
-    return parts.path if parts.hostname == API_HOST else "[download]"
-
 
 TIMEOUT = (5, 15)
 MAX_REDIRECTS = 3
@@ -56,6 +45,16 @@ PULLS_PER_PAGE = 100
 MAX_PULL_PAGES = 5
 MAX_OWNER_REPO_PAGES = 10  # an organisation's repositories, PULLS_PER_PAGE a page
 CHUNK = 64 * 1024
+
+
+# With stream=True the slot is held, and the time counted, until the headers arrive; the body
+# streams after
+@timing.github_call(slots=_in_flight)
+def _request(
+    method: str, url: str, *, session: requests.Session, **kwargs: Any
+) -> requests.Response:
+    return session.request(method, url, timeout=TIMEOUT, allow_redirects=False, **kwargs)
+
 
 _NAME = re.compile(r"[\w.-]+", re.ASCII)
 
@@ -173,38 +172,20 @@ class GitHubClient:
         if token:
             all_headers["Authorization"] = f"Bearer {token}"
         for _ in range(MAX_REDIRECTS + 1):
-            logged = urlsplit(url).path
             try:
-                with _in_flight:
-                    started = time.perf_counter()
-                    response = self._session().request(
-                        method,
-                        url,
-                        params=params,
-                        headers=all_headers,
-                        json=json,
-                        timeout=TIMEOUT,
-                        allow_redirects=False,
-                    )
-            except requests.RequestException as exc:
-                took = time.perf_counter() - started
-                timing.record_github(method, logged, None, took)
-                logger.warning(
-                    "github %s %s failed: %s in %.0f ms",
+                response = _request(
                     method,
-                    logged,
-                    type(exc).__name__,
-                    took * 1000,
+                    url,
+                    session=self._session(),
+                    params=params,
+                    headers=all_headers,
+                    json=json,
                 )
+            except requests.RequestException as exc:
                 raise GitHubUnavailable(
                     f"GitHub could not be reached ({type(exc).__name__})"
                 ) from None
-            took = time.perf_counter() - started
             status = response.status_code
-            timing.record_github(method, logged, status, took)
-            (logger.debug if status < 400 else logger.info)(
-                "github %s %s -> %s in %.0f ms", method, logged, status, took * 1000
-            )
             if status in (301, 302, 307, 308) and method == "GET":
                 target = urlsplit(response.headers.get("Location", ""))
                 if target.scheme != "https" or target.hostname != API_HOST or target.port:
@@ -273,49 +254,26 @@ class GitHubClient:
         url = f"{API_URL}{path}"
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         for _ in range(MAX_REDIRECTS + 1):
-            parts = urlsplit(url)
             try:
-                # The slot is held until the headers arrive; the body streams after
-                with _in_flight:
-                    started = time.perf_counter()
-                    response = self._session().request(
-                        "GET",
-                        url,
-                        headers={
-                            "Accept": "application/vnd.github+json",
-                            "X-GitHub-Api-Version": "2022-11-28",
-                            "User-Agent": "osaid-review",
-                            **headers,
-                        },
-                        timeout=TIMEOUT,
-                        allow_redirects=False,
-                        stream=True,
-                    )
-            except requests.RequestException as exc:
-                took = time.perf_counter() - started
-                timing.record_github("GET", _download_label(parts), None, took)
-                logger.warning(
-                    "github GET %s failed: %s in %.0f ms",
-                    parts.path,
-                    type(exc).__name__,
-                    took * 1000,
+                response = _request(
+                    "GET",
+                    url,
+                    session=self._session(),
+                    headers={
+                        "Accept": "application/vnd.github+json",
+                        "X-GitHub-Api-Version": "2022-11-28",
+                        "User-Agent": "osaid-review",
+                        **headers,
+                    },
+                    stream=True,
                 )
+            except requests.RequestException as exc:
                 raise GitHubUnavailable(
                     f"GitHub could not be reached ({type(exc).__name__})"
                 ) from None
-            took = time.perf_counter() - started
             keep_open = False
             try:
                 status = response.status_code
-                timing.record_github("GET", _download_label(parts), status, took)
-                # The path only for the API; for the blob host only the host: the path and
-                # query of a pre-signed address are not for logs.
-                logger.info(
-                    "github GET %s -> %s in %.0f ms",
-                    parts.path if parts.hostname == API_HOST else f"[{parts.hostname}]",
-                    status,
-                    took * 1000,
-                )
                 if status in (301, 302, 303, 307, 308):
                     url = response.headers.get("Location", "")
                     if not _is_safe_download_host(url):

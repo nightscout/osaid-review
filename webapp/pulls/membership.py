@@ -24,6 +24,7 @@ from django.conf import settings
 
 from github import GitHubUnavailable, NotFound, RepoInfo, get_gateway
 from github.gateway import MAX_PARENTS, Gateway
+from osaid_review import timing
 from registry import get_registry
 from registry.model import Registry, same_repo
 
@@ -104,6 +105,7 @@ class Listings:
         return any(name.lower() in self.hidden for name in self.aliases.get(repo.lower(), (repo,)))
 
     @classmethod
+    @timing.timed("listings_load")
     def load(cls, registry: Registry | None = None, gateway: Gateway | None = None):
         registry = registry or get_registry()
         return cls(
@@ -275,6 +277,7 @@ def _resolved(row: Repository | None) -> bool:
     return row is not None and row.resolved_at is not None
 
 
+@timing.timed("repo_resolve")
 def resolve(
     full_name: str,
     *,

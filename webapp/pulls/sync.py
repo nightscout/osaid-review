@@ -185,6 +185,7 @@ def _store_list(row: Repository, pulls: list[PullInfo]) -> None:
         PullRequest.objects.filter(pk__in=unchanged).update(seen_at=clock.now())
 
 
+@timing.timed("pulls_save")
 def _apply(row: Repository, page: PullPage) -> Repository:
     """Save the list GitHub gave for `row`, and when it was read. Returns the row it belongs
     to: `row`, renamed if GitHub named it otherwise, or the row `row` turned out to be."""
@@ -213,6 +214,7 @@ def _apply(row: Repository, page: PullPage) -> Repository:
     return row
 
 
+@timing.timed("pulls_save")
 def _save_facts(row: Repository, page: RowFactsPage) -> None:
     """Keep what GitHub said about each open pull request it knows. A pull request it did not
     mention keeps its old facts."""
@@ -308,6 +310,7 @@ def _rows(names: list[str]) -> dict[int, Repository]:
     return {row.pk: row for row in repositories.for_names(names).values()}
 
 
+@timing.timed("pulls_refresh")
 def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None) -> None:
     """Read the repositories that are stale or `forced` (row ids), each under the name it has
     now, and save what came back. A forced one is marked refreshed before it is read, so that a
