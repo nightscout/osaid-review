@@ -503,7 +503,9 @@ def test_one_past_its_time_fails_when_viewed(local_client):
 def test_one_that_waits_for_a_place_says_so(local_client):
     autofill = filled(local_client, status=QUEUED)
     assert "Waiting for its turn to start" in body(local_client.get(autofill.path))
-    Autofill.objects.filter(pk=autofill.pk).update(lease_until=timezone.now())
+    Autofill.objects.filter(pk=autofill.pk).update(
+        lease_until=timezone.now() + timedelta(seconds=90)
+    )
     assert "Starting…" in body(local_client.get(autofill.path))
 
 

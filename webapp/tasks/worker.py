@@ -44,15 +44,16 @@ def drain() -> int:
     until = time.monotonic() + _seconds_to_start_in()
     ran, running, first = 0, set[Future](), True
     with ThreadPoolExecutor(settings.TASKS_AT_ONCE, thread_name_prefix="task") as pool:
-        while first or running:
+        while True:
             if first or time.monotonic() < until:
                 runner.settle_all()
                 for task_type, row in runner.reserve():
                     running.add(pool.submit(_run, task_type, row.pk))
                     ran += 1
             first = False
-            if running:
-                _, running = wait(running, timeout=LOOK_SECONDS, return_when=FIRST_COMPLETED)
+            if not running:
+                break
+            _, running = wait(running, timeout=LOOK_SECONDS, return_when=FIRST_COMPLETED)
     if runner.any_waiting():
         wake.again()
     return ran
