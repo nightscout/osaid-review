@@ -41,7 +41,7 @@ There are two ways into a project, and either is enough:
 | --- | --- | --- |
 | Where it is set | `access` in `webapp/config/projects.toml`, reviewed like code | A group in the admin |
 | What it says | Members of a team, or people with a permission on a repository | The people in the group |
-| When it is read | At sign-in, then on every housekeeping run (every 6 hours), and saved; again at the moment a test is started or stopped | On every page, from the database |
+| When it is read | At sign-in (after the first, in the background once they are in), then on every housekeeping run (every 6 hours), and saved; again at the moment a test is started or stopped | On every page, from the database |
 | What the person is told | "You are in nightscout/trio-codeowners." | "An administrator added you to the group Trio testers." |
 
 Both give exactly the same thing: sign-in, and that project's tests, autofills and agentic

@@ -73,9 +73,9 @@ def reader_checks(monkeypatch):
     asked = []
     real = repo_readers._ask
 
-    def counting(names, login, token):
+    def counting(names, login, token, *workers):
         asked.extend(name.lower() for name in names)
-        return real(names, login, token)
+        return real(names, login, token, *workers)
 
     monkeypatch.setattr(repo_readers, "_ask", counting)
     return asked

@@ -262,11 +262,13 @@ GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
 
 # Sign-in and the access check. A person's access to each project is read from GitHub at sign-in
-# and on every housekeeping run, and saved (accounts.access). Someone it let into no project is
-# asked about again once their answers are this many seconds old, and so is whether a fork's
-# owner may use the tool (pulls.lookup).
+# and on every housekeeping run, and saved (accounts.access). A sign-in after the first goes by
+# what is saved and reads it again in the background (accounts.recheck; "deferred" in the tests).
+# Someone it let into no project is asked about again once their answers are this many seconds
+# old, and so is whether a fork's owner may use the tool (pulls.lookup).
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
+SIGN_IN_RECHECK = "background"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
 
 # Sign-in is GitHub's, through App A's user authorization (allauth's GitHub provider): no local
@@ -344,6 +346,12 @@ PULLS_BACKGROUND_SYNC = env.bool("PULLS_BACKGROUND_SYNC", default=True)
 # (pulls.pagerefresh). "background", or "inline": read them again while drawing the page.
 PULLS_PAGE_REFRESH = env.str("PULLS_PAGE_REFRESH", default="background")
 PULLS_SYNC_SECONDS = env.int("PULLS_SYNC_SECONDS", default=300)
+# GitHub's webhook (pulls.webhook): the secret it signs with, which only the read App's settings
+# and the deployment hold. Empty: no delivery is taken, and the sync above does it all.
+GITHUB_WEBHOOK_SECRET = env.str("GITHUB_WEBHOOK_SECRET", default="")
+# A repository its events name is read at most this often (pulls.events): checks come in bursts,
+# and each read of the facts costs GraphQL points
+PULLS_EVENT_SECONDS = env.int("PULLS_EVENT_SECONDS", default=20)
 PULLS_KNOWN_REPO_SECONDS = env.int("PULLS_KNOWN_REPO_SECONDS", default=86400)  # fork resolution
 PULLS_UNREADABLE_RECHECK_SECONDS = env.int("PULLS_UNREADABLE_RECHECK_SECONDS", default=60)
 # Rows per page of a pull request list (`?page=`)

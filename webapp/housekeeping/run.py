@@ -26,6 +26,7 @@ not stop the others.
 - sessions: expired sessions deleted (Django's clearsessions).
 - page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
   weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
+- github_events: the webhook's events received over a week ago deleted (pulls.events.prune).
 
 A failure GitHub caused (an outage, a refusal) is recorded and the run still succeeds, so an
 outage never blocks a deploy; anything else is a bug, and the run fails after the other steps.
@@ -179,6 +180,12 @@ def page_reads() -> str:
     return f"{pagerefresh.prune()} old saved reads deleted"
 
 
+def github_events() -> str:
+    from pulls import events
+
+    return f"{events.prune()} old events deleted"
+
+
 STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("installations", installations),
     ("repo_privacy", repo_privacy),
@@ -189,6 +196,7 @@ STEPS: tuple[tuple[str, Callable[[], str]], ...] = (
     ("closed_pulls", closed_pulls),
     ("sessions", sessions),
     ("page_reads", page_reads),
+    ("github_events", github_events),
 )
 
 

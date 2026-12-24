@@ -3,7 +3,8 @@ them from the database and never waits for GitHub.
 
 gunicorn's post_worker_init starts the thread (deploy/gunicorn.conf.py). It syncs at once, then
 every PULLS_SYNC_SECONDS (5 minutes), and as soon as someone signs in (`wake`, from the
-user_logged_in signal). A sync is pulls.sync.refresh over every repository of every project: a
+user_logged_in signal, or once the check of a returning person's access is done:
+accounts.recheck). A sync is pulls.sync.refresh over every repository of every project: a
 repository's list is read with its ETag, so one that has not changed is a free 304, and its
 facts (checks, reviews, sizes) are read again only when the list changed or they are
 PULLS_FACTS_SECONDS old. The reads go through pulls.sync's pool, and GitHub never sees more than
@@ -20,6 +21,9 @@ ETag was given to, so a list another worker read last comes back whole. The othe
 by, and one of them takes over when the last sync is STANDBY_SECONDS more than an interval old
 (its worker is gone, or stuck); a worker that syncs at start or after a sign-in has the scheduled
 runs from then on.
+
+Where GitHub's webhook is on, what it says changed is read within seconds (pulls.events); these
+runs go on as before, for what it missed and the repositories it does not cover.
 
 Where no thread runs (runserver, the tests, a management command) a page still reads what is
 stale itself (pulls.views), as it always has.

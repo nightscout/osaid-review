@@ -187,9 +187,11 @@ class AutofillSetup:
     """A strategy's autofill: an agent that reads the pull request and fills in the form for the
     person to check. `facts` is a Markdown file of what the agent cannot learn from the pull
     request (where things are in the app, what the test machines can do, what each choice
-    means), relative to the config folder."""
+    means), relative to the config folder. With `rail_button`, the button the side rail has for
+    this test while a pull request has none starts an autofill; without, it opens the empty form."""
 
     facts: str
+    rail_button: bool = False
 
 
 @dataclass(frozen=True)

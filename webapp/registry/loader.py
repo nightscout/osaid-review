@@ -80,7 +80,7 @@ STRATEGY_KEYS = {
     "runners",
     "autofill",
 }
-AUTOFILL_KEYS = {"facts"}
+AUTOFILL_KEYS = {"facts", "rail_button"}
 # A runner's own keys, beside the ones its driver adds. A strategy with one way to run may write
 # them in its own table instead of under `runners` (its runner is then called "default").
 RUNNER_KEYS = {
@@ -720,7 +720,7 @@ def _autofill(p: _Problems, table: Mapping[str, Any], location: str) -> Autofill
     if not inside.is_file():
         p.add(f"{where}.facts", f"there is no file webapp/config/{facts}")
         return None
-    return AutofillSetup(facts=facts)
+    return AutofillSetup(facts=facts, rail_button=_get_bool(p, body, where, "rail_button", False))
 
 
 # ---------------------------------------------------------------- fields

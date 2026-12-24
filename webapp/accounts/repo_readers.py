@@ -2,7 +2,8 @@
 (accounts.repo_access reads only what is saved here, housekeeping.models.RepoReader).
 
 - When someone signs in (accounts.adapter), every private repository the app knows of is checked
-  for them, with their own GitHub token where the App is not installed.
+  for them, with their own GitHub token where the App is not installed. Only a first sign-in
+  waits for it; after that it runs in the background (accounts.recheck).
 - Every housekeeping run checks again for everyone who has signed in, as the App's
   installation (`collaborators/<login>/permission`). Without the person's own token, a
   repository the App is not installed on cannot be answered, so the answer their last sign-in
@@ -69,7 +70,9 @@ def _to_check(signing_in: bool) -> list[str]:
     return found
 
 
-def _ask(names: list[str], login: str, token: str | None) -> dict[str, bool | None]:
+def _ask(
+    names: list[str], login: str, token: str | None, workers: int = WORKERS
+) -> dict[str, bool | None]:
     gateway = get_gateway()
     held = state.snapshot()
 
@@ -85,7 +88,7 @@ def _ask(names: list[str], login: str, token: str | None) -> dict[str, bool | No
         finally:
             connections.close_all()  # this worker thread's own, if it opened one
 
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {name: pool.submit(copy_context().run, one, name) for name in names}
         return {name.lower(): future.result() for name, future in futures.items()}
 
@@ -97,12 +100,14 @@ def refresh(
     *,
     signing_in: bool = False,
     names: list[str] | None = None,
+    workers: int = WORKERS,
 ) -> tuple[int, int]:
     """Check every private repository for the person and save the answers. `token` is their
     own GitHub token, where there is one (at sign-in). Housekeeping (`signing_in` False) leaves
     out the repositories the App is not installed on, whose last answer stands. `names` is the
     list to check when the caller already worked it out (housekeeping, once for everyone);
-    otherwise it is worked out here. Returns (answers saved, of which yes)."""
+    otherwise it is worked out here. `workers` is how many GitHub calls
+    to make at once. Returns (answers saved, of which yes)."""
     if not login:
         return 0, 0
     if names is None:
@@ -110,7 +115,7 @@ def refresh(
             names = _to_check(signing_in)
     if not names:
         return 0, 0
-    found = _ask(names, login, token)
+    found = _ask(names, login, token, workers)
     now = timezone.now()
     rows = [
         RepoReader(login=login.lower(), repo=repo, allowed=allowed, checked_at=now)

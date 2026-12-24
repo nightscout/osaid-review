@@ -5,6 +5,7 @@ only for what it is for."""
 import json
 import logging
 from datetime import timedelta
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -15,11 +16,13 @@ from django.contrib.sessions.models import Session
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 
-from accounts import access, session_token
+from accounts import access, recheck, session_token
 from github import GitHubUnavailable
 from github.fixtures import FixtureGateway, Identity, simulate_outage
+from housekeeping.models import RepoReader
+from pulls import background
 from tests.conftest import SHIPPED_FIXTURES
-from tests.test_timing import lines
+from tests.test_timing import lines, timing_lines
 
 ACCESS_TOKEN = "ghu_THE_USERS_ACCESS_TOKEN_0123456789"
 REFRESH_TOKEN = "ghr_THE_USERS_REFRESH_TOKEN_0123456789"
@@ -44,6 +47,9 @@ def _app_a(db, settings):
             "SCOPE": [],
         }
     }
+    recheck._deferred.clear()
+    yield
+    recheck._deferred.clear()
 
 
 @pytest.fixture
@@ -309,6 +315,7 @@ def test_signing_in_again_while_signed_in_brings_a_new_token_and_seven_more_days
     sign_in(client, mocked, access_token="ghu_SECOND")
     assert session_token.load(client.session) == "ghu_SECOND"
     assert session_left(client) > timedelta(days=6)
+    assert recheck.run_deferred() == 1  # let back in on the saved answers, checked again after
 
 
 class OwnTokenOnly(RecordingGateway):
@@ -436,6 +443,148 @@ def test_a_name_is_never_two_people(client, mocked, team_member, django_user_mod
     assert old.get_username() != "example-dev"
 
 
+# ---------------------------------------------------------------- signing in again
+
+
+@pytest.fixture
+def returning(client, mocked, team_member):
+    """A browser whose person has signed in before and signed out. The gateway counts from here."""
+    sign_in(client, mocked)
+    assert recheck.run_deferred() == 0  # a first sign-in waits for its check
+    client.post("/accounts/logout/")
+    team_member.tokens = []
+    return client
+
+
+def test_only_a_first_sign_in_waits_for_github(returning, mocked, team_member):
+    assert sign_in(returning, mocked).status_code == 302 and signed_in(returning)
+    assert returning.get("/strategies/").status_code == 200
+    assert team_member.tokens == []  # neither the sign-in nor the page asked about access
+    RepoReader.objects.all().delete()
+    before = access.saved("example-dev", access.BROWSER)[1]
+
+    assert recheck.run_deferred() == 1
+    assert set(team_member.tokens) == {ACCESS_TOKEN}
+    assert access.saved("example-dev", access.BROWSER)[1] > before
+    assert RepoReader.objects.filter(login="example-dev").exists()
+
+
+def test_access_found_gone_after_a_sign_in_ends_it_on_the_next_page(returning, mocked, team_member):
+    team_member.identities["example-dev"].teams.clear()
+    assert sign_in(returning, mocked).status_code == 302
+    recheck.run_deferred()
+    response = returning.get("/strategies/")
+    assert response.status_code == 403 and "Access denied" in response.content.decode()
+    assert not signed_in(returning)
+    # refused by the saved answers, so the next sign-in asks GitHub before it refuses
+    assert sign_in(returning, mocked).status_code == 403
+    team_member.identities["example-dev"].teams.add("nightscout/trio-codeowners")
+    assert sign_in(returning, mocked).status_code == 302
+    assert recheck.run_deferred() == 0
+
+
+def test_github_down_after_a_sign_in_leaves_the_saved_answers(returning, mocked):
+    before = saved("example-dev")
+    readers = list(RepoReader.objects.order_by("pk").values())
+    simulate_outage(True)
+    assert sign_in(returning, mocked).status_code == 302
+    assert recheck.run_deferred() == 1
+    assert saved("example-dev") == before
+    assert list(RepoReader.objects.order_by("pk").values()) == readers
+    assert returning.get("/strategies/").status_code == 200
+
+
+def test_saved_answers_that_cannot_be_used_are_asked_for_again_first(
+    returning, mocked, team_member
+):
+    from housekeeping.models import AccessDecision
+
+    row = AccessDecision.objects.get(login="example-dev", kind="browser")
+    del row.decisions["loop"]  # saved before the project was added
+    row.save()
+    assert sign_in(returning, mocked).status_code == 302
+    assert team_member.tokens and recheck.run_deferred() == 0
+    assert "loop" in saved("example-dev")
+
+
+def test_a_grant_taken_away_is_not_what_lets_someone_back_in(
+    client, mocked, team_member, django_user_model
+):
+    person = django_user_model.objects.create(username="outsider")
+    person.groups.add(_testers("loop"))
+    sign_in(client, mocked, login="outsider", uid=77)
+    client.post("/accounts/logout/")
+    person.groups.clear()
+    assert sign_in(client, mocked, login="outsider", uid=77).status_code == 403
+    assert not signed_in(client)
+
+
+def test_a_login_someone_else_took_over_is_not_let_in_on_its_last_holders_answers(
+    returning, mocked, team_member
+):
+    team_member.identities["example-dev"].teams.clear()  # the login is another account's now
+    assert sign_in(returning, mocked, uid=8).status_code == 403
+    assert not signed_in(returning)
+
+
+def test_a_person_renamed_to_a_login_with_saved_answers_is_asked_about_first(
+    returning, mocked, team_member
+):
+    team_member.identities["renamed-dev"] = Identity()
+    access.save("renamed-dev", access.BROWSER, access.saved("example-dev", access.BROWSER)[0])
+    assert sign_in(returning, mocked, login="renamed-dev").status_code == 403
+
+
+def test_the_sync_waits_for_the_check_of_a_returning_person(returning, mocked, monkeypatch):
+    woken = []
+    monkeypatch.setattr(background, "wake", lambda: woken.append(1))
+    sign_in(returning, mocked)
+    assert woken == []
+    monkeypatch.setattr(recheck, "connections", Mock())  # not in a thread here
+    recheck._run(*recheck._deferred.pop())
+    assert woken == [1]
+    sign_in(returning, mocked, login="other-dev", uid=2)  # a first sign-in wakes it itself
+    assert woken == [1, 1]
+
+
+def test_a_check_that_fails_is_logged_without_the_token_and_the_sync_still_wakes(
+    returning, mocked, monkeypatch, caplog
+):
+    woken = []
+    monkeypatch.setattr(background, "wake", lambda: woken.append(1))
+    monkeypatch.setattr(recheck, "connections", Mock())
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("a bug")
+
+    sign_in(returning, mocked)
+    monkeypatch.setattr(recheck, "check", broken)
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG):
+        recheck._run(*recheck._deferred.pop())
+    [line] = timing_lines(caplog)
+    assert (line["work"], line["outcome"]) == ("access_recheck", "failed")
+    assert "checking access again after a sign-in failed" in caplog.text
+    assert ACCESS_TOKEN not in caplog.text
+    assert woken == [1]
+    assert returning.get("/strategies/").status_code == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_check_runs_in_a_thread_of_the_worker(
+    returning, mocked, team_member, settings, monkeypatch
+):
+    import threading
+
+    settings.SIGN_IN_RECHECK = "background"
+    done = threading.Event()
+    monkeypatch.setattr(background, "wake", done.set)
+    team_member.identities["example-dev"].teams.clear()
+    assert sign_in(returning, mocked).status_code == 302
+    assert done.wait(timeout=30)
+    assert returning.get("/strategies/").status_code == 403
+
+
 # ---------------------------------------------------------------- refusals
 
 
@@ -467,7 +616,8 @@ def test_github_down_while_signing_in_does_not_sign_out_anyone_else(
     sign_in(client, mocked)
     assert signed_in(client)
     simulate_outage(True)
-    response = go_to_github_and_back(client)  # the token and profile calls are mocked above
+    # someone else, for the first time, in the same browser
+    response = sign_in(client, mocked, login="other-dev", uid=2)
     assert response.status_code == 503
     assert signed_in(client)  # revoked nobody
 
@@ -531,6 +681,9 @@ def test_nothing_secret_is_logged_during_sign_in_or_sign_out(client, mocked, tea
     with caplog.at_level(logging.DEBUG):
         sign_in(client, mocked)
         client.get("/strategies/")
+        client.post("/accounts/logout/")
+        sign_in(client, mocked)
+        recheck.run_deferred()
         client.post("/accounts/logout/")
         sign_in(client, mocked, login="outsider", uid=5)
     for secret in (ACCESS_TOKEN, REFRESH_TOKEN, "a-code"):
@@ -628,10 +781,14 @@ def test_a_grant_lets_someone_back_in_after_github_stops_passing_them(
     sign_in(client, mocked, login="example-dev", uid=7)
     client.post("/accounts/logout/")
     team_member.identities["example-dev"].teams.clear()
+    sign_in(client, mocked, login="example-dev", uid=7)
+    recheck.run_deferred()
+    assert client.get("/strategies/").status_code == 403
     assert sign_in(client, mocked, login="example-dev", uid=7).status_code == 403
 
     django_user_model.objects.get().groups.add(_testers("trio"))
     assert sign_in(client, mocked, login="example-dev", uid=7).status_code == 302
+    recheck.run_deferred()
     assert allowed("example-dev") == ["trio"]
 
 

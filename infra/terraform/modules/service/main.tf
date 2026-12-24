@@ -143,6 +143,7 @@ locals {
     CONN_OSAID_REVIEW_BOT_PRIVATE_KEY = var.conn_osaid_review_bot_private_key
     GITHUB_APP_CLIENT_SECRET          = var.github_app_client_secret
     GITHUB_READ_TOKEN                 = var.github_read_token
+    GITHUB_WEBHOOK_SECRET             = var.github_webhook_secret
     CLAUDE_CODE_OAUTH_TOKEN           = var.claude_code_oauth_token
   }
 
@@ -165,9 +166,9 @@ locals {
     var.metrics_enabled ? { COCKPIT_METRICS_TOKEN = scaleway_cockpit_token.metrics_push[0].secret_key } : {},
   )
 
-  # The secrets the manage job does not get: no command it runs needs the claude token, and it
-  # pushes no metrics
-  web_only_secrets = ["CLAUDE_CODE_OAUTH_TOKEN", "COCKPIT_METRICS_TOKEN"]
+  # The secrets the manage job does not get: no command it runs needs the claude token, it
+  # pushes no metrics, and GitHub's webhook calls the container
+  web_only_secrets = ["CLAUDE_CODE_OAUTH_TOKEN", "COCKPIT_METRICS_TOKEN", "GITHUB_WEBHOOK_SECRET"]
 }
 
 # --- Metrics -----------------------------------------------------------------

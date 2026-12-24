@@ -27,6 +27,7 @@ module "service" {
   github_app_client_secret              = var.github_app_client_secret
   github_app_slug                       = var.github_app_slug
   github_read_token                     = var.github_read_token
+  github_webhook_secret                 = var.github_webhook_secret
 
   claude_code_oauth_token = var.claude_code_oauth_token
 }

@@ -45,7 +45,7 @@ def _to_sign_in(request: HttpRequest, api: bool) -> HttpResponse:
 class GateMiddleware:
     """Lets in only people with access to at least one project.
 
-    Every path but the health check, static files and /accounts/ needs a signed-in person whose
+    Every path but the open ones (accounts.paths) and /accounts/ needs a signed-in person whose
     access, as saved at sign-in or by housekeeping (accounts.access), lets them into a project.
     Someone who passes no project's rule is signed out and refused, or sent to sign in again when
     only that can tell whether they pass one (accounts.access). If GitHub has to be asked and

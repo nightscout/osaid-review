@@ -1,12 +1,14 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from pulls import webhook
 from registry import views as registry_views
 
 from . import views
 
 urlpatterns = [
     path("healthz", views.healthz, name="healthz"),
+    path("webhooks/github", webhook.receive, name="github_webhook"),
     # Behind the gate like every page, and for staff only (osaid_review.adminsite)
     path("admin/", admin.site.urls),
     path("strategies/", registry_views.strategies, name="strategies"),

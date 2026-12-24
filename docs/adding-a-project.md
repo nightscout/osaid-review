@@ -63,8 +63,8 @@ their own fork.
   the admin, administrators included). A project whose `root`, or a repository its access rules
   name, is hidden from someone is hidden from them whole, and so is a strategy whose words (label,
   summary, fixed inputs, form, runners' words) name such a repository. Each person's read access
-  is asked of GitHub when they sign in and again on every housekeeping run, and saved; pages only
-  read what is saved. A repository with no saved answer, or one GitHub could not give, is a no.
+  is asked of GitHub when they sign in (after their first sign-in, in the background) and again on
+  every housekeeping run, and saved; pages only read what is saved. A repository with no saved answer, or one GitHub could not give, is a no.
   Which installed repositories are public is what housekeeping last listed (its
   `repo_privacy` step). See `webapp/accounts/repo_access.py` and `repo_readers.py`.
 
