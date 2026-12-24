@@ -80,6 +80,7 @@ environment):
 | `TF_CONN_OSAID_REVIEW_BOT_PRIVATE_KEY` | secret | Optional: App C's private key, the whole PEM. |
 | `TF_CLAUDE_CODE_OAUTH_TOKEN` | secret | Optional: from `claude setup-token`. Without it there is no Autofill button. |
 | `TF_GITHUB_READ_TOKEN` | secret | Optional: `GITHUB_READ_TOKEN`, public read only (README, "To verify once the GitHub Apps exist"). |
+| `TF_GITHUB_WEBHOOK_SECRET` | secret | Optional: what App A's webhook signs with. Without it the app takes no webhook. See [GitHub's webhook](#githubs-webhook). |
 | `TF_DOMAIN_OWNER_CONTACT` | secret | Optional: the registrant of `osaidprojects.org`, as JSON. Setting it buys the domain at the next apply. See [The domain](#the-domain). |
 | `TF_BIND_CUSTOM_DOMAIN` | variable | Optional: `true` serves the app on `review.osaidprojects.org`, once its name resolves. |
 | `TF_BUCKET_ADMIN_PRINCIPALS` | variable | Optional, HCL list: turns on the reports bucket's policy. Must include `application_id:<the Terraform application>`. |
@@ -166,7 +167,7 @@ pull request pages show. It only reads.
 | Request user authorization (OAuth) during installation | Off. |
 | Enable Device Flow | Off. |
 | Setup URL, Redirect on update | Empty, off. |
-| Webhook ▸ Active | Off. No webhook URL or secret is then needed. |
+| Webhook ▸ Active | Off for now. Turn it on once the app is deployed: [GitHub's webhook](#githubs-webhook). |
 | Where can this GitHub App be installed? | Any account. |
 
 Permissions, everything else at "No access":
@@ -213,6 +214,52 @@ Installing it elsewhere is optional. The owner of another account, for example o
 this needs no setting. It is needed only if the home installation turns out not to read public
 repositories outside itself; the alternative is `TF_GITHUB_READ_TOKEN`. See the README, "To
 verify once the GitHub Apps exist".
+
+### GitHub's webhook
+
+Optional, on App A only. With it, a new pull request, a push or a finished check shows on the lists
+within seconds of GitHub saying so, instead of at the next [sync](#keeping-the-lists-fresh) (up to
+5 minutes for a pull request, about 10 for a check). It needs the release that has
+`/webhooks/github`, and someone who manages the App in `nightscout`.
+
+**1. Make a secret and give it to the app.** It is the same one in step 2, so keep it until then:
+
+```sh
+openssl rand -hex 32                           # copy what it prints
+gh secret set TF_GITHUB_WEBHOOK_SECRET         # paste it at the prompt
+gh workflow run terraform.yml --ref main       # wait until it is green
+```
+
+**2. Turn the webhook on**, at **github.com/organizations/nightscout/settings/apps ▸
+`osaid-review`**. On the General page, under Webhook:
+
+| Field | Value |
+|---|---|
+| Active | On. |
+| Webhook URL | `https://review.osaidprojects.org/webhooks/github`, with no slash at the end. |
+| Secret | The one from step 1. |
+
+Save changes.
+
+**3. Pick the events**, under Permissions & events ▸ Subscribe to events, and save. The App's read
+permissions already cover all four, so no installation has to accept anything:
+
+| Event | Permission | What it refreshes |
+|---|---|---|
+| Pull request | Pull requests | The repository's list |
+| Pull request review | Pull requests | The list and its review states |
+| Check run | Checks | The checks beside its pull requests |
+| Status | Commit statuses | The same, for services that report a commit status |
+
+**4. Check it**: the App's Advanced page lists Recent Deliveries. `202` is an event that was saved,
+and `200` one that changes no list here. `403` means the two secrets differ, and `404` that the app
+has none (step 1 was not applied). A delivery can be sent again from there.
+
+GitHub sends events only for repositories App A is installed on. The others, and any delivery that
+was missed, are caught by the sync, which runs as before.
+
+To turn it off, clear Active. To change the secret, set the new one in step 1, apply, then put it in
+the App; what GitHub sends in between is refused, and the sync catches it.
 
 ### App B: `osaid-review-harness`
 
@@ -399,6 +446,7 @@ The path never has its query string, and the line has nothing from the headers, 
 The background work writes the same line with another `work`: `pulls_sync` (with `outcome` and
 `repositories`), `page_check` (the check of GitHub after a pull request's page is sent),
 `runs_sync` (only when it asked about a run) and `housekeeping` (a line per `part`).
+Reading what GitHub's webhook said changed is `pull_events`, with `events` and `repositories`.
 
 Every request to GitHub is a line of its own, at INFO (WARNING when there was no answer), with the
 step that made it:
@@ -476,6 +524,13 @@ Pages read the projects' pull requests from the database; they do not wait for G
   Refresh button still reads the
   repositories shown, at once. `PULLS_BACKGROUND_SYNC=false` turns the thread off, and pages
   then read what is stale themselves, as `runserver` and the tests do.
+- **GitHub's webhook** (`webapp/pulls/webhook.py`, `webapp/pulls/events.py`), where it is
+  [turned on](#githubs-webhook): `/webhooks/github` checks the signature, saves the event
+  (`pulls_githubevent`: the repository, the commit of a check, nothing else of the delivery) and
+  answers. A thread of that worker then reads the repository's list, and its facts when a check
+  moved on the head commit of an open pull request. It waits 3 seconds for the rest of a burst, and
+  reads one repository at most every 20 seconds (`PULLS_EVENT_SECONDS`), because every read of the
+  facts costs GraphQL points. The background sync is unchanged: it covers what the webhook missed.
 - **The active run sync** (`webapp/runs/background.py`): a second thread in each gunicorn worker
   asks the driver of every queued or in-progress run every 30 seconds
   (`RUN_BACKGROUND_SYNC_SECONDS`), so a run's saved state, which the API and the MCP tools read,
@@ -522,6 +577,7 @@ steps run in order, each on its own:
 | `closed_pulls` | For each pull request the lists' sync marked closed because it left the open list (which does not say whether it was merged), GitHub's own state, read one pull request at a time (`GET /repos/{owner}/{repo}/pulls/{number}`), newest update first, at most 500 a run. The first run after the migration that adds `merge_unread` reads every closed pull request saved as not merged | Every list, page, API answer and MCP tool that shows whether a pull request was merged (`pulls.closed`). Until it has run, the API gives `merged: null` for such a pull request |
 | `sessions` | Expired sessions deleted (`clearsessions`) | |
 | `page_reads` | The pull request pages' saved reads (`pulls_keptread`) not read from GitHub for two weeks deleted: their pages have not been opened since | The pull request pages (`pulls.prdata`): one opened again reads GitHub once |
+| `github_events` | The webhook's events (`pulls_githubevent`) received over a week ago deleted | |
 
 A step that GitHub fails (an outage, a refusal) keeps what the previous run saved and does not stop
 the others, and the run still succeeds, so an outage never blocks a deploy. A step that fails for

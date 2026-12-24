@@ -36,7 +36,7 @@ the row has now (so a renamed repository is not redirected every time), and what
 
 import os
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -304,6 +304,16 @@ def press_refresh(repos: Iterable[str], *, gateway: Gateway | None = None) -> da
     return min(held) if held else None
 
 
+def refresh_changed(
+    rows: Iterable[Repository], facts: set[int], *, gateway: Gateway | None = None
+) -> None:
+    """Read these repositories now, however fresh: GitHub said their pull requests changed
+    (pulls.events). The facts of those in `facts` (row ids) are read even if the list is as it
+    was, which a finished check leaves it. Not a press of Refresh, so it holds none back."""
+    changed = {row.pk: row for row in rows}
+    _read(changed, set(), gateway, changed=set(changed), facts=facts)
+
+
 def _rows(names: list[str]) -> dict[int, Repository]:
     """The rows of the repositories called `names` (made for names never seen), each once
     however many of its names were given."""
@@ -311,16 +321,24 @@ def _rows(names: list[str]) -> dict[int, Repository]:
 
 
 @timing.timed("pulls_refresh")
-def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None) -> None:
-    """Read the repositories that are stale or `forced` (row ids), each under the name it has
-    now, and save what came back. A forced one is marked refreshed before it is read, so that a
-    press meanwhile is held back."""
+def _read(
+    rows: dict[int, Repository],
+    forced: set[int],
+    gateway: Gateway | None,
+    *,
+    changed: Set[int] = frozenset(),
+    facts: Set[int] = frozenset(),
+) -> None:
+    """Read the repositories that are stale, `forced` or `changed` (row ids), each under the name
+    it has now, and save what came back. A forced one is marked refreshed before it is read, so
+    that a press meanwhile is held back. The facts are read when they may have changed, and
+    always for a forced one and those in `facts`."""
     etags: dict[int, str | None] = {}
     for pk, row in rows.items():
         if pk in forced:
             row.refreshed_at = clock.now()
             row.save(update_fields=["refreshed_at"])
-        if pk in forced or is_stale(row):
+        if pk in forced or pk in changed or is_stale(row):
             etags[pk] = row.etag or None
     if not etags:
         return
@@ -334,7 +352,7 @@ def _read(rows: dict[int, Repository], forced: set[int], gateway: Gateway | None
             page = gateway.list_open_pulls(names[pk], etags[pk])
         except GitHubError as error:
             return _Read(error=error)
-        count = _facts_count(page, saved[pk], pk in forced)
+        count = _facts_count(page, saved[pk], pk in forced or pk in facts)
         if not count:
             return _Read(page=page)
         try:

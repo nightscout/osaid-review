@@ -46,6 +46,7 @@ SECTIONS = (
             "housekeeping.Run",
             "housekeeping.Installation",
             "housekeeping.Fact",
+            "pulls.GitHubEvent",
         ),
     ),
 )

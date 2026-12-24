@@ -21,6 +21,9 @@ by, and one of them takes over when the last sync is STANDBY_SECONDS more than a
 (its worker is gone, or stuck); a worker that syncs at start or after a sign-in has the scheduled
 runs from then on.
 
+Where GitHub's webhook is on, what it says changed is read within seconds (pulls.events); these
+runs go on as before, for what it missed and the repositories it does not cover.
+
 Where no thread runs (runserver, the tests, a management command) a page still reads what is
 stale itself (pulls.views), as it always has.
 """

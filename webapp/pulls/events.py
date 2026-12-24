@@ -1,0 +1,185 @@
+"""What GitHub's webhook said changed (pulls.webhook), and reading it again.
+
+An event names a repository, and for a check the commit it ran on. A thread of the worker that
+received it reads that repository's open pull requests, and the facts beside them (checks,
+reviews, sizes) when a check moved on one of their head commits, as the sync does (pulls.sync).
+
+- One push sends a burst of events, and every read of the facts costs GraphQL points. So the
+  thread waits SETTLE_SECONDS for the rest of a burst, and reads one repository at most every
+  settings.PULLS_EVENT_SECONDS; events that come sooner wait, and share the next read.
+- The events are rows, so workers share them: marking them handled is what gives a repository's
+  events to one worker, and what the others count the seconds from.
+- The sync's timers (pulls.background) go on as before. They are what catches an event that was
+  never delivered, or whose read failed or was cut off by a restart, and the repositories the App
+  is not installed on.
+"""
+
+import logging
+import threading
+import time
+from datetime import timedelta
+from typing import Any
+
+from django.conf import settings
+from django.db import connections
+from django.db.models import Max
+
+from osaid_review import timing
+
+from . import background, clock, repositories, sync
+from .models import GitHubEvent, PullRequest, Repository
+
+logger = logging.getLogger(__name__)
+
+# The events the webhook asks for, with the actions that matter (None: all)
+LISTS = {"pull_request": None, "pull_request_review": None}
+CHECKS = {"check_run": ("created", "completed"), "status": None}
+WANTED = LISTS | CHECKS
+
+SAVED, REPEATED, IGNORED = "saved", "repeated", "ignored"
+
+SETTLE_SECONDS = 3  # also lets GitHub's own lists catch up with the event
+KEPT_DAYS = 7  # longer than GitHub can deliver one again, so a repeat is recognised
+
+_wake = threading.Event()
+_thread: threading.Thread | None = None
+_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- receiving
+
+
+def _text(value: Any, limit: int) -> str:
+    return value[:limit] if isinstance(value, str) else ""
+
+
+def _repository(payload: dict) -> Repository | None:
+    """The saved repository the event is about: by GitHub's id, which outlives a rename."""
+    said = payload.get("repository")
+    if not isinstance(said, dict):
+        return None
+    github_id = said.get("id")
+    if isinstance(github_id, int):
+        row = Repository.objects.filter(github_id=github_id).first()
+        if row is not None:
+            return row
+    return repositories.named(_text(said.get("full_name"), 200))
+
+
+def _commit(event: str, payload: dict) -> str:
+    said = payload.get("check_run") if event == "check_run" else payload
+    key = "head_sha" if event == "check_run" else "sha"
+    return _text(said.get(key), 64) if event in CHECKS and isinstance(said, dict) else ""
+
+
+def save(delivery: str, event: str, payload: dict) -> str:
+    """Save an event worth reading for. Returns SAVED, REPEATED (GitHub delivered it before) or
+    IGNORED (another event, or a repository the app does not know)."""
+    action = _text(payload.get("action"), 40)
+    if event not in WANTED or (WANTED[event] and action not in WANTED[event]):
+        return IGNORED
+    row = _repository(payload)
+    if row is None:
+        return IGNORED
+    _, created = GitHubEvent.objects.get_or_create(
+        delivery=delivery,
+        defaults={
+            "event": event,
+            "action": action,
+            "repository": row,
+            "sha": _commit(event, payload),
+            "received_at": clock.now(),
+        },
+    )
+    return SAVED if created else REPEATED
+
+
+# ---------------------------------------------------------------- reading
+
+
+def wake() -> None:
+    """Read what the waiting events are about, in this process's thread (started by the first)."""
+    global _thread
+    _wake.set()
+    with _lock:
+        if _thread is None or not _thread.is_alive():
+            # A daemon, so that a wait never holds up a worker that is being replaced
+            _thread = threading.Thread(target=_run_forever, name="pull-events", daemon=True)
+            _thread.start()
+
+
+def _run_forever() -> None:
+    while True:
+        _wake.clear()
+        time.sleep(SETTLE_SECONDS)
+        wait = None
+        try:
+            wait = run_once()
+        except Exception:  # never let the thread die: the timers read what this did not
+            logger.exception("reading what GitHub's events changed failed")
+        finally:
+            connections.close_all()  # this thread's connection back to the pool until next time
+        _wake.wait(wait)
+
+
+def run_once() -> float | None:
+    """Read every repository whose events may be read now. Returns the seconds until the next
+    waiting one may be, or None when none waits."""
+    waiting: dict[int, list[GitHubEvent]] = {}
+    for event in GitHubEvent.objects.filter(handled_at=None).select_related("repository"):
+        waiting.setdefault(event.repository_id, []).append(event)
+    if not waiting:
+        return None
+    now = clock.now()
+    listed = {name.lower() for name in background.repos()}
+    last_read = dict(
+        GitHubEvent.objects.filter(repository_id__in=waiting)
+        .values_list("repository_id")
+        .annotate(last=Max("handled_at"))
+    )
+    due: list[Repository] = []
+    facts: set[int] = set()
+    handled = 0
+    waits: list[float] = []
+    for pk, events in waiting.items():
+        row = events[0].repository
+        rows = GitHubEvent.objects.filter(pk__in=[event.pk for event in events], handled_at=None)
+        if row.full_name.lower() not in listed:
+            rows.delete()
+            continue
+        if last_read[pk] is not None:
+            left = timedelta(seconds=settings.PULLS_EVENT_SECONDS) - (now - last_read[pk])
+            if left > timedelta(0):
+                waits.append(left.total_seconds())
+                continue
+        commits = {event.sha for event in events if event.event in CHECKS}
+        # A check of a commit no open pull request is at changes no list. A push that is not
+        # saved yet has an event of its own, whose read brings the new commit's checks too
+        checked = (
+            bool(commits)
+            and PullRequest.objects.filter(
+                repository=row, state="open", head_sha__in=commits
+            ).exists()
+        )
+        if not checked and all(event.event in CHECKS for event in events):
+            rows.delete()
+            continue
+        taken = rows.update(handled_at=now)
+        if not taken:  # another worker has them
+            continue
+        handled += taken
+        due.append(row)
+        if checked:
+            facts.add(pk)
+    if due:
+        with timing.work("pull_events") as stats:
+            stats.note(events=handled, repositories=len(due))
+            sync.refresh_changed(due, facts)
+    return min(waits) if waits else None
+
+
+def prune() -> int:
+    """Delete the events received more than KEPT_DAYS ago (housekeeping). Returns how many."""
+    old = clock.now() - timedelta(days=KEPT_DAYS)
+    deleted, _ = GitHubEvent.objects.filter(received_at__lt=old).delete()
+    return deleted
