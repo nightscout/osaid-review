@@ -444,9 +444,9 @@ canonical-log-line work=request request_id=9f2c41d07a3be815 method=GET view=pull
 
 The path never has its query string, and the line has nothing from the headers, cookies or body.
 The background work writes the same line with another `work`: `pulls_sync` (with `outcome` and
-`repositories`), `pull_events` (what GitHub's webhook said changed, with `events` and
 `repositories`), `page_check` (the check of GitHub after a pull request's page is sent),
 `runs_sync` (only when it asked about a run) and `housekeeping` (a line per `part`).
+Reading what GitHub's webhook said changed is `pull_events`, with `events` and `repositories`.
 
 Every request to GitHub is a line of its own, at INFO (WARNING when there was no answer), with the
 step that made it:

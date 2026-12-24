@@ -9,6 +9,7 @@ from dataclasses import replace
 from urllib.parse import urlencode
 
 import pytest
+from django.core.management import call_command
 from django.test import Client
 
 from github.fixtures import simulate_outage
@@ -273,6 +274,10 @@ def test_waking_reads_in_a_thread(monkeypatch):
     monkeypatch.setattr(events, "run_once", read.set)
     events.wake()
     assert read.wait(5)
+
+
+def test_the_migrations_are_up_to_date_with_the_models():
+    call_command("makemigrations", "pulls", check=True, dry_run=True)
 
 
 def test_old_events_are_deleted(spy, clock):
