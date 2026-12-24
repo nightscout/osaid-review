@@ -3,7 +3,8 @@ them from the database and never waits for GitHub.
 
 gunicorn's post_worker_init starts the thread (deploy/gunicorn.conf.py). It syncs at once, then
 every PULLS_SYNC_SECONDS (5 minutes), and as soon as someone signs in (`wake`, from the
-user_logged_in signal). A sync is pulls.sync.refresh over every repository of every project: a
+user_logged_in signal, or once the check of a returning person's access is done:
+accounts.recheck). A sync is pulls.sync.refresh over every repository of every project: a
 repository's list is read with its ETag, so one that has not changed is a free 304, and its
 facts (checks, reviews, sizes) are read again only when the list changed or they are
 PULLS_FACTS_SECONDS old. The reads go through pulls.sync's pool, and GitHub never sees more than
