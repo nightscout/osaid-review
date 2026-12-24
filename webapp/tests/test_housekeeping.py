@@ -67,6 +67,7 @@ def test_offline_it_discovers_from_the_fixtures_and_asks_no_app(local_mode):
         "closed_pulls",
         "sessions",
         "page_reads",
+        "github_events",
     ]
     assert steps["installations"]["detail"].startswith("skipped")
     assert steps["repo_privacy"]["detail"].startswith("skipped")

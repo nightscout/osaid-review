@@ -67,6 +67,7 @@ RESERVED = frozenset(
         "tabs",
         "token",
         "tokens",
+        "webhooks",
     }
 )
 

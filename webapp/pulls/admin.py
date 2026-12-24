@@ -9,7 +9,14 @@ from osaid_review.admin_tools import ReadOnlyAdmin, app_link, list_link, when
 from reviews.models import AgenticReview
 from runs.models import TestRun
 
-from .models import KeptRead, ProjectRepo, PullRequest, Repository, RepositoryName
+from .models import (
+    GitHubEvent,
+    KeptRead,
+    ProjectRepo,
+    PullRequest,
+    Repository,
+    RepositoryName,
+)
 
 
 @admin.register(PullRequest)
@@ -191,3 +198,21 @@ class KeptReadAdmin(ReadOnlyAdmin):
     list_select_related = ("pull__repository",)
     fields = ("pull", "name", "args", "fetched_at")
     ordering = ("-fetched_at",)
+
+
+@admin.register(GitHubEvent)
+class GitHubEventAdmin(ReadOnlyAdmin):
+    """What GitHub's webhook delivered (pulls.webhook), and when it was read for."""
+
+    repo_scope = {"repository": "repository"}
+    list_display = (
+        "event",
+        "action",
+        "repository",
+        when("received_at", "Received"),
+        when("handled_at", "Handled"),
+    )
+    list_filter = ("event",)
+    search_fields = ("repository__full_name", "sha", "delivery")
+    list_select_related = ("repository",)
+    ordering = ("-received_at",)

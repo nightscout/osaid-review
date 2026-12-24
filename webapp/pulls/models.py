@@ -272,3 +272,25 @@ class KeptRead(models.Model):
 
     def __str__(self) -> str:
         return f"{self.pull_id} {self.name} {self.args}"
+
+
+class GitHubEvent(models.Model):
+    """Something GitHub's webhook said happened (pulls.webhook), until pulls.events has read its
+    repository again, and for a week after so that a repeated delivery is recognised. Only what
+    that needs is kept of what GitHub sent."""
+
+    delivery = models.CharField(max_length=64, unique=True)  # X-GitHub-Delivery
+    event = models.CharField(max_length=40)
+    action = models.CharField(max_length=40, blank=True, default="")
+    repository = models.ForeignKey(
+        Repository, on_delete=models.CASCADE, related_name="github_events"
+    )
+    sha = models.CharField(max_length=64, blank=True, default="")  # the commit a check ran on
+    received_at = models.DateTimeField()
+    handled_at = models.DateTimeField(null=True, blank=True)  # empty: still waiting
+
+    class Meta:
+        verbose_name = "GitHub event"
+
+    def __str__(self) -> str:
+        return f"{self.event} {self.action}".strip()

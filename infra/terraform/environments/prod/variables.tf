@@ -107,6 +107,13 @@ variable "github_read_token" {
   default     = ""
 }
 
+variable "github_webhook_secret" {
+  description = "What App A's webhook signs its deliveries with (GITHUB_WEBHOOK_SECRET). Empty: no webhook."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "claude_code_oauth_token" {
   description = "CLAUDE_CODE_OAUTH_TOKEN for Autofill. Empty: no Autofill."
   type        = string

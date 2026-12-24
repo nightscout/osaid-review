@@ -197,6 +197,13 @@ variable "github_read_token" {
   default     = ""
 }
 
+variable "github_webhook_secret" {
+  description = "GITHUB_WEBHOOK_SECRET: what App A's webhook signs its deliveries with. Empty: none is taken."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "access_permission_via_user_token" {
   description = "ACCESS_PERMISSION_VIA_USER_TOKEN (README, To verify once the GitHub Apps exist)."
   type        = bool
