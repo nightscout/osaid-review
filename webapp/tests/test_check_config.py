@@ -83,6 +83,7 @@ result = "osaid_review_result"
         ('facts = "/etc/hosts.md"', "must be a .md file in webapp/config/"),
         ('facts = "projects.toml"', "must be a .md file in webapp/config/"),
         ('facts = "autofill/trio-simulator.md"\nmodel = "x"', 'unknown key "model"'),
+        ('facts = "autofill/trio-simulator.md"\nrail_button = 1', "must be true or false"),
     ],
 )
 def test_an_autofill_needs_a_facts_file_inside_the_config_folder(tmp_path, body, problem):

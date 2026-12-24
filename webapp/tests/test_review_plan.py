@@ -238,7 +238,8 @@ def test_someone_who_cannot_start_the_projects_tests_gets_the_reason_not_the_but
 def test_the_card_follows_the_review_through_its_states(local_client):
     review = _review(status=tasks.RUNNING, trace=[{"kind": "prep", "text": "Tiered 4 files"}])
     card = _card(body(local_client.get(PR)))
-    assert "Reviewing this commit" in card and "Tiered 4 files" in card
+    assert "Reviewing this commit" in card and "Tiered 4 files" not in card
+    assert "Tiered 4 files" in body(local_client.get(PR + "review/"))  # the tab has the steps
     assert "<form" not in card and "Follow it on the Agentic review tab" in card
 
     AgenticReview.objects.filter(pk=review.pk).update(
