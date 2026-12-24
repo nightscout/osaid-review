@@ -52,7 +52,10 @@ class AutofillAdmin(ReadOnlyAdmin):
             "What it filled",
             {"fields": ("project_key", "strategy_key", "head_sha", "role", "form_repo")},
         ),
-        ("How it ran", {"fields": ("status", "backend", "model", "pid", "host", "error")}),
+        (
+            "How it ran",
+            {"fields": ("status", "attempts", "backend", "model", "pid", "host", "error")},
+        ),
         ("What it answered", {"fields": ("values_json", "reasons_json", "usage_json")}),
         ("Trace", {"classes": ("collapse",), "fields": ("trace_json",)}),
     )
