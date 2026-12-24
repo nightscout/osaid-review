@@ -149,7 +149,9 @@ Agentic review and Autofill are the two types of the app's background tasks (`we
 type's state is its own model (`reviews.AgenticReview`, `autofill.Autofill`), with the same state
 fields. Both are started the same way: `manage.py task_run review <id>` (Autofill keeps
 `manage.py autofill_run <id>`), a detached process on the app's own containers, in a session of
-its own, with its log in `<DATA_DIR>/<type>/<id>/`.
+its own, with its log in `<DATA_DIR>/<type>/<id>/`. Two run at once and the others wait, and one that
+a deploy or a crash interrupts is started again, once ([the queue](deployment.md#the-queue)). The
+comment is posted by the session whose result was saved, so a review that ran twice posts it once.
 
 ## Settings
 

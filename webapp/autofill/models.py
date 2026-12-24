@@ -14,6 +14,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from tasks import runner as tasks
+
 QUEUED = "queued"
 RUNNING = "running"
 SUCCEEDED = "succeeded"
@@ -63,6 +65,10 @@ class Autofill(models.Model):
     pid = models.PositiveIntegerField(null=True, blank=True)
     host = models.CharField(max_length=255, blank=True, default="")
 
+    # The queue's (tasks.runner): the times it was started, and until when its session holds it.
+    # Empty while queued: it waits for a place
+    attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    lease_until = models.DateTimeField(null=True, blank=True)
     # its output
     values = models.JSONField(default=dict)  # input -> value the form accepted (typed)
     reasons = models.JSONField(default=dict)  # input -> one sentence, or why it was dropped
@@ -91,6 +97,10 @@ class Autofill(models.Model):
     @property
     def is_pending(self) -> bool:
         return self.status in PENDING
+
+    @property
+    def is_waiting(self) -> bool:
+        return tasks.is_waiting(self)
 
     @property
     def short_sha(self) -> str:

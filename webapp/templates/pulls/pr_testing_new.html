@@ -31,7 +31,7 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
 {% for step in autofill.recent_steps %}
         <li>{{ step }}</li>
 {% empty %}
-        <li class="muted">Starting…</li>
+        <li class="muted">{% if autofill.is_waiting %}Waiting for its turn to start{% else %}Starting…{% endif %}</li>
 {% endfor %}
       </ol>
 {% if manual_url %}

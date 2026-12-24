@@ -18,5 +18,6 @@ class ReviewsConfig(AppConfig):
                 run=runner.run_review,
                 stale_after=runner.STALE_AFTER,
                 stopped=runner.STOPPED,
+                order=1,  # after autofills, whose person waits at the form
             )
         )

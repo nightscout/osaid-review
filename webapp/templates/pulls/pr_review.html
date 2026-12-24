@@ -128,7 +128,7 @@
 {% for step in review.recent_steps %}
             <li>{{ step }}</li>
 {% empty %}
-            <li class="muted">Starting…</li>
+            <li class="muted">{% if review.is_waiting %}Waiting for its turn to start{% else %}Starting…{% endif %}</li>
 {% endfor %}
           </ol>
         </section>

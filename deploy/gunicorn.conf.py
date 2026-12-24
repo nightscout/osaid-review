@@ -56,6 +56,9 @@ def post_worker_init(worker):
         settings.METRICS_PUSH_SECONDS,
     )
 
+    if settings.TASK_WORKER:
+        return  # the web container has the syncs
+
     # The projects' pull requests, synced at once and every 5 minutes, so pages read only the
     # database (pulls.background). Workers and instances share the work through a lease.
     from pulls import background
@@ -67,6 +70,12 @@ def post_worker_init(worker):
     from runs import background as runs_background
 
     runs_background.start()
+
+    # GitHub's events that a restart left unread (pulls.events)
+    if settings.GITHUB_WEBHOOK_SECRET:
+        from pulls import events
+
+        events.wake()
 
 
 def worker_exit(server, worker):

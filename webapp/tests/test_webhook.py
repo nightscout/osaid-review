@@ -6,12 +6,14 @@ import json
 import logging
 import threading
 from dataclasses import replace
+from datetime import timedelta
 from urllib.parse import urlencode
 
 import pytest
 from django.core.management import call_command
 from django.test import Client
 
+from github import GitHubUnavailable
 from github.fixtures import simulate_outage
 from github.gateway import RowFacts
 from pulls import events, sync, webhook
@@ -245,12 +247,41 @@ def test_events_another_worker_took_are_not_read_again(spy, monkeypatch):
     real = events.background.repos
 
     def taken_meanwhile():
-        GitHubEvent.objects.update(handled_at=events.clock.now())
+        GitHubEvent.objects.update(taken_until=events.clock.now() + timedelta(seconds=120))
         return real()
 
     monkeypatch.setattr(events.background, "repos", taken_meanwhile)
     events.run_once()
     assert spy.calls == []
+
+
+def test_events_that_come_during_another_workers_read_wait_for_it(spy, clock, settings):
+    settings.PULLS_EVENT_SECONDS = 20
+    send("pull_request", pull_event())
+    GitHubEvent.objects.update(taken_until=clock.current + timedelta(seconds=120))
+    send("pull_request", pull_event(), delivery="d-2")
+    assert events.run_once() == 20 and spy.calls == []
+    GitHubEvent.objects.filter(delivery="d-1").update(handled_at=clock.current, taken_until=None)
+    clock.advance(20)
+    assert events.run_once() is None and spy.count("list_open_pulls") == 1
+
+
+def test_events_of_a_read_that_a_restart_cut_off_are_read_again(spy, clock, monkeypatch):
+    send("pull_request", pull_event())
+
+    def cut_off(*args, **kwargs):
+        raise SystemExit
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sync, "refresh_changed", cut_off)
+        with pytest.raises(SystemExit):
+            events.run_once()
+    assert GitHubEvent.objects.get().handled_at is None
+    assert events.run_once() is not None and spy.calls == []  # it may be another worker's still
+    clock.advance(events.TAKEN_SECONDS)
+    assert events.run_once() is None
+    assert spy.count("list_open_pulls") == 1
+    assert GitHubEvent.objects.get().handled_at is not None
 
 
 def test_a_repository_no_project_lists_is_not_read(spy):
@@ -260,12 +291,49 @@ def test_a_repository_no_project_lists_is_not_read(spy):
     assert spy.calls == [] and not GitHubEvent.objects.exists()
 
 
-def test_an_outage_leaves_the_saved_list_for_the_timers(spy):
+def test_a_read_that_failed_is_tried_again(spy, clock, settings):
+    settings.PULLS_EVENT_SECONDS = 20
     simulate_outage(True)
     send("pull_request", pull_event())
-    assert events.run_once() is None
+    assert events.run_once() == 20
     assert Repository.objects.get(full_name=TRIO).last_error_at is not None
     assert PullRequest.objects.filter(repository__full_name=TRIO, state="open").count() == 3
+    spy.reset()
+    clock.advance(5)
+    assert events.run_once() == 15 and spy.calls == []
+
+    simulate_outage(False)
+    clock.advance(15)
+    assert events.run_once() is None
+    assert spy.count("list_open_pulls") == 1
+    assert Repository.objects.get(full_name=TRIO).last_error_at is None
+    assert GitHubEvent.objects.get().handled_at is not None
+
+
+def test_checks_that_could_not_be_read_are_tried_again(spy, clock, monkeypatch):
+    sha = head(9001)
+    send("check_run", check_event(sha))
+
+    def down(*args):
+        raise GitHubUnavailable("down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spy.inner, "row_facts", down)
+        assert events.run_once() is not None
+    spy.inner.facts[(TRIO, 9001)] = failing(9001, sha)
+    clock.advance(20)
+    assert events.run_once() is None
+    pr = PullRequest.objects.get(repository__full_name=TRIO, number=9001)
+    assert pr.checks_state == "failure"
+
+
+def test_an_outage_that_lasts_is_left_to_the_timers(spy, clock, settings):
+    simulate_outage(True)
+    send("pull_request", pull_event())
+    assert events.run_once() is not None
+    clock.advance(settings.PULLS_SYNC_SECONDS)
+    assert events.run_once() is None
+    assert GitHubEvent.objects.get().handled_at is not None
 
 
 def test_waking_reads_in_a_thread(monkeypatch):

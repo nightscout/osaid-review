@@ -502,6 +502,38 @@ settings.
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
 and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
 
+## The queue
+
+Autofills and agentic reviews take minutes, so they wait in a queue (`webapp/tasks/`). The queue is
+their own rows in the database: nothing else holds a copy of what is to be done.
+
+- **Two run at once**, over every instance (`TASKS_AT_ONCE`). The others wait, autofills first, and
+  their pages say so. One that waited an hour fails.
+- **Each is a process of the web container**, which holds its row by a lease of 90 seconds and renews
+  it every 30.
+- **One that a deploy or a crash interrupts starts again**, about two minutes later, once. If that
+  one is interrupted too, it fails. A session that lost its lease can save nothing more, so a review
+  posts its comment once. One that failed by itself, or ran past its time, is not tried again.
+- **The active run sync looks after it** every 30 seconds ([below](#keeping-the-lists-fresh)): it
+  starts what waits and what was interrupted. Without that thread (`runserver`), a new request, the
+  end of a session and the row's own page do.
+
+### A worker container
+
+The app can run the sessions in a second container that is only up while there is work. It is off, and
+the Terraform does not make it yet. It takes:
+
+- a private container of the same image with the argument `worker`, the web container's environment, a
+  request timeout of `TASK_TIMEOUT_SECONDS` (1800), and a maximum of one instance;
+- a Scaleway Queue whose trigger posts to that container's `/_worker/run`;
+- on the web container, `TASKS_WAKE_QUEUE_URL`, `TASKS_WAKE_ACCESS_KEY_ID` and
+  `TASKS_WAKE_SECRET_ACCESS_KEY` (`TASKS_WAKE_SQS_ENDPOINT_URL` and `TASKS_WAKE_REGION` are fr-par's
+  by default).
+
+With `TASKS_WAKE_QUEUE_URL` set, asking for a session sends an empty message and starts no process.
+The worker then runs what waits until nothing does. If a message is lost, the run sync sends another,
+at most once a minute. Emptying the setting goes back to processes of the web container.
+
 ## Keeping the lists fresh
 
 Pages read the projects' pull requests from the database; they do not wait for GitHub.
@@ -530,7 +562,9 @@ Pages read the projects' pull requests from the database; they do not wait for G
   answers. A thread of that worker then reads the repository's list, and its facts when a check
   moved on the head commit of an open pull request. It waits 3 seconds for the rest of a burst, and
   reads one repository at most every 20 seconds (`PULLS_EVENT_SECONDS`), because every read of the
-  facts costs GraphQL points. The background sync is unchanged: it covers what the webhook missed.
+  facts costs GraphQL points. An event counts as handled once its read is done: a read that failed is
+  tried again every 20 seconds, until the background sync has been round. That sync is unchanged: it
+  covers what the webhook missed.
 - **The active run sync** (`webapp/runs/background.py`): a second thread in each gunicorn worker
   asks the driver of every queued or in-progress run every 30 seconds
   (`RUN_BACKGROUND_SYNC_SECONDS`), so a run's saved state, which the API and the MCP tools read,

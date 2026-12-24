@@ -1,11 +1,11 @@
-"""Running an autofill: the request (a row, then a detached process), the session itself
-(`run_autofill`, which that process calls, and a task queue could call instead), and the rules a
-page applies before it shows one (stale ones fail; one person's limit and duplicates).
+"""Running an autofill: the request (a row, which tasks.runner starts when there is a place), the
+session itself (`run_autofill`, which that process or the worker calls), and the rules a page
+applies before it shows one (stale ones; one person's limit and duplicates).
 
-`run_autofill(id)` claims the row (queued to running, in one UPDATE, so it runs once whoever
-calls it), writes the context and the code into the work folder, runs the backend, has the form
-check the answer, and saves the result. Every failure ends the row as failed with a sentence of
-our own; what the tools said goes to the log in the work folder.
+`run_autofill(id)` claims the row (tasks.runner), writes the context and the code into the work
+folder, runs the backend, has the form check the answer, and saves the result. Every failure ends
+the row as failed with a sentence of our own; what the tools said goes to the log in the work
+folder.
 """
 
 import logging
@@ -44,12 +44,8 @@ def work_dir(autofill_id: int) -> Path:
 
 
 def spawn(autofill: Autofill) -> None:
-    """Starts `manage.py autofill_run <id>` detached (tasks.runner.spawn): in a session of its
-    own, with this app's environment less CLAUDECODE (so a server started from Claude Code still
-    starts a fresh session), and its output in the work folder's log. A process that cannot be
-    started fails the autofill at once."""
-    if not tasks.spawn(autofill, kind=KIND, command=["autofill_run", str(int(autofill.pk))]):
-        autofill.refresh_from_db()
+    """Starts it, or leaves it waiting for a place (tasks.runner.submit)."""
+    tasks.submit(autofill)
 
 
 def counted_today(user: Any) -> list[Autofill]:
@@ -85,13 +81,7 @@ def _alive(pid: int) -> bool:
     return tasks.alive(pid)
 
 
-def is_stale(autofill: Autofill) -> bool:
-    return tasks.is_stale(autofill, STALE_AFTER, lambda pid: _alive(pid))
-
-
 def expire_if_stale(autofill: Autofill) -> None:
-    """Fails a pending autofill whose process is gone, or that ran past its timeout. Only one
-    still pending is changed, so one that has just finished keeps its result."""
     tasks.expire_if_stale(autofill, STALE_AFTER, STOPPED, lambda pid: _alive(pid))
 
 
@@ -103,10 +93,6 @@ RowTrace = tasks.RowTrace
 
 def _megabytes(size: int) -> str:
     return f"{size / 1_000_000:.1f} MB" if size >= 100_000 else f"{max(1, round(size / 1000))} kB"
-
-
-def _finish(autofill_id: int, status: str, **fields: Any) -> None:
-    tasks.finish(Autofill, autofill_id, status, **fields)
 
 
 def _defaults(form) -> dict[str, Any]:
@@ -161,7 +147,7 @@ def _session(autofill: Autofill, trace: RowTrace) -> None:
     head = detail.info.head_sha
     if head != autofill.head_sha:  # pushed to since it was asked for: fill from what is there now
         autofill.head_sha = head
-        Autofill.objects.filter(pk=autofill.pk).update(head_sha=head)
+        tasks.held(autofill).update(head_sha=head)
     # The code (the slow part: tens of megabytes) downloads while the rest is read
     downloads = ThreadPoolExecutor(max_workers=1, thread_name_prefix="autofill-code")
     try:
@@ -243,26 +229,29 @@ def _session(autofill: Autofill, trace: RowTrace) -> None:
     )
     given, usage = backend.run(job, trace)
     values, reasons = answer.check(strategy, autofill.form_repo, autofill.role, given)
-    _finish(autofill.pk, SUCCEEDED, values=values, reasons=reasons, usage=usage, error="")
+    tasks.finish(autofill, SUCCEEDED, values=values, reasons=reasons, usage=usage, error="")
 
 
 def run_autofill(autofill_id: int) -> None:
     """Runs one queued autofill to its end. Does nothing for one that is not queued (another
     process has it, or it is over)."""
-    if not tasks.claim(Autofill, autofill_id):
+    autofill = tasks.claim(Autofill, autofill_id, "pull__repository")
+    if autofill is None:
         return
-    autofill = Autofill.objects.select_related("pull__repository").get(pk=autofill_id)
-    trace = RowTrace(autofill)
-    try:
-        _session(autofill, trace)
-    except backends.AutofillError as error:
-        trace.add({"kind": "error", "text": str(error)})
-        _finish(autofill_id, FAILED, error=str(error)[:500], usage=error.usage)
-    except Exception as error:
-        # the type only: a message may carry the pull request's content
-        logger.exception("autofill %s failed: %s", autofill_id, type(error).__name__)
-        _finish(
-            autofill_id,
-            FAILED,
-            error=f"Something went wrong ({type(error).__name__}). See the log.",
-        )
+    with tasks.holding(autofill):
+        trace = RowTrace(autofill)
+        try:
+            _session(autofill, trace)
+        except tasks.Lost:
+            raise
+        except backends.AutofillError as error:
+            trace.add({"kind": "error", "text": str(error)})
+            tasks.finish(autofill, FAILED, error=str(error)[:500], usage=error.usage)
+        except Exception as error:
+            # the type only: a message may carry the pull request's content
+            logger.exception("autofill %s failed: %s", autofill_id, type(error).__name__)
+            tasks.finish(
+                autofill,
+                FAILED,
+                error=f"Something went wrong ({type(error).__name__}). See the log.",
+            )
