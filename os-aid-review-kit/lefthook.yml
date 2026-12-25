@@ -19,6 +19,9 @@ pre-commit:
       glob: "*.{kt,kts,swift,py,js,jsx,ts,tsx,mjs,cjs}"
       exclude:
         - ".review/records/*.md"
+        # the rules' own annotated targets, which hold every violation on purpose; the test
+        # test_semgrep_rules_match_their_annotated_targets checks them with `semgrep --test`
+        - "tests/semgrep_targets/custom-ai-guardrails.*"
       run: semgrep scan --metrics=off --error --quiet --config .semgrep/ {staged_files}
 
 commit-msg:
