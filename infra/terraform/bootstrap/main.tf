@@ -50,8 +50,9 @@ resource "scaleway_iam_policy" "terraform" {
       "SecretManagerFullAccess",
       # Buys osaidprojects.org and keeps its DNS records (environments/prod/domain.tf).
       "DomainsDNSFullAccess",
-      # The app's metrics source in Cockpit and the token that pushes to it (modules/service).
+      # The queue that starts the workers (modules/task_worker).
       "MessagingAndQueuingFullAccess",
+      # The app's metrics source in Cockpit and the token that pushes to it (modules/service).
       "ObservabilityFullAccess",
     ]
   }

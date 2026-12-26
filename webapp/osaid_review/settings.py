@@ -395,11 +395,8 @@ AUTOFILL_MODEL = env.str("AUTOFILL_MODEL", default="claude-opus-5-5")
 # Never written to a file or a log, and handed to the claude command alone
 CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")
 
-# The queue of autofills and agentic reviews (tasks/runner.py): how many run at once, over the
-# whole site; the others wait
-TASKS_AT_ONCE = env.int("TASKS_AT_ONCE", default=2)
-# Where asking for one sends a wake-up message (tasks/wake.py), for the worker container to run
-# it. Empty: none is sent, and this container runs it in a process of its own.
+# Where asking for an autofill or an agentic review sends the message that starts a worker
+# container for it (tasks/wake.py). Empty, as locally: it runs in a process of this server's own.
 TASKS_WAKE_QUEUE_URL = env.str("TASKS_WAKE_QUEUE_URL", default="")
 TASKS_WAKE_SQS_ENDPOINT_URL = env.str(
     "TASKS_WAKE_SQS_ENDPOINT_URL", default="https://sqs.mnq.fr-par.scaleway.com"

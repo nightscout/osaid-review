@@ -1,5 +1,5 @@
-"""Running an autofill: the request (a row, which tasks.runner starts when there is a place), the
-session itself (`run_autofill`, which that process or the worker calls), and the rules a page
+"""Running an autofill: the request (a row, which tasks.runner starts), the session
+itself (`run_autofill`, which its process or the worker calls), and the rules a page
 applies before it shows one (stale ones; one person's limit and duplicates).
 
 `run_autofill(id)` claims the row (tasks.runner), writes the context and the code into the work
@@ -44,7 +44,6 @@ def work_dir(autofill_id: int) -> Path:
 
 
 def spawn(autofill: Autofill) -> None:
-    """Starts it, or leaves it waiting for a place (tasks.runner.submit)."""
     tasks.submit(autofill)
 
 

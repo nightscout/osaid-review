@@ -77,8 +77,7 @@ back to its default. A strategy offers it with an `autofill` block
 ([adding a strategy](docs/adding-a-strategy.md)), to people who can start the test, 20 a day each.
 
 It is `claude -p`, run by `manage.py autofill_run <id>` in a process of its own, in `autofill/<id>/`
-in the data folder. Two run at once, with agentic reviews, and the others
-[wait](docs/deployment.md#the-queue).
+in the data folder, or deployed, by [a worker container](docs/deployment.md#the-queue).
 The code is GitHub's tarball of the head commit, less `.claude/`, `CLAUDE.md`, `CLAUDE.local.md`
 and `AGENTS.md`. The session may only Read, Glob and Grep inside that folder (no shell, writes, web,
 MCP servers or settings files) and stops at 40 turns, $3 or 10 minutes. Its environment is HOME,
@@ -180,9 +179,6 @@ Each is one branch in the code, so either answer needs a setting at most:
   30 seconds of a run finishing, or when the run is opened first. Where that thread does not run
   (`runserver`, `RUN_BACKGROUND_SYNC=false`), a run nobody opens before the strategy's files
   expire loses its report.
-- Autofills and agentic reviews run on the web server itself. The app can hand them to a worker
-  container instead ([the queue](docs/deployment.md#the-queue)), which the Terraform does not make
-  yet.
 
 ## Agentic review
 
@@ -213,9 +209,8 @@ list itself has not changed, default 600), `PULLS_REFRESH_COOLDOWN_SECONDS` (how
 Refresh button may read a repository again, shared by everyone, default 60),
 `GITHUB_WEBHOOK_SECRET` (what GitHub's webhook signs with; unset, none is taken:
 [docs/deployment.md](docs/deployment.md#githubs-webhook)), `PULLS_EVENT_SECONDS` (how often a
-repository its events name may be read, default 20), `TASKS_AT_ONCE` (how many autofills and agentic
-reviews run at once, default 2; the rest of [the queue's](docs/deployment.md#the-queue) start with
-`TASK`), and, in local mode only, `GITHUB_TOKEN` and
+repository its events name may be read, default 20), `TASKS_WAKE_QUEUE_URL` and the others of
+[the queue](docs/deployment.md#the-queue), and, in local mode only, `GITHUB_TOKEN` and
 `LOCAL_REAL_SIGNIN=1`.
 Phase 2 adds, per connection, `CONN_<NAME>_APP_ID`, `CONN_<NAME>_PRIVATE_KEY` and
 `CONN_<NAME>_INSTALLATION_ID`; for the sign-in App, `GITHUB_APP_CLIENT_ID` and

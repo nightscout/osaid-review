@@ -1,4 +1,4 @@
-"""The queue autofills and agentic reviews wait in (tasks.runner), the message that wakes the worker
+"""The queue autofills and agentic reviews wait in (tasks.runner), the message that wakes a worker
 container (tasks.wake), and the worker itself (tasks.worker). No session's process and no message is
 real: each is recorded."""
 
@@ -6,8 +6,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
-from concurrent.futures import Future
 from datetime import timedelta
 from pathlib import Path
 
@@ -25,7 +23,7 @@ from reviews import runner as reviews
 from reviews.models import AgenticReview
 from runs import background
 from tasks import runner as tasks
-from tasks import wake, worker
+from tasks import wake
 from tasks.runner import FAILED, QUEUED, RUNNING, SUCCEEDED
 from tests.autofill_helpers import FakeClaude, make_autofill
 from tests.pulls_helpers import hand_gateway
@@ -40,7 +38,6 @@ ELSEWHERE = "another-computer"
 @pytest.fixture(autouse=True)
 def _quick(settings, tmp_path, monkeypatch):
     settings.DATA_DIR = tmp_path / "data"
-    settings.TASKS_AT_ONCE = 2
     monkeypatch.setattr(model_backends, "_pause", lambda seconds: None)
     monkeypatch.setattr("reviews.prompt.StandIn.step_seconds", 0)
 
@@ -90,47 +87,28 @@ def a_review(n: int, **fields) -> AgenticReview:
     return make_review(head_sha=str(n) * 40, backend="fake", **fields)
 
 
-# ---------------------------------------------------------------- places
+# ---------------------------------------------------------------- starting
 
 
-def test_two_run_at_once_and_the_rest_wait(started):
-    rows = [make_autofill() for _ in range(3)]
+def test_without_a_queue_each_starts_at_once_as_its_own_process(started):
+    rows = [make_autofill() for _ in range(4)]
     for row in rows:
         tasks.submit(row)
-    assert started == [["autofill_run", str(row.pk)] for row in rows[:2]]
-    assert [row.is_waiting for row in rows] == [False, False, True]
-    assert [row.attempts for row in rows] == [1, 1, 0]
+    assert started == [["autofill_run", str(row.pk)] for row in rows]
+    assert not any(row.is_waiting for row in rows) and {row.attempts for row in rows} == {1}
     tasks.sweep()
-    assert len(started) == 2
+    assert len(started) == 4
 
 
-def test_an_autofill_goes_before_a_review_and_the_oldest_first(started):
-    busy = [make_autofill() for _ in range(2)]
-    tasks.sweep()
-    started.clear()
-    review = a_review(1)
-    first, second = make_autofill(), make_autofill()
-    later(first, created_at=timezone.now() - timedelta(minutes=5))
-    for row in busy:
-        later(row, status=SUCCEEDED, lease_until=None)
-    tasks.sweep()
-    assert started == [["autofill_run", str(first.pk)], ["autofill_run", str(second.pk)]]
-    later(first, status=SUCCEEDED, lease_until=None)
-    tasks.sweep()
-    assert started[2:] == [["task_run", "review", str(review.pk)]]
-
-
-def test_a_session_that_ends_gives_its_place_to_the_next(started, use_gateway, settings):
-    settings.TASKS_AT_ONCE = 1
-    use_gateway(hand_gateway())
-    first, second = make_autofill(), make_autofill()
-    tasks.submit(first)
-    tasks.submit(second)
-    assert second.is_waiting
-    call_command("autofill_run", str(first.pk))
-    first.refresh_from_db()
-    assert first.status == SUCCEEDED and first.lease_until is None
-    assert started == [["autofill_run", str(first.pk)], ["autofill_run", str(second.pk)]]
+def test_the_oldest_is_taken_first_whatever_it_is():
+    second, third = make_autofill(), a_review(1)
+    first = later(a_review(2), created_at=timezone.now() - timedelta(minutes=5))
+    assert [row for _, row in tasks.take(1)] == [first]
+    assert [(kind.kind, row) for kind, row in tasks.take()] == [
+        ("autofill", second),
+        ("review", third),
+    ]
+    assert tasks.take() == []
 
 
 def test_the_background_sync_starts_what_waits(started):
@@ -148,18 +126,17 @@ def test_a_sweep_that_fails_does_not_stop_the_background_sync(monkeypatch, caplo
     assert "sweeping the background tasks failed" in caplog.text
 
 
-def test_one_that_waited_an_hour_fails_and_says_so(started, settings):
-    settings.TASKS_AT_ONCE = 0
+def test_one_that_waited_an_hour_fails_and_says_so(sent):
     row = later(make_autofill(), created_at=timezone.now() - timedelta(minutes=61))
     autofills.expire_if_stale(row)
-    assert (row.status, row.error) == (FAILED, tasks.NEVER_STARTED) and started == []
+    assert (row.status, row.error) == (FAILED, tasks.NEVER_STARTED) and sent == []
 
 
 @pytest.mark.skipif(
     connection.vendor != "postgresql", reason="SQLite in memory has one connection to share"
 )
 @pytest.mark.django_db(transaction=True)
-def test_workers_that_look_at_the_same_moment_give_out_no_more_than_the_places():
+def test_workers_that_look_at_the_same_moment_each_take_another_row():
     for _ in range(6):
         make_autofill()
     ready = threading.Barrier(4)
@@ -169,7 +146,7 @@ def test_workers_that_look_at_the_same_moment_give_out_no_more_than_the_places()
         try:
             tasks.any_waiting()  # connects, so that the four really start together
             ready.wait(10)
-            given.extend(row.pk for _, row in tasks.reserve())
+            given.extend(row.pk for _, row in tasks.take())
         finally:
             connections.close_all()
 
@@ -179,8 +156,8 @@ def test_workers_that_look_at_the_same_moment_give_out_no_more_than_the_places()
     for thread in threads:
         thread.join(30)
     close_old_connections()
-    assert len(given) == len(set(given)) == 2
-    assert Autofill.objects.filter(lease_until=None).count() == 4
+    assert len(given) == len(set(given)) == 6
+    assert set(Autofill.objects.values_list("attempts", flat=True)) == {1}
 
 
 # ---------------------------------------------------------------- lost sessions
@@ -250,10 +227,7 @@ def test_one_started_by_the_release_before_the_queue_is_left_to_end(started):
     tasks.sweep()
     row.refresh_from_db()
     assert row.status == RUNNING and row.lease_until is None
-    make_autofill()
-    make_autofill()
-    tasks.sweep()
-    assert len(started) == 2  # nor does it take a place
+    assert started == []
 
 
 def test_a_session_that_lost_its_row_changes_nothing_more():
@@ -336,7 +310,7 @@ def test_a_review_run_twice_posts_its_comment_once(use_gateway, monkeypatch):
     review.refresh_from_db()
     assert review.is_waiting and review.record == {} and posted == []
 
-    ((_, again),) = tasks.reserve()
+    ((_, again),) = tasks.take()
     reviews.run_review(again.pk)
     review.refresh_from_db()
     assert review.status == SUCCEEDED, review.error
@@ -395,30 +369,7 @@ def test_without_a_queue_no_client_is_made(monkeypatch):
 
 
 @pytest.fixture
-def inline_pool(monkeypatch):
-    """The worker's threads, run there and then: a test's rows are its own connection's."""
-
-    class Pool:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *exc):
-            return False
-
-        def submit(self, work, *args):
-            done = Future()
-            done.set_result(work(*args))
-            return done
-
-    monkeypatch.setattr(worker, "ThreadPoolExecutor", Pool)
-    monkeypatch.setattr(worker.connections, "close_all", lambda: None)
-
-
-@pytest.fixture
-def woken(settings, inline_pool, sent):
+def woken(settings, sent):
     settings.TASK_WORKER = True
     settings.ROOT_URLCONF = "osaid_review.urls_worker"
     settings.MIDDLEWARE = [m for m in settings.MIDDLEWARE if not m.startswith("accounts.")]
@@ -473,28 +424,9 @@ def test_the_worker_starts_nothing_the_request_could_not_see_end(
     for _ in range(3):
         make_autofill()
     woken()
-    assert Autofill.objects.filter(status=SUCCEEDED).count() == 2
-    assert Autofill.objects.filter(status=QUEUED).count() == 1
+    assert Autofill.objects.filter(status=SUCCEEDED).count() == 1
+    assert Autofill.objects.filter(status=QUEUED).count() == 2
     assert len(sent) == 1
-
-
-def test_a_second_message_waits_for_the_first(monkeypatch, rf):
-    now, most = [], []
-
-    def drain():
-        now.append(1)
-        most.append(len(now))
-        time.sleep(0.05)
-        now.pop()
-        return 0
-
-    monkeypatch.setattr(worker, "drain", drain)
-    calls = [threading.Thread(target=worker.run, args=(rf.post("/_worker/run"),)) for _ in range(3)]
-    for call in calls:
-        call.start()
-    for call in calls:
-        call.join()
-    assert most == [1, 1, 1]
 
 
 def test_the_web_app_has_no_worker_route(client):

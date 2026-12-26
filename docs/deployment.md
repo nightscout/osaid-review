@@ -9,7 +9,8 @@ one environment: prod, deployed from `main`.
 
 | Piece | Scaleway resource | Terraform |
 |---|---|---|
-| The app: gunicorn, 2 workers × 4 threads, and Autofill's `claude` command beside it | Serverless Container `osaid-review-prod`, 2048 MB / 1120 mvCPU, 1–2 instances, 4 GB of disk for autofill work folders | `modules/container` |
+| The app: gunicorn, 2 workers × 4 threads | Serverless Container `osaid-review-prod`, 2048 MB / 1120 mvCPU, 1–2 instances | `modules/container` |
+| Autofills and agentic reviews, with the `claude` command | Private Serverless Container `osaid-review-prod-worker`, the same image, 2048 MB / 1120 mvCPU and 4 GB of disk each, 0–10 instances; started by the queue `osaid-review-prod-worker-tasks`. See [The queue](#the-queue) | `modules/task_worker` |
 | Its images | Container Registry namespace `osaid-review-prod` | `modules/container` |
 | The database, and the cache of GitHub's replies (table `osaid_review_cache`) | Serverless SQL Database (PostgreSQL), scales to zero | `modules/sql_database` |
 | Run reports, `reports/<run id>/report.html` | Private bucket `osaid-review-reports-prod`, served only through the app's gated view | `modules/bucket` |
@@ -52,7 +53,7 @@ URL in its query string.
   builds and pushes the image, points the manage job at it and runs it (migrations), runs
   housekeeping with it, switches the container, waits for it, and checks `/healthz`. If the switch
   or the check fails, the container and the job go back to the previous image. Once the new image
-  serves, the scheduled housekeeping job moves to it too. It can be run by hand, for any commit
+  serves, the workers and the scheduled housekeeping job move to it too. It can be run by hand, for any commit
   on `main`.
 
 Both deploying workflows use the GitHub environment `prod`, which accepts only `main`.
@@ -501,39 +502,40 @@ settings.
 
 **Cost**: the container is up around the clock (`min_scale = 1`), so it is most of the bill. A
 second instance starts only under load (`max_scale = 2`). The database scales to zero when idle,
-and its first query afterwards waits a few seconds. Sizes are variables of `modules/service`.
+and its first query afterwards waits a few seconds. A worker costs only while it runs, and for the
+15 minutes before it stops. Sizes are variables of `modules/service`.
 
 ## The queue
 
-Autofills and agentic reviews take minutes, so they wait in a queue (`webapp/tasks/`). The queue is
-their own rows in the database: nothing else holds a copy of what is to be done.
+Autofills and agentic reviews take minutes, so they run in worker containers of their own, which
+exist only while there is work (`webapp/tasks/`, `modules/task_worker`).
 
-- **Two run at once**, over every instance (`TASKS_AT_ONCE`). The others wait, autofills first, and
-  their pages say so. One that waited an hour fails.
-- **Each is a process of the web container**, which holds its row by a lease of 90 seconds and renews
-  it every 30.
-- **One that a deploy or a crash interrupts starts again**, about two minutes later, once. If that
-  one is interrupted too, it fails. A session that lost its lease can save nothing more, so a review
-  posts its comment once. One that failed by itself, or ran past its time, is not tried again.
-- **The active run sync looks after it** every 30 seconds ([below](#keeping-the-lists-fresh)): it
-  starts what waits and what was interrupted. Without that thread (`runserver`), a new request, the
-  end of a session and the row's own page do.
+1. **Asking** saves a row (`autofill_autofill` or `reviews_agenticreview`) and sends an empty message
+   to the Scaleway Queue `osaid-review-prod-worker-tasks`. The rows are the queue: the message only
+   says that there is something to do.
+2. **Starting**: the queue's trigger posts each message to `/_worker/run` of the private container
+   `osaid-review-prod-worker`. Scaleway starts one container for each message being worked on, up to
+   10 (`worker_max_scale`): a trigger hands out no more at a time. Past that, the rest wait.
+3. **Running**: a worker takes the row that has waited longest, runs it, and takes the next, until
+   nothing waits. With nothing to do for 15 minutes, Scaleway stops it.
 
-### A worker container
+- **One that a deploy or a crash interrupts starts again**, about two minutes later, once. A session
+  holds its row by a lease of 90 seconds, which it renews every 30, and the active run sync
+  ([below](#keeping-the-lists-fresh)) queues again one whose lease ran out. A session that lost its
+  lease can save nothing more, so a review posts its comment once. One that failed by itself, or ran
+  past its time, is not tried again.
+- **A lost message** costs a minute: the same sync sends another for a row that still waits. One
+  that waited an hour fails.
+- **Time**: a request to a worker may take an hour (`worker_timeout`, Scaleway's most). A worker
+  starts no session that might not end in that time, and sends itself a new message instead.
+- **Credentials**: `osaid-review-prod-worker-publish` sends (`TASKS_WAKE_*`), `-receive` is the
+  trigger's, and `-terraform` made the queue. The Claude token is on the workers only.
+- **The deploy** moves the workers to each new image once the web container serves it.
+- **Locally**, and wherever `TASKS_WAKE_QUEUE_URL` is empty, each session is a process of the server
+  that was asked, started at once.
 
-The app can run the sessions in a second container that is only up while there is work. It is off, and
-the Terraform does not make it yet. It takes:
-
-- a private container of the same image with the argument `worker`, the web container's environment, a
-  request timeout of `TASK_TIMEOUT_SECONDS` (1800), and a maximum of one instance;
-- a Scaleway Queue whose trigger posts to that container's `/_worker/run`;
-- on the web container, `TASKS_WAKE_QUEUE_URL`, `TASKS_WAKE_ACCESS_KEY_ID` and
-  `TASKS_WAKE_SECRET_ACCESS_KEY` (`TASKS_WAKE_SQS_ENDPOINT_URL` and `TASKS_WAKE_REGION` are fr-par's
-  by default).
-
-With `TASKS_WAKE_QUEUE_URL` set, asking for a session sends an empty message and starts no process.
-The worker then runs what waits until nothing does. If a message is lost, the run sync sends another,
-at most once a minute. Emptying the setting goes back to processes of the web container.
+To see one work: the web container logs no `the worker's wake-up was not sent`, and the worker logs
+`woken: 1 sessions run` at the end.
 
 ## Keeping the lists fresh
 

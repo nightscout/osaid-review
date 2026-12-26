@@ -178,7 +178,6 @@ def test_a_review_starts_as_its_own_detached_manage_py_process(monkeypatch, sett
 def test_the_task_command_runs_a_review_by_its_type(monkeypatch):
     ran = []
     monkeypatch.setitem(tasks._TYPES, "review", replace(tasks.get("review"), run=ran.append))
-    monkeypatch.setattr(tasks, "sweep", lambda: None)  # it is still queued, as nothing ran it
     review = make_review()
     call_command("task_run", "review", str(review.pk))
     assert ran == [review.pk]
@@ -676,7 +675,7 @@ def test_a_failed_review_can_be_asked_for_again(local_client, spawned):
     assert review.status == tasks.QUEUED and review.error == "" and len(spawned) == 2
     # as new: it may be tried twice again, and has not waited since the first was asked for
     assert review.attempts == 0 and timezone.now() - review.created_at < timedelta(minutes=1)
-    assert "Waiting for its turn to start" in body(local_client.get(TAB))
+    assert "Waiting to start" in body(local_client.get(TAB))
 
 
 # ---------------------------------------------------------------- auto-run

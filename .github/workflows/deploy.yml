@@ -1,6 +1,7 @@
 # A push to main deploys prod: test, build and push the image, migrate with the manage job, run
 # housekeeping with it, switch the container to the new image, smoke-test /healthz, and roll back
-# on failure. Once the new image serves, the scheduled housekeeping job moves to it too. Changes
+# on failure. Once the new image serves, the workers and the scheduled housekeeping job move to it
+# too. Changes
 # reach main only by pull request with passing checks, which is the prod gate.
 # Secrets and variables live in the GitHub environment "prod"; infra/scripts/sync_github_secrets.sh
 # fills them from Terraform's outputs (docs/deployment.md).
@@ -306,6 +307,40 @@ jobs:
           scw jobs definition update ${{ steps.ids.outputs.housekeeping }} \
             image-uri="${{ steps.sha.outputs.image }}" \
             region=${SCW_DEFAULT_REGION}
+
+      # The workers (webapp/tasks/worker.py), found by the name Terraform gives them: absent only on
+      # the deploy before the apply that makes them, from this image. A session this interrupts
+      # starts again by itself. Private, and started only by its queue, so no smoke test.
+      - name: point workers at new image
+        run: |
+          WORKER=$(scw container container list name=osaid-review-prod-worker \
+            region=${SCW_DEFAULT_REGION} -o json \
+            | jq -r '.[] | select(.name == "osaid-review-prod-worker") | .id')
+          if [[ -z "$WORKER" ]]; then
+            echo "::notice::no worker container yet"
+            exit 0
+          fi
+          EXPECTED="${{ steps.sha.outputs.image }}"
+          scw container container update "$WORKER" image="$EXPECTED" region=${SCW_DEFAULT_REGION}
+          for i in $(seq 1 60); do
+            JSON=$(scw container container get "$WORKER" region=${SCW_DEFAULT_REGION} -o json)
+            STATUS=$(echo "$JSON" | jq -r '.status')
+            echo "status=$STATUS (attempt $i)"
+            case "$STATUS" in
+              ready)
+                if [[ "$(echo "$JSON" | jq -r '.image')" == "$EXPECTED" ]]; then
+                  exit 0
+                fi
+                ;;
+              error)
+                echo "$JSON" | jq -r '.error_message // empty' >&2
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          echo "timed out waiting for the workers" >&2
+          exit 1
 
       # The image was switched and then the deploy or the smoke test failed: restore the previous
       # image so prod keeps serving. The job still fails, for visibility.

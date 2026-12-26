@@ -6,16 +6,15 @@ how long one may run. Every type's model has the same state fields (status, atte
 pid, host, created_at, started_at, finished_at, error, trace, requested_by), so the code here
 works on any of them:
 
-- `submit` is how a new row is started. A row waits until one of the TASKS_AT_ONCE places, shared
-  by the whole site, is free (`reserve`: autofills before reviews, then the oldest).
-- A row given a place is run by a detached `manage.py <command> <id>` process of this container
-  (`spawn`), or, where TASKS_WAKE_QUEUE_URL is set, by the worker container (tasks.worker).
+- `submit` starts a new row. Where TASKS_WAKE_QUEUE_URL is set it sends a message that starts a
+  worker container for it (tasks.worker); elsewhere it runs in a detached `manage.py <command> <id>`
+  process of this one (`spawn`). `take` gives a waiting row to whoever will run it.
 - `claim` moves a row from queued to running in one UPDATE, so it runs once whoever calls it. The
   session then holds it by a lease that `holding` renews; `finish` and `RowTrace` write only while
   it is still that session's, and raise `Lost` when it is not.
-- `sweep` (every 30 seconds in runs.background, and at the end of each session) queues again a row
-  whose lease ran out or whose process is gone, as a deploy or a crash leaves it, MAX_ATTEMPTS
-  times in all; fails one that ran or waited past its limit; and starts what waits.
+- `sweep` (every 30 seconds in runs.background) queues again a row whose lease ran out or whose
+  process is gone, as a deploy or a crash leaves it, MAX_ATTEMPTS times in all; fails one that ran
+  or waited past its limit; and starts what waits.
 - `counted_today` / `next_available` are a person's daily limit for one type.
 
 Autofill (autofill/) and agentic review (reviews/) are the types today.
@@ -35,10 +34,8 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
-from django.db import connection, models, transaction
+from django.db import connection, models
 from django.utils import timezone
-
-from housekeeping.models import Fact
 
 from . import wake
 
@@ -56,7 +53,6 @@ LEASE = timedelta(seconds=90)
 RENEW_SECONDS = 30
 WAITS_AT_MOST = timedelta(hours=1)
 NEVER_STARTED = "It waited too long to start. Ask again."
-TURN = "tasks:reserved_at"  # the row `reserve` locks
 
 
 class Lost(Exception):
@@ -71,7 +67,6 @@ class TaskType:
     run: Callable[[int], None]  # runs one queued row to its end
     stale_after: timedelta  # running this long after it began: it is stuck
     stopped: str  # the row's error when it is found stopped for good
-    order: int = 0  # the lower goes first when both wait for a place
 
 
 _TYPES: dict[str, TaskType] = {}
@@ -94,11 +89,11 @@ def work_dir(kind: str, row_id: int) -> Path:
     return Path(settings.DATA_DIR) / kind / str(int(row_id))
 
 
-# ---------------------------------------------------------------- waiting for a place
+# ---------------------------------------------------------------- waiting to start
 
 
 def is_waiting(row: models.Model) -> bool:
-    """Asked for, and not given a place yet."""
+    """Asked for, and nobody has taken it to run yet."""
     return row.status == QUEUED and row.lease_until is None
 
 
@@ -110,44 +105,32 @@ def any_waiting() -> bool:
     return any(_waiting(task_type).exists() for task_type in _TYPES.values())
 
 
-def reserve() -> list[tuple[TaskType, models.Model]]:
-    """Give the free places to the rows that wait. Whoever gets a row back must run it."""
-    if not any_waiting():
-        return []
-    now = timezone.now()
-    Fact.objects.get_or_create(name=TURN, defaults={"value": "", "checked_at": now})
-    given = []
-    with transaction.atomic():
-        # First, so that the row stays locked until the commit: two workers counting at once
-        # would each see the same free place
-        Fact.objects.filter(name=TURN).update(checked_at=now)
-        free = settings.TASKS_AT_ONCE - sum(
-            task_type.model.objects.filter(status__in=PENDING, lease_until__isnull=False).count()
-            for task_type in _TYPES.values()
+def take(most: int | None = None) -> list[tuple[TaskType, models.Model]]:
+    """The rows that wait, the oldest first, each to one caller only. It must run what it gets."""
+    waiting = [(task_type, row) for task_type in _TYPES.values() for row in _waiting(task_type)]
+    waiting.sort(key=lambda pair: (pair[1].created_at, pair[1].pk))
+    taken = []
+    for task_type, row in waiting:
+        if len(taken) == most:
+            break
+        got = (
+            _waiting(task_type)
+            .filter(pk=row.pk)
+            .update(
+                lease_until=timezone.now() + LEASE,
+                attempts=models.F("attempts") + 1,
+                pid=None,
+                host=socket.gethostname(),
+            )
         )
-        for task_type in sorted(_TYPES.values(), key=lambda t: t.order):
-            if free <= 0:
-                break
-            for row in _waiting(task_type).order_by("created_at", "pk")[:free]:
-                taken = (
-                    _waiting(task_type)
-                    .filter(pk=row.pk)
-                    .update(
-                        lease_until=now + LEASE,
-                        attempts=models.F("attempts") + 1,
-                        pid=None,
-                        host=socket.gethostname(),
-                    )
-                )
-                if taken:
-                    row.refresh_from_db()
-                    given.append((task_type, row))
-                    free -= 1
-    return given
+        if got:
+            row.refresh_from_db()
+            taken.append((task_type, row))
+    return taken
 
 
 def submit(row: models.Model) -> None:
-    """Start a new row, or leave it waiting when every place is taken."""
+    """Start a new row."""
     if settings.TASKS_WAKE_QUEUE_URL:
         wake.send()
         return
@@ -156,14 +139,13 @@ def submit(row: models.Model) -> None:
 
 
 def start_waiting() -> None:
-    """Start what waits, as far as there is room."""
     if settings.TASK_WORKER:
-        return  # its own loop takes the next one (tasks.worker)
+        return  # it takes the next one itself (tasks.worker)
     if settings.TASKS_WAKE_QUEUE_URL:
         if any_waiting():
             wake.again()
         return
-    for task_type, row in reserve():
+    for task_type, row in take():
         spawn(task_type, row)
 
 
@@ -171,7 +153,7 @@ def start_waiting() -> None:
 
 
 def spawn(task_type: TaskType, row: models.Model) -> bool:
-    """Starts `manage.py <command> <id>` detached for a row given a place, in a session of its
+    """Starts `manage.py <command> <id>` detached for a row it took, in a session of its
     own, with the app's environment less CLAUDECODE, and its output in the work folder's log.
     False (and the row failed) when the process could not be started."""
     kind = task_type.kind

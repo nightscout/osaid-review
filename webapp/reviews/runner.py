@@ -1,5 +1,5 @@
 """Running an agentic review: asking for one (a row, which the same background task code as
-Autofill's starts when there is a place: tasks.runner), and the session itself (`run_review`,
+Autofill's starts: tasks.runner), and the session itself (`run_review`,
 which `manage.py task_run review <id>` or the worker calls).
 
 A session, for the pull request's head commit:
@@ -63,7 +63,6 @@ def work_dir(review_id: int) -> Path:
 
 
 def spawn(review: AgenticReview) -> None:
-    """Starts it, or leaves it waiting for a place (tasks.runner.submit)."""
     tasks.submit(review)
 
 

@@ -10,8 +10,8 @@ completed whose result was never collected (results.py). A run a
 page has just checked is not asked again, and a driver that cannot be reached is not asked again
 for a few seconds (sync.FAILED_CHECK_SECONDS): the saved state is left as it was, as on a page.
 
-A pass also starts the autofills and agentic reviews that wait for a place, and those that a
-deploy or a crash interrupted (tasks.runner.sweep).
+A pass also starts again the autofills and agentic reviews that a deploy or a crash interrupted
+(tasks.runner.sweep).
 
 Every worker of every container instance has a thread, and one pass at a time is enough: a pass
 takes a lease (a row in the database) and the others skip while it holds it, and a pass is

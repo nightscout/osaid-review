@@ -47,7 +47,7 @@ class AgenticReview(models.Model):
     pid = models.PositiveIntegerField(null=True, blank=True)
     host = models.CharField(max_length=200, blank=True, default="")
     # The queue's (tasks.runner): the times it was started, and until when its session holds it.
-    # Empty while queued: it waits for a place
+    # Empty while queued: it waits for a worker
     attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
     lease_until = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

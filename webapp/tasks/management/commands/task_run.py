@@ -21,7 +21,6 @@ class Command(BaseCommand):
         if not task_type.model.objects.filter(pk=number).exists():
             raise CommandError(f"No {task_type.kind} {number}.")
         task_type.run(number)
-        runner.sweep_safely()  # the place it had goes to the next one
         row = task_type.model.objects.get(pk=number)
         said = f"{task_type.kind} {number}: {row.status}"
         self.stdout.write(f"{said}. {row.error}".strip() if row.error else said)
