@@ -19,6 +19,7 @@ from django.utils import timezone
 from accounts.access import project_decisions
 from autofill import backends as model_backends
 from publicruns import autocomment
+from publicruns.fields import new_run_uuid
 from pulls.text import clock_time
 from runs.models import AuditEvent
 from runs.start import audit
@@ -120,6 +121,8 @@ def request(
             and not autocomment.offered(pr, project_key)
         ),
         "comment_due": False,
+        # what the bot said of a review that failed is not about this one
+        "run_uuid": new_run_uuid(),
         "page_url": http.build_absolute_uri(f"{pr.path}review/")[:500],
         "error": "",
         "trace": [],

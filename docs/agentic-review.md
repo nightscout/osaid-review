@@ -160,7 +160,7 @@ fields. Both are started the same way: `manage.py task_run review <id>` (Autofil
 `manage.py autofill_run <id>`), a detached process in a session of its own, with its log in
 `<DATA_DIR>/<type>/<id>/`. Deployed, a worker container runs them instead
 ([the queue](deployment.md#the-queue)). One that a deploy or a crash interrupts is started again,
-once. The comment is posted by the session whose result was saved, so a review that ran twice posts it once.
+once. The comment is posted once however often the review ran ([Public runs](public-runs.md)).
 
 ## Settings
 

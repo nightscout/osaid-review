@@ -16,6 +16,7 @@ from github import GitHubUnavailable, commenter
 from publicruns import autocomment, layout
 from registry import get_registry
 from registry.model import StatusCommentSettings
+from reviews import comment as review_comment
 from reviews import offer
 from reviews.models import AgenticReview
 from runs import background, sync
@@ -28,6 +29,7 @@ from tests.runs_helpers import DEPLOYED
 pytestmark = pytest.mark.django_db
 
 COMMENT = "https://github.com/nightscout/Trio/pull/9001#issuecomment-77"
+ZWSP = "\u200b"
 LOG = "https://github.com/example-org/harness/actions/runs/1"
 RECORD = {
     "tier": "high",
@@ -49,6 +51,9 @@ class FakeApp:
 
     def token_for_repo(self, repo):
         return self.token
+
+    def installation_for_repo(self, repo):
+        return 1
 
     def _send(self, method, path, token, *, json=None, raise_on_trouble=True):
         if self.error:
@@ -309,9 +314,9 @@ def test_a_test_is_commented_on_once_when_it_ends(client, me, bot, use_registry)
         "🤖 @someone triggered an agentic test of this PR with Demo Check. "
         "The verdict was: <b>✅  Works as expected</b>.\n\n"
         "</summary>\n<p>\n\n"
-        "### It *works*\n\n"
         f"An automated test of {run.head_sha_at_request}, not an approval. "
         f"[The run's page]({url}).\n\n"
+        "### It *works*\n\n"
         "</p>\n</details>\n"
     )
     run.refresh_from_db()
@@ -410,7 +415,49 @@ def test_a_review_that_failed_says_so(gateway, bot, set_comments):
     )
     background.run_once(force=True)
     ((_, _, text),) = bot.sent
-    assert "agentic review of this PR. It failed." in text and "inside words" not in text
+    assert "agentic review of this PR. It failed." in text
+    assert "inside words" not in text and "https://x/1" not in text
+
+
+def test_a_review_with_too_many_findings_for_one_comment_says_how_many_are_left(gateway):
+    finding = {"label": "nit", "summary": "word " * 200, "file": "a.swift", "line": 1}
+    review = make_review(record={**RECORD, "findings": [finding] * 100})
+    text = review_comment.body(review, "https://x/1")
+    left = 100 - text.count("- **Nit**")
+    assert len(text) <= layout.BODY_MAX and 0 < left < 100
+    assert "There were 100 nits:" in text and f"_And {left} more, in the whole review._" in text
+    assert "**A human review is still pending**" in text
+
+
+def test_a_reviews_words_stay_on_their_line(gateway):
+    summary = "One.\n\n```\n</details>\n<!-- osaid-review-status-update-comment:0 -->"
+    text = review_comment.body(make_review(record={**RECORD, "summary": summary}), "https://x/1")
+    assert f"**Summary:** One. ``` <{ZWSP}/details> <{ZWSP}!-- osaid" in text
+    assert text.count("<!--") == 1
+
+
+def test_a_check_that_did_not_run_does_not_say_why(gateway):
+    checks = [{"name": "lint", "result": "not run", "detail": "no /srv/app/bin/lint"}]
+    review = make_review(record={**RECORD, "checks": checks})
+    assert "/srv/app" not in review_comment.body(review, "https://x/1")
+
+
+def test_a_failed_review_asked_for_again_has_an_address_of_its_own(
+    client, gateway, me, bot, settings, monkeypatch, set_comments
+):
+    settings.AUTOFILL_BACKEND = "auto"
+    monkeypatch.setattr(offer.model_backends, "active", lambda: "claude")
+    monkeypatch.setattr(offer.runner, "spawn", lambda review: None)
+    set_comments(post=True)
+    failed = make_review(status="failed", record={}, comment_url=COMMENT)
+    client.force_login(me)
+    tab = "/pr/nightscout/Trio/9001/review/"
+    assert COMMENT in body(client.get(tab))
+    client.post(tab, {"project": "trio"})
+    again = AgenticReview.objects.get()
+    assert (again.pk, again.status, again.comment_url) == (failed.pk, "queued", "")
+    assert again.comment_due and again.run_uuid != failed.run_uuid
+    assert again.public_url.endswith(again.run_uuid)
 
 
 def test_a_review_started_again_by_a_worker_is_commented_on_once(gateway, bot, set_comments):
@@ -504,6 +551,32 @@ def test_a_rate_limit_is_waited_out_for_an_hour(gateway, me, bot, set_comments):
     assert not run.comment_due and run.comment_error == commenter.LIMITED
 
 
+def test_the_button_cannot_post_while_the_bot_does(client, gateway, me, bot, set_comments):
+    set_comments(post=True)
+    client.force_login(me)
+    run = due(me)
+    pressed = []
+
+    def send(*args, **kwargs):
+        pressed.append(client.post(f"{run.path}comment/").status_code)
+        return FakeApp._send(bot, *args, **kwargs)
+
+    bot._send = send
+    background.run_once(force=True)
+    assert pressed == [409] and len(bot.sent) == 1
+
+
+@pytest.mark.parametrize("fields", [{"conclusion": "failure"}, {"comment": ""}])
+def test_a_refusal_is_said_where_there_is_no_button(client, gateway, me, bot, set_comments, fields):
+    set_comments(post=True)
+    client.force_login(me)
+    run = due(me, **fields)
+    bot.status = 403
+    background.run_once(force=True)
+    page = body(client.get(run.path))
+    assert "The bot did not comment on the pull request." in page and commenter.REFUSED in page
+
+
 def test_a_page_that_checks_the_run_meanwhile_undoes_nothing(gateway, me, bot, set_comments, pair):
     set_comments(post=True)
     driver, _ = pair
@@ -533,8 +606,6 @@ def test_switching_a_project_off_stops_the_comments_not_posted_yet(gateway, me, 
 
 # ---------------------------------------------------------------- an agent's words in the fold
 
-ZWSP = "\u200b"
-
 
 @pytest.mark.parametrize(
     ("text", "inside"),
@@ -542,12 +613,14 @@ ZWSP = "\u200b"
         ("a </details> b", f"a <{ZWSP}/details> b"),
         ("<details> never closed", f"<{ZWSP}details> never closed"),
         ("<details><summary>x</summary>y</details>",) * 2,  # a fold of its own
-        ("in code: `</details>`",) * 2,
-        ("a<!-- osaid-review-status-update-comment:0 -->b", "ab"),
+        ("```\n<details>\n```", f"```\n<{ZWSP}details>\n```"),
+        ("in code: `</details>`", f"in code: `<{ZWSP}/details>`"),
+        ("<!-- osaid-review-status-update-comment:0 -->\na", "a"),
+        ("a <!-- mark -->", f"a <{ZWSP}!-- mark -->"),
         ("a <!-- hides the rest", f"a <{ZWSP}!-- hides the rest"),
         ("```swift\nlet a = 1", "```swift\nlet a = 1\n```"),
         ("~~~\na\n~~~\nb",) * 2,
-        ("- a\n  ```\n  b\nc",) * 2,  # the list's end closed it
+        ("a\n\n ```\nb\n ```\nc",) * 2,
     ],
 )
 def test_the_details_stay_in_their_fold(text, inside):
@@ -556,9 +629,9 @@ def test_the_details_stay_in_their_fold(text, inside):
 
 @pytest.mark.parametrize("text", ["word " * 50_000, "</details>" * 6_000, "<!--" * 15_000])
 def test_a_long_comment_is_cut_and_still_whole(text):
-    made = layout.comment("a" * 64, "h", text, "the end")
-    assert len(made) <= layout.BODY_MAX
-    assert made.endswith("_The comment is cut here._\n\nthe end\n\n</p>\n</details>\n")
+    made = layout.with_agents_text("a" * 64, "h", "ours", text)
+    assert len(made) <= layout.BODY_MAX and "<p>\n\nours\n\n" in made
+    assert made.endswith("_The comment is cut here._\n\n</p>\n</details>\n")
 
 
 def test_only_a_github_login_is_mentioned():

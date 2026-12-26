@@ -10,7 +10,7 @@ The comment has the form of publicruns.layout. Its details are the comment the s
 - its screenshots stay inline only on pull requests of the accounts the project lists in
   `inline_images`. The tests upload them to a private repository, so anyone else would see
   broken images; elsewhere each keeps its caption, and the comment says where the screenshots are;
-- it cannot end the fold it is in, or hide what follows (publicruns.layout.contained).
+- it cannot end the fold it is in (publicruns.layout.contained).
 
 A run's comment is posted once. Asking again after a refusal tries again.
 """
@@ -44,8 +44,8 @@ ALREADY = "This comment is already posted, or being posted."
 # A claim older than this was left by a request that died mid-post, and may be taken again
 CLAIM_SECONDS = 300
 
-# A markdown image, and the <br> a test puts between it and its caption
-IMAGE = re.compile(r"!\[[^\]\n]*\]\([^)\s]+\)(?:<br>)?")
+# An image, and the <br> a test puts between it and its caption
+IMAGE = re.compile(r"(?:!\[[^\]\n]*\]\([^)\s]+\)|<img\b[^>\n]*>)(?:<br>)?", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -118,18 +118,19 @@ def _details(run: TestRun) -> str:
 
 def body(run: TestRun, page_url: str) -> str:
     """`page_url` is the run's public page where it has one, else its own."""
-    text, closing = _details(run), []
+    tested = results.tested_commit(run)
+    commit = tested.tested if tested and not tested.same else run.head_sha_at_request
+    ours = f"An automated test of {commit}, not an approval. [The run's page]({page_url})."
+    text = _details(run)
     if not inline_images(run) and IMAGE.search(text):
         text = IMAGE.sub("", text)
-        closing.append(
-            "_The screenshots are left out here: they are stored where only the testing "
+        ours += (
+            "\n\n_The screenshots are left out here: they are stored where only the testing "
             "repository's readers can see them. They are on the run's page, for people who can "
             f"sign in: {page_url.replace(run.public_path, run.path)}_"
         )
-    tested = results.tested_commit(run)
-    commit = tested.tested if tested and not tested.same else run.head_sha_at_request
-    closing.append(f"An automated test of {commit}, not an approval. [The run's page]({page_url}).")
-    return layout.comment(run.run_uuid, _headline(run), commenter.quiet(text), "\n\n".join(closing))
+    text = commenter.quiet(text)
+    return layout.with_agents_text(run.run_uuid, _headline(run), ours, text)
 
 
 def _audit(run: TestRun, login: str, action: str, detail: str, via_token=None) -> AuditEvent:

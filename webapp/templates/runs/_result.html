@@ -92,6 +92,13 @@
         </section>
 {% endif %}
 {% endif %}
+{% if run.conclusion != "success" or not run.comment %}
+{% if run.safe_comment_url %}
+        <p><a href="{{ run.safe_comment_url }}" target="_blank" rel="noopener noreferrer">The bot's comment on the pull request ↗</a></p>
+{% elif run.comment_error %}
+        <p class="banner warn" role="status">The bot did not comment on the pull request. {{ run.comment_error }}</p>
+{% endif %}
+{% endif %}
       </section>
 {% endif %}
 {% if not run.is_active %}

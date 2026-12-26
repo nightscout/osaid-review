@@ -109,8 +109,10 @@ def checks(entries: list[dict]) -> list[dict[str, Any]]:
 
 
 def detail_for_anyone(check: dict[str, Any]) -> str:
-    """A check's detail (of a record's, or as `checks` shows it), for people outside the app: a tool
-    that broke may have said why in its own words, about this server."""
+    """A check's detail (of a record's, or as `checks` shows it), for people outside the app: why a
+    tool broke or did not run is about this server."""
+    if check.get("result") == "not run":
+        return ""
     failed = STATES.get(str(check.get("result") or "").lower()) == "bad"
     if failed and not check.get("found") and not check.get("ci"):
         return "it did not pass, and named nothing"

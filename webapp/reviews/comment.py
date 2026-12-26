@@ -47,7 +47,8 @@ def _found(review: AgenticReview) -> str:
 
 
 def _one_line(text) -> str:
-    return _quiet(" ".join(str(text or "").split()))
+    """The model's words, unable to start a block of Markdown or HTML of their own."""
+    return layout.defused(_quiet(" ".join(str(text or "").split())))
 
 
 def _finding(found: dict) -> str:
@@ -62,30 +63,40 @@ def _finding(found: dict) -> str:
 def body(review: AgenticReview, page_url: str) -> str:
     who = layout.mention(review.requested_login)
     headline = f"{who} triggered an agentic review of this PR."
-    link = f" [The whole review]({page_url})." if page_url else ""
     about = f"An automated review of {review.head_sha}"
     if review.status == FAILED:
-        details = "The review failed before it found anything. It can be asked for again."
-        return layout.comment(review.run_uuid, f"{headline} It failed.", details, f"{about}.{link}")
+        # no link: asked for again, the review has another page
+        inside = f"{about}. It can be asked for again."
+        return layout.fold(review.run_uuid, f"{headline} It failed.", inside)
     record = review.record or {}
-    order = present.LABEL_ORDER
-    findings = sorted(review.findings, key=lambda f: order.get(str(f.get("label")), 3))
-    details = ["\n".join(_finding(found) for found in findings)] if findings else []
-    if record.get("summary"):
-        details.append(_quiet(record["summary"]))
     checks = [
         f"| {_one_line(check.get('name'))} | {_one_line(check.get('result'))} | "
         f"{_one_line(present.detail_for_anyone(check))} |"
         for check in record.get("checks", [])
     ]
+    after = [f"**Summary:** {_one_line(record['summary'])}"] if record.get("summary") else []
     if checks:
-        details.append("\n".join(["| Check | Result | Detail |", "|---|---|---|", *checks]))
-    closing = (
+        after.append("\n".join(["| Check | Result | Detail |", "|---|---|---|", *checks]))
+    after.append(
         f"{about}, following os-aid-review-kit. Tier: {record.get('tier', '?')}. "
-        f"**A human review is still pending**: this is advice, not an approval.{link}"
+        "**A human review is still pending**: this is advice, not an approval."
+        + (f" [The whole review]({page_url})." if page_url else "")
     )
-    text = "\n\n".join(details)
-    return layout.comment(review.run_uuid, f"{headline} {_found(review)}", text, closing)
+    order = present.LABEL_ORDER
+    findings = [
+        _finding(found)
+        for found in sorted(review.findings, key=lambda f: order.get(str(f.get("label")), 3))
+    ]
+    shown = len(findings)
+    while True:
+        listed = findings[:shown]
+        if shown < len(findings):
+            listed.append(f"- _And {len(findings) - shown} more, in the whole review._")
+        inside = "\n\n".join((["\n".join(listed)] if listed else []) + after)
+        text = layout.fold(review.run_uuid, f"{headline} {_found(review)}", inside)
+        if len(text) <= layout.BODY_MAX or not shown:
+            return text
+        shown -= 1
 
 
 def allowed(project_key: str) -> bool:

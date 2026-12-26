@@ -86,13 +86,17 @@ def _says_nothing(run) -> bool:
 def _advance(run) -> None:
     if not _over(run):
         return
+    review = isinstance(run, AgenticReview)
     # a review asked for again is the same row, with a new `created_at`
-    row = type(run).objects.filter(pk=run.pk, created_at=run.created_at)
-    if not row.filter(comment_due=True).update(comment_due=False):
+    row = type(run).objects.filter(pk=run.pk, created_at=run.created_at, comment_url="")
+    # a test's page has a button that posts it too, and goes by `comment_at` (runs.comment.post)
+    claim = {} if review else {"comment_at": timezone.now()}
+    if not row.filter(comment_due=True).update(comment_due=False, **claim):
         return
     if _says_nothing(run) or not allowed(run.project_key) or not is_public(run):
+        if claim:
+            row.update(comment_at=None)
         return  # or switched off, or made private, since
-    review = isinstance(run, AgenticReview)
     words = review_comment if review else run_comment
     posted = commenter.post(run.repo, run.number, words.body(run, run.public_url))
     ended = run.finished_at if review else run.completed_at
@@ -101,7 +105,7 @@ def _advance(run) -> None:
         return
     saved = {"comment_url": posted.url, "comment_error": posted.error}
     if not review:
-        saved |= {"comment_login": run.requested_login, "comment_at": timezone.now()}
+        saved["comment_login"] = run.requested_login
     row.update(**saved)
     audit(
         AuditEvent.REVIEW_COMMENT if review else AuditEvent.RUN_COMMENT,

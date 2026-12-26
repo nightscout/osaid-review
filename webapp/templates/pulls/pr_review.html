@@ -58,6 +58,11 @@
         </section>
 {% elif review and review.status == "failed" %}
         <div class="banner bad" role="alert"><strong>The review failed.</strong> {{ review.error }}</div>
+{% if review.comment_url %}
+        <p class="rv-meta"><a href="{{ review.comment_url }}">Posted on the pull request</a></p>
+{% elif review.comment_error %}
+        <p class="banner warn">{{ review.comment_error }}</p>
+{% endif %}
 {% elif review and review.status == "skipped" %}
         <p class="banner">{{ review.error }}</p>
 {% else %}

@@ -28,14 +28,21 @@ the findings, the summary and the checks
 
 - The `run_uuid` in the marker is the one on the run's row (`TestRun` or `AgenticReview`), so a comment
   can be traced to its run; the row has the comment's address (`comment_url`).
-- A test's details are the comment the test itself wrote ([result contract](result-contract.md)).
+- A test's details are the commit, that it is automated and not an approval, the public page's link,
+  and then the comment the test itself wrote ([result contract](result-contract.md)). Nobody reads that
+  before it is posted. It goes last, so that nothing it leaves open can hide the rest.
+- A review's are its findings, its summary, its checks, the same notice that a human review is still
+  pending, and the link. Findings that do not fit in one comment are counted instead.
 - The person who started the run is mentioned, so GitHub notifies them, and the pull request's
   subscribers as with any comment. Every other mention is broken.
-- Below the details: the commit, that it is automated and not an approval, and the public page's link.
-- A run that fails or times out says so in the first line, and where it stopped. **A cancelled test
-  gets no comment**: nothing said that it had started.
-- The text an agent wrote cannot end the fold early, hide the rest or pass for another run's marker, and
-  is cut where GitHub's limit would refuse the comment.
+- A run that fails or times out says so in the first line, and a test says where it stopped. **A
+  cancelled test, or one that could not start, gets no comment**: nothing said that it had started.
+- A failed review's comment has no link. Asked for again, the review keeps its row and gets a new
+  `run_uuid`, so its page and its comment are not taken for the failed one's; the audit log keeps the
+  failed one's address.
+- The text an agent wrote cannot end the fold early or pass for another run's marker, and is cut where
+  GitHub's limit would refuse the comment. Folds of its own stay when each tag starts a line, they match
+  and none is near a code block that could be misread; otherwise the tags show as text.
 
 A project turns it on in `webapp/config/projects.toml`:
 
@@ -55,7 +62,8 @@ report = false   # true only where the repository the tests run in is public
   it is posted, and one that fails is not tried again unless GitHub answered with its rate limit.
 - The page that starts a test or a review says that the bot will comment, and so does the API's and the
   MCP server's preview (`status_comment`).
-- Each post and refusal is in the audit log, as `run_comment` and `review_comment`.
+- A refusal by GitHub is said on the run's or review's own page, and each post and refusal is in the
+  audit log, as `run_comment` and `review_comment`.
 
 App C needs no permission it does not have: **Pull requests: Read and write** covers it.
 
