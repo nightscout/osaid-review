@@ -110,6 +110,8 @@ class PullInfo:
     requested_reviewers: tuple[str, ...] = ()
     # When it was opened (timezone-aware); None when the source did not say
     created_at: datetime | None = None
+    # Logins it is assigned to
+    assignees: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -137,6 +139,13 @@ class CoreReads(Protocol):
     def list_open_pulls(self, full_name: str, etag: str | None) -> PullPage: ...
 
     def get_pull(self, full_name: str, number: int) -> PullInfo: ...
+
+    def assignable(self, full_name: str) -> list[str]:
+        """The logins the repository's pull requests can be assigned to: those with write or
+        triage access, and its organisation's members who can read it. (GitHub also takes anyone
+        who commented on the pull request, whom this does not list.) Raises NotFound or
+        GitHubUnavailable."""
+        ...
 
     def list_owner_repos(self, owner: str) -> list[RepoInfo]:
         """Every repository of an organisation (or a user) the app can read: a private one only

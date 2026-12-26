@@ -70,7 +70,8 @@ def _applies(
 @dataclass(frozen=True)
 class Connection:
     """A GitHub App registered by name. `default` is App A, which signs people in and reads.
-    `comments` is the bot App that posts on pull requests (github/commenter.py): installed in
+    `comments` is the bot App that posts on pull requests (github/commenter.py) and changes who
+    they are assigned to (github/assigner.py): installed in
     several places and looked up per repository, like App A, and never a strategy's connection."""
 
     name: str

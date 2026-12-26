@@ -1,0 +1,26 @@
+{# Who a pull request is assigned to, to change (pulls.assign): on its own page, and in the side rail's Assignees card, where app.js puts it. Without JavaScript the people are a plain multiple select. #}
+<div class="assign" data-assignees-now>
+{% if problem %}  <p class="banner warn" role="alert">{{ problem }}</p>
+{% endif %}
+{% if offered %}
+  <form method="post" action="{{ form_url }}">
+    {% csrf_token %}
+{% for login in pr.assignees %}    <input type="hidden" name="was" value="{{ login }}">
+{% endfor %}
+    <label for="assign-people">Assigned to</label>
+    <select id="assign-people" name="assignees" multiple size="8" aria-describedby="assign-hint" data-multicombo data-combobox-placeholder="Type a name">
+{% for login, assigned in offered %}
+      <option value="{{ login }}"{% if assigned %} selected{% endif %}>{{ login }}</option>
+{% endfor %}
+    </select>
+    <p class="rail-rv-meta" id="assign-hint">Saved on GitHub, which notifies the people you add and shows osaid-review's bot as the one who assigned them.</p>
+    <div class="rail-rv-actions">
+      <button type="submit" class="btn btn-s">Save</button>
+{% if not mine %}      <button type="submit" class="btn quiet btn-s" name="me" value="1">Assign to me</button>
+{% endif %}      <a href="{{ assign_back }}">Cancel</a>
+    </div>
+  </form>
+{% else %}
+  <div class="rail-rv-actions"><a href="{{ pr.github_url }}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a> <a href="{{ assign_back }}">Back</a></div>
+{% endif %}
+</div>

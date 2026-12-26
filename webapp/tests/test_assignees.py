@@ -1,0 +1,445 @@
+"""Who a pull request is assigned to: on the lists and its page, and changing it on GitHub
+(pulls/assign.py, github/assigner.py)."""
+
+import re
+from dataclasses import replace
+
+import pytest
+
+from github import GitHubUnavailable, assigner, commenter
+from github.fixtures import Identity
+from github.gateway import PullInfo
+from pulls import events, sync
+from pulls.models import PullRequest, Repository
+from runs.models import AuditEvent
+from tests.conftest import make_gateway
+from tests.pulls_helpers import (
+    Spy,
+    body,
+    discover,
+    gateway_from,
+    post,
+    shipped_data,
+    switch,
+)
+
+TRIO = "nightscout/Trio"
+NOCTURNE = "nightscout/nocturne"
+PAGE = f"/pr/{NOCTURNE}/9020/"
+FORM = f"{PAGE}assignees/"
+ASSIGNED = {
+    9001: ["another-example"],
+    9002: ["example-dev", "sample-contributor"],
+    9020: ["sample-contributor"],
+}
+
+
+@pytest.fixture
+def spy(db, use_gateway):
+    data = shipped_data()
+    for pull in data["pulls"]:
+        pull["assignees"] = ASSIGNED.get(pull["number"], [])
+    spy = use_gateway(Spy(gateway_from(data)))
+    discover()
+    spy.calls.clear()
+    return spy
+
+
+def page(client, path, status=200):
+    response = client.get(path)
+    assert response.status_code == status, path
+    html = body(response)
+    assert "{#" not in html and "#}" not in html, path
+    return html
+
+
+def numbers(html):
+    return [int(n) for n in re.findall(r'<span class="muted mono">#(\d+)</span>', html)]
+
+
+def headings(html):
+    return re.findall(
+        r'<h2 class="prgroup-name">([^<]+) <span class="prgroup-count">(\d+)</span>', html
+    )
+
+
+def card(html):
+    return html.split("data-assignees>")[1].split("</section>")[0]
+
+
+def saved(number=9020) -> list[str]:
+    return PullRequest.objects.get(number=number).assignees
+
+
+def github_assigns(spy, number, *logins):
+    """Someone changes the assignees on GitHub itself."""
+    spy.inner.pulls = [
+        replace(p, assignees=logins) if p.number == number else p for p in spy.inner.pulls
+    ]
+
+
+def writes(spy) -> list[tuple]:
+    return [call for call in spy.calls if call[0] == "assign"]
+
+
+# ---------------------------------------------------------------- the lists
+
+
+def test_a_row_says_who_it_is_assigned_to(local_client, spy):
+    html = page(local_client, "/all/")
+    assert "assigned to example-dev, sample-contributor</span>" in html
+    assert html.count("prrow-assigned") == 3
+
+
+@pytest.mark.parametrize(
+    ("asked", "found"),
+    [
+        ("example-dev", {9002}),
+        ("Sample-Contributor", {9002, 9020}),  # without regard to case
+        ("@me", {9002}),  # signed in as example-dev
+        ("someone-else", set()),
+    ],
+)
+def test_the_list_narrows_to_one_persons(local_client, spy, asked, found):
+    assert set(numbers(page(local_client, f"/all/?assignee={asked}"))) == found
+
+
+def test_the_list_narrows_to_those_assigned_to_nobody(local_client, spy):
+    everything = set(numbers(page(local_client, "/all/")))
+    assert set(numbers(page(local_client, "/all/?assignee=@none"))) == everything - set(ASSIGNED)
+
+
+def test_the_assignee_menu_offers_the_people_assigned(local_client, spy):
+    def options(path):
+        menu = page(local_client, path).split('name="assignee"')[1].split("</select>")[0]
+        return re.findall(r'value="([^"]*)"( selected)?>', menu)
+
+    assert [value for value, _ in options("/all/")] == [
+        "",
+        "@me",
+        "@none",
+        "another-example",
+        "example-dev",
+        "sample-contributor",
+    ]
+    chosen = options("/all/?assignee=nobody-here")
+    assert ("nobody-here", " selected") in chosen
+    assert ("@none", " selected") in options("/all/?assignee=@none")
+
+
+def test_the_assignee_is_kept_when_the_order_is_turned(local_client, spy):
+    html = page(local_client, "/all/?assignee=@me&group=author")
+    assert 'href="/all/?assignee=%40me&amp;group=author&amp;dir=asc"' in html
+
+
+def test_grouped_by_assignee_a_pull_request_is_under_each_and_nobodys_come_last(local_client, spy):
+    everything = numbers(page(local_client, "/all/"))
+    html = page(local_client, "/all/?group=assignee")
+    found = headings(html)
+    assert [name for name, _ in found][:2] == ["another-example", "example-dev"]
+    assert found[-1] == ("Not assigned", str(len(everything) - len(ASSIGNED)))
+    assert numbers(html).count(9002) == 2
+
+
+def test_grouped_by_author_the_headings_are_the_authors_by_name(local_client, spy):
+    html = page(local_client, "/all/?group=author")
+    names = [name for name, _ in headings(html)]
+    assert len(names) > 1 and names == sorted(names, key=str.lower)
+    assert sorted(numbers(html)) == sorted(numbers(page(local_client, "/all/")))
+
+
+# ---------------------------------------------------------------- keeping up with GitHub
+
+
+def test_a_change_on_github_reaches_the_saved_copy(local_client, spy):
+    sync.refresh([NOCTURNE])
+    assert saved() == ["sample-contributor"]
+    github_assigns(spy, 9020, "example-dev")
+    sync.refresh_changed([Repository.objects.get(full_name=NOCTURNE)], set())
+    assert saved() == ["example-dev"]
+
+
+def test_the_page_brings_the_saved_copy_up_to_date(local_client, spy, clock):
+    page(local_client, PAGE)
+    github_assigns(spy, 9020)
+    clock.advance(3600)
+    assert "Not assigned." in card(page(local_client, PAGE))
+    assert saved() == []
+
+
+def test_githubs_assigned_events_are_read():
+    assert events.WANTED["pull_request"] is None  # every action, `assigned` among them
+
+
+def test_a_pull_request_saved_before_assignees_were_read_has_none():
+    assert PullInfo.assignees == ()
+
+
+# ---------------------------------------------------------------- the card and its form
+
+
+def test_the_card_names_them_and_opens_the_form(local_client, spy):
+    found = card(page(local_client, PAGE))
+    assert "<li>sample-contributor</li>" in found
+    assert f'href="{FORM}?tab=overview"' in found
+    assert f'data-assignees-edit="{FORM}?tab=overview&amp;part=1"' in found
+    for tab in ("review", "testing"):
+        assert f"{FORM}?tab={tab}" in card(page(local_client, f"{PAGE}{tab}/"))
+    assert writes(spy) == []
+
+
+def offered(html):
+    return re.findall(
+        r'<option value="([^"]+)"( selected)?>',
+        html.split("assign-people")[2].split("</select>")[0],
+    )
+
+
+def test_the_form_offers_the_repositorys_people(local_client, spy):
+    switch(local_client, "sample-contributor")
+    for path in (FORM, f"{FORM}?part=1"):
+        html = page(local_client, path)
+        assert offered(html) == [("sample-contributor", " selected")], path
+        assert "Assign to me" not in html  # they are already
+        assert ("<html" in html) == (path == FORM)
+
+
+def test_someone_who_could_not_assign_on_github_cannot_here(local_client, spy):
+    html = page(local_client, f"{FORM}?part=1")  # example-dev may only read it
+    assert "needs triage or write access to nightscout/nocturne" in html
+    assert "<form" not in html
+    response = post(local_client, FORM, assignees=["example-dev"])
+    assert response.status_code == 403
+    assert "needs triage or write access" in body(response)
+    assert writes(spy) == []
+    event = AuditEvent.objects.get(action=AuditEvent.ASSIGN_REFUSED)
+    assert (event.login, event.repo, event.number) == ("example-dev", NOCTURNE, 9020)
+
+
+def test_starting_a_projects_tests_is_not_enough(local_client, spy):
+    # example-dev may start this project's tests, through its team
+    response = post(local_client, f"/pr/{TRIO}/9001/assignees/", me="1")
+    assert response.status_code == 403 and writes(spy) == []
+
+
+@pytest.fixture
+def two(spy, local_client):
+    """A repository with two people who can be assigned, and the first of them signed in."""
+    spy.inner.identities["another-example"].permissions[NOCTURNE.lower()] = "triage"
+    switch(local_client, "sample-contributor")
+    page(local_client, PAGE)
+    return local_client
+
+
+def test_the_assignee_is_changed_on_github_and_here(two, spy):
+    assert offered(page(two, FORM)) == [
+        ("another-example", ""),
+        ("sample-contributor", " selected"),
+    ]
+    sent = {"was": ["sample-contributor"], "assignees": ["another-example"]}
+    response = post(two, f"{FORM}?tab=review&project=nocturne", **sent)
+    assert response.status_code == 302
+    assert response["Location"] == f"{PAGE}review/?project=nocturne"
+    assert writes(spy) == [("assign", NOCTURNE, 9020, ["another-example"], ["sample-contributor"])]
+    assert saved() == ["another-example"]
+    assert "<li>another-example</li>" in card(page(two, PAGE))
+    event = AuditEvent.objects.get(action=AuditEvent.ASSIGN)
+    assert event.login == "sample-contributor"
+    assert event.detail == "add another-example; remove sample-contributor"
+
+
+def test_someone_assigned_since_the_form_was_drawn_stays(two, spy):
+    PullRequest.objects.filter(number=9020).update(
+        assignees=["sample-contributor", "another-example"]
+    )
+    sent = {"was": ["sample-contributor"], "assignees": ["sample-contributor"]}
+    assert post(two, FORM, **sent).status_code == 302
+    assert writes(spy) == []
+    assert saved() == ["sample-contributor", "another-example"]
+
+
+def test_someone_taken_off_since_the_form_was_drawn_is_not_put_back(two, spy):
+    PullRequest.objects.filter(number=9020).update(assignees=[])
+    sent = {"was": ["sample-contributor"], "assignees": ["sample-contributor"]}
+    assert post(two, FORM, **sent).status_code == 302
+    assert writes(spy) == []
+
+
+def test_assign_to_me_adds_the_person(two, spy):
+    post(two, FORM, was=["sample-contributor"])  # nobody left
+    assert saved() == []
+    assert "Assign to me" in page(two, FORM)
+    assert post(two, FORM, me="1").status_code == 302
+    assert saved() == ["sample-contributor"]
+
+
+def test_what_is_no_login_is_never_sent(two, spy):
+    sent = {"was": ["sample-contributor"], "assignees": ["sample-contributor", "../x", "a b", ""]}
+    assert post(two, FORM, **sent).status_code == 302
+    assert writes(spy) == []
+
+
+def test_more_than_github_takes_is_refused_before_it_is_asked(two, spy):
+    response = post(two, FORM, assignees=[f"person-{n}" for n in range(10)])
+    assert response.status_code == 400
+    assert "at most 10 assignees" in body(response)
+    assert writes(spy) == []
+
+
+def test_someone_github_leaves_out_is_named(two, spy):
+    response = post(two, FORM, was=["sample-contributor"], assignees=["no-access-example"])
+    assert response.status_code == 502
+    assert "GitHub did not assign no-access-example." in body(response)
+    assert saved() == []  # the rest of the change was made
+
+
+def test_when_access_cannot_be_checked_nothing_changes(two, spy, monkeypatch):
+    def down(*args):
+        raise GitHubUnavailable("down")
+
+    monkeypatch.setattr(spy.inner, "repo_permission", down)
+    response = post(two, FORM, was=["sample-contributor"])
+    assert response.status_code == 503
+    assert "could not be reached to check your access" in body(response)
+    assert writes(spy) == [] and saved() == ["sample-contributor"]
+
+
+# ---------------------------------------------------------------- the bot
+
+
+class FakeApp:
+    """Stands in for the bot App: answers each call from `answers`, (status, logins) in turn."""
+
+    def __init__(self, *answers, issued="ghs_installation"):
+        self.answers, self.token, self.sent = list(answers), issued, []
+
+    def token_for_repo(self, repo):
+        return self.token
+
+    def installation_for_repo(self, repo):
+        return 1 if self.token else None
+
+    def _send(self, method, path, token, *, json=None, raise_on_trouble=True):
+        self.sent.append((method, path, token, json))
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        status, people = answer
+
+        class Response:
+            status_code = status
+
+            @staticmethod
+            def json():
+                return {"assignees": [{"login": login} for login in people]}
+
+        return Response()
+
+
+@pytest.fixture
+def bot(monkeypatch, settings):
+    settings.LOCAL_MODE = None
+
+    def use(app):
+        monkeypatch.setattr(commenter, "bot_app", lambda: app)
+        return app
+
+    return use
+
+
+def test_the_bot_adds_then_removes(bot):
+    app = bot(FakeApp((201, ["a", "b"]), (200, ["b"])))
+    assert assigner.change(TRIO, 7, add=["b"], remove=["a"]) == assigner.Changed(("b",))
+    path = "/repos/nightscout/Trio/issues/7/assignees"
+    assert app.sent == [
+        ("POST", path, "ghs_installation", {"assignees": ["b"]}),
+        ("DELETE", path, "ghs_installation", {"assignees": ["a"]}),
+    ]
+
+
+def test_someone_who_cannot_be_added_is_said_and_the_rest_stands(bot):
+    bot(FakeApp((201, ["a"])))
+    done = assigner.change(TRIO, 7, add=["a", "stranger"])
+    assert done.assignees == ("a",)
+    assert done.error.startswith("GitHub did not assign stranger.")
+
+
+@pytest.mark.parametrize(
+    ("app", "changed"),
+    [
+        (None, assigner.Changed(error=assigner.NO_BOT)),
+        (FakeApp(issued=None), assigner.Changed(error=assigner.NOT_INSTALLED)),
+        (FakeApp((403, [])), assigner.Changed(error=assigner.REFUSED)),
+        (FakeApp((404, [])), assigner.Changed(error=assigner.REFUSED)),
+        (FakeApp((422, [])), assigner.Changed(error="GitHub answered 422 to the change.")),
+        (FakeApp(GitHubUnavailable("x")), assigner.Changed(error=assigner.UNREACHABLE)),
+        (FakeApp(ValueError("x")), assigner.Changed(error=assigner.FAILED)),
+        # added, then the removal failed: who is assigned now is still known
+        (FakeApp((201, ["a", "b"]), (403, [])), assigner.Changed(("a", "b"), assigner.REFUSED)),
+    ],
+)
+def test_a_refusal_is_said(bot, app, changed):
+    bot(app)
+    assert assigner.change(TRIO, 7, add=["b"], remove=["a"]) == changed
+
+
+def test_a_server_reading_as_the_developer_changes_nothing(bot, settings):
+    app = bot(FakeApp())
+    settings.LOCAL_MODE = "live-read"
+    assert assigner.change(TRIO, 7, add=["a"]).error == assigner.NOT_HERE
+    assert not assigner.available(TRIO) and app.sent == []
+
+
+def test_it_is_available_only_where_the_bot_is_installed(bot):
+    bot(None)
+    assert not assigner.available(TRIO)
+    bot(FakeApp(issued=None))
+    assert not assigner.available(TRIO)
+    bot(FakeApp())
+    assert assigner.available(TRIO)
+
+
+@pytest.fixture
+def member(client, use_gateway, django_user_model):
+    """A deployed server's page, signed in as someone who may write to the repository."""
+    identity = Identity(teams={"nightscout/trio-codeowners"}, permissions={TRIO: "write"})
+    use_gateway(make_gateway(someone=identity))
+    client.force_login(django_user_model.objects.create(username="someone"))
+    return client
+
+
+def test_deployed_the_change_is_the_bots(member, bot):
+    app = bot(FakeApp((201, ["someone"])))
+    path = f"/pr/{TRIO}/9001/"
+    assert f'href="{path}assignees/?tab=overview"' in card(page(member, path))
+    response = member.post(f"{path}assignees/?tab=overview", {"me": "1"})
+    assert (response.status_code, response["Location"]) == (302, path)
+    assert [(method, sent) for method, _, _, sent in app.sent] == [
+        ("POST", {"assignees": ["someone"]})
+    ]
+    assert saved(9001) == ["someone"]
+
+
+def test_where_the_bot_is_not_installed_the_card_links_to_github(member, bot):
+    app = bot(FakeApp(issued=None))
+    path = f"/pr/{TRIO}/9001/"
+    found = card(page(member, path))
+    assert "Change on GitHub" in found and "assignees/" not in found
+    assert "not installed on it" in page(member, f"{path}assignees/")
+    assert member.post(f"{path}assignees/", {"me": "1"}).status_code == 409
+    assert app.sent == []
+
+
+def test_the_persons_own_token_answers_where_only_it_can(member, bot, monkeypatch):
+    from github import get_gateway
+
+    bot(FakeApp())
+    asked = []
+    monkeypatch.setattr("pulls.assign.user_token", lambda request: "their-token")
+    monkeypatch.setattr(
+        get_gateway(),
+        "repo_permission",
+        lambda repo, login, token: asked.append((repo, login, token)) or "read",
+    )
+    assert member.post(f"/pr/{TRIO}/9001/assignees/", {"me": "1"}).status_code == 403
+    assert asked[-1] == (TRIO, "someone", "their-token")

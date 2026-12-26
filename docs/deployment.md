@@ -138,8 +138,8 @@ After that, merging to `main` is the whole process.
 
 There are three, because they need different powers. App A only reads, for everyone who signs in.
 App B can start workflows, on one repository. ([Adding a strategy](adding-a-strategy.md) says why
-a strategy that runs code gets its own App.) App C, the bot, can only comment on pull requests,
-and only when a person asks it to.
+a strategy that runs code gets its own App.) App C, the bot, can only comment on pull requests
+and change who they are assigned to, and only when a person asks it to.
 
 All three are created under the `nightscout` organisation, by one of its owners or a GitHub App manager:
 **github.com/organizations/nightscout/settings/apps ▸ New GitHub App**. All are set to
@@ -247,7 +247,7 @@ permissions already cover all four, so no installation has to accept anything:
 
 | Event | Permission | What it refreshes |
 |---|---|---|
-| Pull request | Pull requests | The repository's list |
+| Pull request | Pull requests | The repository's list, assignees included |
 | Pull request review | Pull requests | The list and its review states |
 | Check run | Checks | The checks beside its pull requests |
 | Status | Commit statuses | The same, for services that report a commit status |
@@ -331,9 +331,10 @@ Connection `osaid-review-bot`, the one with `comments = true` in `webapp/config/
 It posts an agentic review ([agentic review](agentic-review.md)) or a finished test run's comment
 ([result contract](result-contract.md#posting-the-comment)) on the pull request, as
 `osaid-review-bot[bot]`, when a person who may start that project's tests asks and the project
-allows it. It reads nothing and starts nothing, and no strategy may use its connection. It is
-optional: without its credentials the app starts, and each place a comment is asked for says no
-bot is set up.
+allows it. It also changes who a pull request is assigned to, when a person with triage access or
+more to its repository on GitHub asks ([below](#assignees)). It reads nothing and starts nothing,
+and no strategy may use its connection. It is optional: without its credentials the app starts,
+each place a comment is asked for says no bot is set up, and assignees are changed on GitHub.
 
 **1. Create it** the same way as App B, with these differences:
 
@@ -350,7 +351,7 @@ Permissions, everything else at "No access":
 
 | Repository permission | Access | What the app does with it |
 |---|---|---|
-| Pull requests | Read and write | Posts a comment on a pull request (`POST /repos/{repo}/issues/{n}/comments`) |
+| Pull requests | Read and write | Posts a comment on a pull request (`POST /repos/{repo}/issues/{n}/comments`), and adds and removes its assignees (`POST` and `DELETE /repos/{repo}/issues/{n}/assignees`) |
 | Metadata | Read-only (always on) | |
 
 No organization or account permissions.
@@ -365,6 +366,19 @@ All repositories, or Only select repositories with the ones the projects list. T
 that account. Like App A, the installation that covers a repository is the one housekeeping last
 found, so a new installation is used after the next housekeeping run. Where it is not installed,
 the comment is refused and the review or run says so.
+
+#### Assignees
+
+The Assignees card on a pull request's page has **Change** where App C is installed on the
+repository, and a link to GitHub where it is not. No permission is needed beyond the one it
+comments with. Installed on a new repository or account, it offers the change there after the next
+housekeeping run.
+
+The bot could assign people wherever it is installed, so the app asks GitHub about the person each
+time: they need triage access or more to that repository. Being let in by an administrator, or
+allowed to start a project's tests, does not count. Where App A is not installed on the repository
+either, that is asked with the person's own sign-in. GitHub shows the bot as the one who assigned
+someone; the audit log says who asked, as `assign` and `assign_refused`.
 
 Unlike App A and App B, the app starts without App C, so its Terraform, its variables and the
 change to `projects.toml` can land in any order. Only half of its credentials stops start-up.

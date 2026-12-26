@@ -9,7 +9,8 @@
         <p class="facts prrow-facts">
           <span><span class="mono">{% repo_label pr.repo %}</span>{% if row.fork %} <span class="tag">{% fork_label pr.repo %}</span>{% endif %}</span>
           <span>{{ pr.author_login }}</span>
-          <span>updated {{ row.updated }}</span>
+{% if pr.assignees %}          <span class="prrow-assigned">assigned to {{ pr.assignees|join:", " }}</span>
+{% endif %}          <span>updated {{ row.updated }}</span>
 {% if pr.facts_current %}
           <span class="prrow-size"><span class="file-counts"><span class="add">+{{ pr.additions }}</span> <span class="del">−{{ pr.deletions }}</span></span>
 {% if pr.comment_count %}<span class="prrow-cmt"><svg class="ico" aria-hidden="true" viewBox="0 0 16 16"><path d="M2.25 2.75h11.5v8h-6.5l-3 2.5v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>{{ pr.comment_count }}<span class="sr-only"> comments</span></span>{% endif %}</span>

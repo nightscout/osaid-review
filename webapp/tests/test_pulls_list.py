@@ -766,6 +766,8 @@ def test_a_list_has_no_headings_unless_grouped(local_client, spy):
         ("", "", "None"),
         ("project", "", "Project"),
         ("repo", " selected", "Repository"),
+        ("assignee", "", "Assignee"),
+        ("author", "", "Author"),
         ("status", "", "Status"),
     ]
 

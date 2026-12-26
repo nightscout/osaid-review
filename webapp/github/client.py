@@ -79,6 +79,15 @@ valid_name = _name
 split_repo = _split
 
 
+def logins(accounts: Any) -> tuple[str, ...]:
+    """The logins of a list of GitHub accounts, as its replies give them."""
+    return tuple(
+        login
+        for account in accounts or []
+        if isinstance(account, dict) and isinstance(login := account.get("login"), str)
+    )
+
+
 def github_id(value: Any) -> int | None:
     """A repository's numeric id as GitHub sent it (REST `id`, GraphQL `databaseId`), or None
     for anything that is not a positive integer."""

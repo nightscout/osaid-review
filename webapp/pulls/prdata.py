@@ -306,7 +306,8 @@ class PullData:
 
     def detail(self) -> PullDetail | None:
         """The pull request as GitHub said it was when last read. When a read made now differs
-        from the saved copy in what the page keys on (the head commit, open or closed, merged),
+        from the saved copy in what the page keys on (the head commit, open or closed, merged)
+        or shows from the saved copy (who it is assigned to),
         the saved copy is brought up to date in place, so every read after this uses the new
         head: a view reads this first. A saved read is never taken as news: the pull request
         may have moved on since (the lists' sync saves it too)."""
@@ -350,10 +351,11 @@ class PullData:
 
     def _is_behind(self, info: PullInfo) -> bool:
         saved = self.pr
-        return (info.head_sha, info.state, info.merged) != (
+        return (info.head_sha, info.state, info.merged, list(info.assignees)) != (
             saved.head_sha,
             saved.state,
             saved.merged,
+            saved.assignees,
         )
 
     def timeline(self) -> Timeline | None:

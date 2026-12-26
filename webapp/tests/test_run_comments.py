@@ -30,6 +30,9 @@ class FakeApp:
     def token_for_repo(self, repo):
         return self.token
 
+    def installation_for_repo(self, repo):
+        return 1 if self.token else None
+
     def _send(self, method, path, token, *, json=None, raise_on_trouble=True):
         self.sent.append((method, path, token, json))
 
