@@ -29,10 +29,10 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from autofill import ask
-from github import GitHubUnavailable, assigner, get_gateway
-from pulls import assign as pull_assign
+from github import GitHubUnavailable, get_gateway
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
+from pulls.assign import MOST, change
 from pulls.membership import listings_for
 from pulls.models import PullRequest
 from registry import get_registry
@@ -106,10 +106,10 @@ class AssignBody(serializers.Serializer):
     """Who to add and who to remove; anyone else assigned stays."""
 
     add = serializers.ListField(
-        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=assigner.MOST
+        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=MOST
     )
     remove = serializers.ListField(
-        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=assigner.MOST
+        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=MOST
     )
 
     def validate(self, body):
@@ -307,7 +307,7 @@ def do_assign(request: HttpRequest, pr: PullRequest, body: dict) -> Answer:
         key: [me if name == pull_listing.ASSIGNED_TO_ME else name for name in body[key]]
         for key in ("add", "remove")
     }
-    outcome = pull_assign.change(request, pr, **people)
+    outcome = change(request, pr, **people)
     if not outcome.problem:
         return 200, shapes.PullSerializer(pr).data
     if outcome.status == 502:

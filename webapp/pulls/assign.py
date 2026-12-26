@@ -20,6 +20,7 @@ from django.views.decorators.http import require_http_methods
 
 from accounts.access import APP_ONLY_NOTE, app_reads, user_token
 from github import GitHubError, GitHubUnavailable, assigner, get_gateway
+from github.assigner import MOST
 from github.gateway import at_least
 from osaid_review import caching
 from osaid_review.localmode import OFFLINE
@@ -53,7 +54,7 @@ SIGN_IN = (
 )
 UNREAD = "GitHub could not be reached just now, so nothing was changed. Try again in a moment."
 UNCONFIRMED = "GitHub could not be reached to check your access. Try again in a moment."
-TOO_MANY = f"GitHub takes at most {assigner.MOST} assignees on a pull request."
+TOO_MANY = f"GitHub takes at most {MOST} assignees on a pull request."
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,7 @@ def change(
     removing = [name for name in pr.assignees if name.lower() in gone]
     if not adding and not removing:
         return Outcome()
-    if len(now) + len(adding) - len(removing) > assigner.MOST:
+    if len(now) + len(adding) - len(removing) > MOST:
         return Outcome(TOO_MANY, 400)
     done = assigner.change(pr.repo, pr.number, add=adding, remove=removing)
     if done.assignees is not None:

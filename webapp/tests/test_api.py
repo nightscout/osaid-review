@@ -169,7 +169,7 @@ def test_one_pull_request_has_its_description(api):
     row = get(api, "pulls/")["results"][0]
     one = get(api, f"pulls/{row['id']}/")
     assert one["id"] == row["id"] and "body" in one
-    get(api, "pulls/999999/", 404)
+    assert get(api, "pulls/999999/", 404)["code"] == "not_found"
 
 
 def test_a_pull_request_of_a_repository_no_project_lists_is_not_there(api):
