@@ -31,7 +31,7 @@ from django.db import transaction
 from django.http import HttpRequest
 
 from accounts import repo_access
-from accounts.access import Decision, decide_now, project_decisions
+from accounts.access import Decision, SignInAgain, decide_now, project_decisions
 from adapters import get_adapter
 from drivers import Started, get_driver
 from github import GitHubUnavailable
@@ -62,12 +62,14 @@ class Refused(Exception):
         status: int = 400,
         runs: tuple[TestRun, ...] = (),
         duplicate: TestRun | None = None,
+        sign_in: bool = False,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
         self.runs = runs  # active runs to link to
         self.duplicate = duplicate
+        self.sign_in = sign_in  # signing in with GitHub again would settle it
 
 
 class InvalidValues(Exception):
@@ -161,13 +163,24 @@ def access_unconfirmed(project: Project) -> str:
     )
 
 
+def sign_in_first(project: Project) -> str:
+    """Why a start was refused when only a new sign-in can confirm the person's access."""
+    return (
+        f"Sign in with GitHub again to start {project.name} tests: GitHub no longer accepts your "
+        "last sign-in. Nothing was started."
+    )
+
+
 def _decided_now(request: HttpRequest, project: Project) -> Decision | None:
     """The person's access to the project, from GitHub now. Refused (and nothing started) when
-    GitHub cannot be reached: an answer that cannot be checked is a no."""
+    GitHub cannot be reached, or would only answer the person's own token and theirs has expired:
+    an answer that cannot be checked is a no."""
     try:
         return decide_now(request, project.key)
     except GitHubUnavailable:
         raise Refused(access_unconfirmed(project), status=403) from None
+    except SignInAgain:
+        raise Refused(sign_in_first(project), status=403, sign_in=True) from None
 
 
 def usable(runner: Runner, allowed: bool, resolution: Resolution) -> bool:

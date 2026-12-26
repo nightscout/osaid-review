@@ -284,6 +284,22 @@ def test_when_github_cannot_say_who_may_post_nothing_is_posted(client, me, bot, 
 
 
 @pytest.mark.django_db
+def test_when_only_a_new_sign_in_can_say_nothing_is_posted(client, me, bot, monkeypatch):
+    from accounts.access import SignInAgain
+
+    def expired(request, project_key):
+        raise SignInAgain(project_key)
+
+    run = finished(me)
+    monkeypatch.setattr(comment, "decide_now", expired)
+    response = press(client, run)
+    assert response.status_code == 403 and bot.sent == []
+    assert comment.SIGN_IN in body(response)
+    assert 'action="/accounts/github/login/"' in body(response)
+    assert AuditEvent.objects.get(action=AuditEvent.RUN_COMMENT_REFUSED).detail == comment.SIGN_IN
+
+
+@pytest.mark.django_db
 def test_no_button_where_the_project_does_not_allow_it(client, me, bot, use_registry):
     registry = get_registry()
     use_registry(

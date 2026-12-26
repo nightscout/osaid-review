@@ -14,7 +14,8 @@ spot, once, and saves the answer (`check_one`); lists leave it out until the nex
 
 A repository is checked only when who may see it depends on it (`needs_a_reader_check`: not known
 to be public, or one the App cannot read). The checks run a few at a time. An answer GitHub could
-not give is not saved, so the last one stands; with none, the repository stays hidden.
+not give is not saved, so the last one stands; with none, the repository stays hidden. That
+includes one only the person's own token could give, when they have none (accounts.renewal).
 
 Someone given or refused access on GitHub sees the change after their next sign-in or the next
 housekeeping run (every 6 hours)."""
@@ -33,6 +34,7 @@ from housekeeping import state
 from housekeeping.models import RepoReader
 from osaid_review import timing
 
+from .access import app_reads
 from .repo_access import names_to_check, needs_a_reader_check
 
 logger = logging.getLogger(__name__)
@@ -76,7 +78,10 @@ def _ask(
     def one(name: str) -> bool | None:
         try:
             with state.using(held):
-                return at_least(gateway.repo_permission(name, login, token), "read")
+                allowed = at_least(gateway.repo_permission(name, login, token), "read")
+                if not allowed and token is None and not app_reads(gateway, name):
+                    return None  # only their own token could say: not a no
+                return allowed
         except GitHubError:
             return None  # not saved: the last answer stands
         finally:

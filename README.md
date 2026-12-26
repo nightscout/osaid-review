@@ -247,8 +247,9 @@ housekeeping` saves them in the database every 6 hours, and the app reads them t
 No token goes in the cache, because a cache server is usually reachable without authentication
 or encryption by anything on its network. App installation tokens and the personal token of the
 local modes stay in each process's memory, so each process asks GitHub for its own installation
-tokens. The token GitHub gives a person at sign-in stays encrypted in their session, in the
-database.
+tokens. The token GitHub gives a person at sign-in, and the refresh token that renews it, stay
+encrypted in the database, until they sign out or their session ends after 7 days
+(`SESSION_COOKIE_AGE`).
 
 A cache server that is down or slow costs misses, and a warning in the log at most once a
 minute, never an error page. After a connection error or a timeout each process leaves the cache

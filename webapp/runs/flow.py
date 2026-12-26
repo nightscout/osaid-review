@@ -19,7 +19,7 @@ from typing import Any
 
 from django.http import HttpRequest
 
-from accounts.access import decide_now
+from accounts.access import SignInAgain, decide_now
 from github import GitHubUnavailable, get_gateway
 from osaid_review import timing
 from pulls import lookup
@@ -51,6 +51,10 @@ CANCEL_NO_ACCESS = (
 CANCEL_UNCONFIRMED = (
     "GitHub could not confirm your access just now, so this run was not stopped. "
     "Try again in a moment."
+)
+CANCEL_SIGN_IN = (
+    "Sign in with GitHub again to stop this test: GitHub no longer accepts your last sign-in. "
+    "It was not stopped."
 )
 CANCEL_CANNOT = "This strategy cannot be stopped once it has started."
 CANCEL_NOT_SENT = (
@@ -185,12 +189,14 @@ def start(request: HttpRequest, owner: str, repo: str, number: int, post) -> Out
 @dataclass
 class Cancelled:
     """What came of a request to stop a run. `message` and `status` for a refusal (403, 409) or a
-    backend that would not take it (502); `ended` when the run had already ended."""
+    backend that would not take it (502); `ended` when the run had already ended; `sign_in` when
+    the person has to sign in with GitHub again first."""
 
     ok: bool
     message: str = ""
     status: int = 200
     ended: bool = False
+    sign_in: bool = False
 
 
 def _audit_cancel(request: HttpRequest, run: TestRun, action: str, detail: str) -> AuditEvent:
@@ -218,6 +224,9 @@ def cancel(request: HttpRequest, run: TestRun) -> Cancelled:
     except GitHubUnavailable:
         _audit_cancel(request, run, AuditEvent.CANCEL_REFUSED, CANCEL_UNCONFIRMED)
         return Cancelled(False, CANCEL_UNCONFIRMED, 403)
+    except SignInAgain:
+        _audit_cancel(request, run, AuditEvent.CANCEL_REFUSED, CANCEL_SIGN_IN)
+        return Cancelled(False, CANCEL_SIGN_IN, 403, sign_in=True)
     if decision is None or not decision.allowed:
         _audit_cancel(request, run, AuditEvent.CANCEL_REFUSED, CANCEL_NO_ACCESS)
         return Cancelled(False, CANCEL_NO_ACCESS, 403)

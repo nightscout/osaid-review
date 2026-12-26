@@ -337,8 +337,8 @@ def test_no_session_token_reaches_a_driver_or_a_run(
     seen = []
     real_user_token = access.user_token
 
-    def spying_user_token(request):
-        seen.append(real_user_token(request))
+    def spying_user_token(request, **kwargs):
+        seen.append(real_user_token(request, **kwargs))
         return seen[-1]
 
     monkeypatch.setattr("accounts.access.user_token", spying_user_token)

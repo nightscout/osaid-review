@@ -255,6 +255,7 @@ def test_the_answers_are_saved_with_the_time_and_nothing_in_the_session(local_cl
         "cannot_check": False,
         "involved": False,
         "granted": False,
+        "sign_in": False,
     }
     assert "token" not in str(row.decisions).lower()
     assert "access" not in local_client.session

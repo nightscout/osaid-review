@@ -92,8 +92,9 @@ variables `SCW_DEFAULT_REGION`, `SCW_CONTAINER_ID`, `SCW_CONTAINER_URL`, `SCW_RE
 `SCW_JOB_DEFINITION_ID` and `SCW_HOUSEKEEPING_JOB_DEFINITION_ID`.
 
 Terraform generates the rest: Django's `SECRET_KEY`, the Fernet `SESSION_TOKEN_KEY` (replacing it
-signs everyone out), the database's credentials and the bucket's keys. They are in the state,
-which is why its bucket is private.
+makes the GitHub tokens kept for people unreadable, so they have to sign in again for some checks),
+the database's credentials and the bucket's keys. They are in the state, which is why its bucket is
+private.
 
 ## The first deploy
 
@@ -164,7 +165,7 @@ pull request pages show. It only reads.
 | GitHub App name | `osaid-review`. The name becomes the slug in `github.com/apps/osaid-review`, which the app links to for installing it. If GitHub makes a different slug, set the repository variable `TF_GITHUB_APP_SLUG` to it. |
 | Homepage URL | The address. |
 | Callback URL | The address followed by `/accounts/github/login/callback/`, trailing slash included. Then Add Callback URL, and the same for the domain: `https://review.osaidprojects.org/accounts/github/login/callback/`. People can sign in at either address; GitHub refuses any other. |
-| Expire user authorization tokens | On. The app keeps only the access token, encrypted in the session, and the session ends when the token does (8 hours). |
+| Expire user authorization tokens | On. The token GitHub gives lasts 8 hours; the app renews it while the person's session lasts ([Signed in for 7 days](#signed-in-for-7-days)). |
 | Request user authorization (OAuth) during installation | Off. |
 | Enable Device Flow | Off. |
 | Setup URL, Redirect on update | Empty, off. |
@@ -189,6 +190,28 @@ Permissions, everything else at "No access":
 No account permissions. In particular the app never asks for email addresses
 (`SOCIALACCOUNT_QUERY_EMAIL` is off). A person's token after sign-in can do no more than these
 permissions allow, and no more than the person can.
+
+#### Signed in for 7 days
+
+A sign-in lasts 7 days, however much the site is used (`SESSION_COOKIE_AGE`, in seconds, sets
+another length). The person's GitHub token lasts 8 hours, so the refresh token that comes with it is
+kept too (`accounts_githubrenewal`), encrypted with `SESSION_TOKEN_KEY`. It is deleted at sign-out,
+or by the first housekeeping run after the 7 days, and is never used past them. With both tokens
+someone can do no more than read, as App A's permissions allow, and only with the App's client
+secret can they renew.
+
+- **When it is renewed.** The first page opened after the token expired has it renewed and the
+  person's access checked again, in the background. Starting or stopping a test renews it on the
+  spot if only the person's own token can say whether they may: where App A is not installed on the
+  repository the project's access rule names, as for Loop's `LoopKit/LoopWorkspace`.
+- **When GitHub refuses**, because the person revoked the App in their GitHub settings, for one,
+  they stay signed in. Their saved access stands where only their own token can say, but starting a
+  test there, stopping one or posting its comment asks them to sign in with GitHub again.
+- **When GitHub cannot be reached**, nothing is lost, and it is tried again 5 minutes later at the
+  earliest.
+
+Access taken away on GitHub is seen within 6 hours where App A can say (housekeeping), and
+otherwise at the next check with the person's own token.
 
 **2. Collect its credentials**, from the App's General page:
 
@@ -636,7 +659,7 @@ steps run in order, each on its own:
 | `access_decisions` | For everyone who has signed in, whether they may start tests in each project, read with App A's installations alone: a team rule always, a repository permission rule where App A is installed on the repository. A browser keeps the answer of the person's last sign-in, which asks with their own token, for a project whose rule only that token can answer, unless a team or an administrator now lets them in. API and MCP tokens go by the App's answers. Each sign-in checks the same for that person (after the first, in the background) | The gate and every page that offers a test (`accounts.access`): a page only reads these rows. Starting and cancelling a test still ask GitHub, about that one project |
 | `home_reads_public` | Whether App A's home installation reads a public repository it is not installed on, probed on up to three of the projects' own repositories | `token_for`: if it does, the home installation reads every repository App A is not installed on, and GitHub answers 404 for a private one; if not, `GITHUB_READ_TOKEN` does |
 | `closed_pulls` | For each pull request the lists' sync marked closed because it left the open list (which does not say whether it was merged), GitHub's own state, read one pull request at a time (`GET /repos/{owner}/{repo}/pulls/{number}`), newest update first, at most 500 a run. The first run after the migration that adds `merge_unread` reads every closed pull request saved as not merged | Every list, page, API answer and MCP tool that shows whether a pull request was merged (`pulls.closed`). Until it has run, the API gives `merged: null` for such a pull request |
-| `sessions` | Expired sessions deleted (`clearsessions`) | |
+| `sessions` | Expired sessions deleted (`clearsessions`), and the GitHub refresh tokens kept for them | |
 | `page_reads` | The pull request pages' saved reads (`pulls_keptread`) not read from GitHub for two weeks deleted: their pages have not been opened since | The pull request pages (`pulls.prdata`): one opened again reads GitHub once |
 | `github_events` | The webhook's events (`pulls_githubevent`) received over a week ago deleted | |
 

@@ -20,6 +20,12 @@ With `autofill`: while it runs, what the agent has been doing (kept up to date b
 {% if error %}
     <p class="banner warn" role="alert">{{ error }}</p>
 {% endif %}
+{% if sign_in_first %}
+    <div class="banner warn row" role="status">
+      <span>Sign in with GitHub again before you start {{ entry.title }}. GitHub no longer accepts your last sign-in, and what you type here is not kept.</span>
+{% include "accounts/_sign_in_button.html" with next=sign_in_next %}
+    </div>
+{% endif %}
 {% if autofill.is_pending %}
     <section class="run-card autofill-wait" aria-labelledby="autofill-title">
       <div class="run-card-head">

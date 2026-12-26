@@ -4,6 +4,8 @@ only for what it is for."""
 
 import json
 import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
@@ -14,10 +16,13 @@ import responses
 from allauth.socialaccount.models import SocialAccount, SocialToken
 from django.contrib.sessions.models import Session
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
+from django.db import connection
 from django.utils import timezone
 
-from accounts import access, recheck, session_token
-from github import GitHubUnavailable
+from accounts import access, recheck, renewal, session_token
+from accounts.models import GitHubRenewal
+from github import GitHubUnavailable, user_tokens
 from github.fixtures import FixtureGateway, Identity, simulate_outage
 from housekeeping.models import RepoReader
 from pulls import background
@@ -250,7 +255,9 @@ def test_what_a_sign_in_asks_github_is_timed_and_logs_no_secret(
         assert secret not in caplog.text
 
 
-def test_the_refresh_token_is_discarded(client, mocked, team_member, monkeypatch):
+def test_the_refresh_token_is_kept_encrypted_and_only_for_renewing(
+    client, mocked, team_member, monkeypatch
+):
     from allauth.socialaccount.providers.oauth2.views import OAuth2Adapter
 
     seen = {}
@@ -265,22 +272,281 @@ def test_the_refresh_token_is_discarded(client, mocked, team_member, monkeypatch
     monkeypatch.setattr(OAuth2Adapter, "parse_token", parse)
     sign_in(client, mocked)
     assert seen["token"].token_secret == ""
+    row = GitHubRenewal.objects.get()
     assert REFRESH_TOKEN not in json.dumps(dict(client.session.items()), default=str)
+    assert REFRESH_TOKEN not in row.refresh and session_token.fernet().decrypt(row.refresh)
+    assert row.token == "" and abs(row.ends_at - client.session.get_expiry_date()).seconds < 5
 
 
-def test_the_session_ends_with_the_token_and_in_any_case_within_eight_hours(
-    client, mocked, team_member
-):
+def session_left(client) -> timedelta:
+    return client.session.get_expiry_date() - timezone.now()
+
+
+def token_left(client) -> timedelta:
+    expires = client.session[session_token.SESSION_KEY]["expires_at"]
+    return timedelta(seconds=expires - timezone.now().timestamp())
+
+
+def test_the_session_lasts_seven_days_and_the_token_only_its_own_life(client, mocked, team_member):
     sign_in(client, mocked, expires_in=3600)
-    left = client.session.get_expiry_date() - timezone.now()
-    assert timedelta(minutes=55) < left <= timedelta(hours=1)
-    assert client.session.get_expiry_age() <= 3600
+    assert timedelta(days=6, hours=23) < session_left(client) <= timedelta(days=7)
+    assert timedelta(minutes=55) < token_left(client) <= timedelta(hours=1)
 
 
 def test_a_token_that_would_outlive_eight_hours_is_cut_to_eight(client, mocked, team_member):
     sign_in(client, mocked, expires_in=10 * 3600)
-    left = client.session.get_expiry_date() - timezone.now()
-    assert timedelta(hours=7, minutes=55) < left <= timedelta(hours=8)
+    assert timedelta(hours=7, minutes=55) < token_left(client) <= timedelta(hours=8)
+
+
+def later(monkeypatch, **delta):
+    """Move the token's clock on."""
+    moment = timezone.now() + timedelta(**delta)
+    monkeypatch.setattr(session_token, "now", moment.timestamp)
+
+
+def github_renews(mocked, token, refresh="ghr_NEXT"):
+    mocked.upsert(
+        "POST",
+        TOKEN_URL,
+        json={"access_token": token, "refresh_token": refresh, "expires_in": 28800},
+    )
+
+
+def github_refuses_to_renew(mocked):
+    mocked.upsert("POST", TOKEN_URL, json={"error": "bad_refresh_token"})
+
+
+def renewals(mocked) -> list[str]:
+    """The refresh tokens GitHub was sent."""
+    sent = [parse_qs(c.request.body) for c in mocked.calls if c.request.url == TOKEN_URL]
+    return [s["refresh_token"][0] for s in sent if s["grant_type"] == ["refresh_token"]]
+
+
+def test_an_expired_token_is_renewed_once_and_kept_out_of_the_session(
+    client, mocked, team_member, monkeypatch, caplog
+):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    github_renews(mocked, "ghu_RENEWED")
+    request = client.get("/strategies/").wsgi_request
+    assert renewals(mocked) == []  # the page does not wait for it
+    with caplog.at_level(logging.DEBUG):
+        assert access.user_token(request) == "ghu_RENEWED"
+        assert access.user_token(request) == "ghu_RENEWED"
+    assert renewals(mocked) == [REFRESH_TOKEN]
+    row = GitHubRenewal.objects.get()
+    assert "ghu_RENEWED" not in row.token and "ghr_NEXT" not in row.refresh
+    assert "ghu_RENEWED" not in stored_row(client)
+    for secret in ("ghu_RENEWED", "ghr_NEXT", REFRESH_TOKEN, "invented-secret"):
+        assert secret not in caplog.text
+
+    later(monkeypatch, hours=18)  # the next one uses the refresh token of the last
+    github_renews(mocked, "ghu_THIRD")
+    assert access.user_token(request) == "ghu_THIRD"
+    assert renewals(mocked) == [REFRESH_TOKEN, "ghr_NEXT"]
+
+
+def test_a_page_opened_after_the_token_expired_has_access_checked_again_with_a_new_one(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    sign_in(client, mocked)
+    client.get("/strategies/")
+    assert recheck.run_deferred() == 0
+    later(monkeypatch, hours=9)
+    github_renews(mocked, "ghu_RENEWED")
+    loop_maintainer.identities["example-dev"].permissions.clear()  # taken away on GitHub
+    loop_maintainer.identities["example-dev"].teams.add("nightscout/trio-codeowners")
+    loop_maintainer.tokens = []
+    for _ in range(3):
+        assert client.get("/strategies/").status_code == 200
+    assert loop_maintainer.tokens == []
+    assert recheck.run_deferred() == 1  # one check for all three
+    assert set(loop_maintainer.tokens) == {"ghu_RENEWED"}
+    assert allowed("example-dev") == ["trio"]
+    client.get("/strategies/")
+    assert recheck.run_deferred() == 0  # not until this one expires
+
+
+def test_a_renewal_github_cannot_answer_is_tried_again_and_loses_nothing(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    request = client.get("/strategies/").wsgi_request
+    for trouble in (
+        {"body": requests.ConnectionError("down")},
+        {"status": 502, "body": "<html>"},
+        {"json": {"error": "incorrect_client_credentials"}},
+    ):
+        mocked.upsert("POST", TOKEN_URL, **trouble)
+        with pytest.raises(GitHubUnavailable):
+            access.decide_now(request, "loop")
+        assert recheck.check(request.user, None, GitHubRenewal.objects.get().pk) == "unavailable"
+    assert len(recheck._deferred) == 1
+    client.get("/strategies/")
+    assert len(recheck._deferred) == 1
+    later(monkeypatch, hours=9, minutes=6)
+    client.get("/strategies/")
+    assert len(recheck._deferred) == 2
+    assert allowed("example-dev") == ["loop"]
+    github_renews(mocked, "ghu_RENEWED")
+    assert access.decide_now(request, "loop").allowed
+
+
+def test_a_question_the_app_can_answer_renews_nothing(client, mocked, team_member, monkeypatch):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    request = client.get("/strategies/").wsgi_request
+    assert access.decide_now(request, "trio").allowed
+    assert renewals(mocked) == []
+
+
+def test_a_renewal_github_refuses_asks_for_a_new_sign_in(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    request = client.get("/strategies/").wsgi_request
+    assert not access.needs_sign_in(request, "loop")  # it can still be renewed
+    github_refuses_to_renew(mocked)
+    with pytest.raises(access.SignInAgain):
+        access.decide_now(request, "loop")
+    assert allowed("example-dev") == ["loop"] and signed_in(client)
+    assert access.needs_sign_in(request, "loop")
+    assert not GitHubRenewal.objects.exists()
+    with pytest.raises(access.SignInAgain):
+        access.decide_now(request, "loop")
+    assert renewals(mocked) == [REFRESH_TOKEN]  # not asked again
+
+
+def test_signing_out_or_in_again_and_the_sessions_end_delete_the_refresh_token(
+    client, mocked, team_member, monkeypatch
+):
+    sign_in(client, mocked)
+    first = GitHubRenewal.objects.get()
+    sign_in(client, mocked)
+    second = GitHubRenewal.objects.get()
+    assert second.pk != first.pk
+    client.post("/accounts/logout/")
+    assert not GitHubRenewal.objects.exists()
+
+    sign_in(client, mocked)
+    row = GitHubRenewal.objects.get()
+    assert renewal.prune() == 0
+    later(monkeypatch, days=7, minutes=1)
+    assert renewal.renew(row.pk) is None and renewals(mocked) == []
+    assert renewal.prune() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_requests_at_once_use_a_refresh_token_once(django_user_model, monkeypatch):
+    if not connection.features.has_select_for_update:
+        pytest.skip("this database has no row locks")
+    asked = []
+
+    def slow(refresh):
+        asked.append(refresh)
+        time.sleep(0.5)
+        return user_tokens.Pair("ghu_RENEWED", "ghr_NEXT", 28800)
+
+    monkeypatch.setattr(user_tokens, "renew", slow)
+    now = timezone.now()
+    row = GitHubRenewal.objects.create(
+        user=django_user_model.objects.create(username="example-dev"),
+        refresh=session_token.fernet().encrypt(b"ghr_FIRST").decode(),
+        expires_at=now - timedelta(hours=1),
+        ends_at=now + timedelta(days=6),
+    )
+
+    def one():
+        try:
+            return renewal.renew(row.pk)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(2) as pool:
+        got = [f.result() for f in [pool.submit(one), pool.submit(one)]]
+    assert got == ["ghu_RENEWED"] * 2 and asked == ["ghr_FIRST"]
+
+
+def test_the_migration_is_what_the_model_says():
+    call_command("makemigrations", "accounts", check=True, dry_run=True)
+
+
+def test_a_person_stays_signed_in_when_their_token_cannot_be_renewed(
+    client, mocked, team_member, monkeypatch
+):
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    github_refuses_to_renew(mocked)
+    page = client.get("/strategies/")
+    assert page.status_code == 200 and signed_in(client)
+    assert access.user_token(page.wsgi_request) is None
+
+
+def test_signing_in_again_while_signed_in_brings_a_new_token_and_seven_more_days(
+    client, mocked, team_member
+):
+    sign_in(client, mocked, access_token="ghu_FIRST")
+    session = client.session
+    session.set_expiry(timezone.now() + timedelta(days=1))
+    session.save()
+    mocked.reset()
+    sign_in(client, mocked, access_token="ghu_SECOND")
+    assert session_token.load(client.session) == "ghu_SECOND"
+    assert session_left(client) > timedelta(days=6)
+    assert recheck.run_deferred() == 1  # let back in on the saved answers, checked again after
+
+
+class OwnTokenOnly(RecordingGateway):
+    """The App is not installed on LoopKit/LoopWorkspace: a permission there is told only to the
+    person's own token."""
+
+    def answers_permission(self, full_name):
+        return full_name.lower() != "loopkit/loopworkspace"
+
+    def repo_permission(self, full_name, login, user_token):
+        if not self.answers_permission(full_name) and user_token is None:
+            return "none"
+        return super().repo_permission(full_name, login, user_token)
+
+
+@pytest.fixture
+def loop_maintainer(use_gateway):
+    return use_gateway(
+        OwnTokenOnly.from_path(
+            SHIPPED_FIXTURES,
+            {"example-dev": Identity(permissions={"LoopKit/LoopWorkspace": "write"})},
+        )
+    )
+
+
+def test_access_only_their_token_could_read_is_not_lost_with_it(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    sign_in(client, mocked)
+    assert allowed("example-dev") == ["loop"]
+    later(monkeypatch, hours=9)
+    github_refuses_to_renew(mocked)
+    access.expire(client.get("/strategies/").wsgi_request)
+    assert client.get("/strategies/").status_code == 200  # read again, without the token
+    assert allowed("example-dev") == ["loop"]
+
+
+def test_someone_whose_access_only_a_sign_in_can_say_is_sent_to_sign_in_and_not_denied(
+    client, mocked, loop_maintainer, monkeypatch
+):
+    from housekeeping.models import AccessDecision
+
+    sign_in(client, mocked)
+    later(monkeypatch, hours=9)
+    github_refuses_to_renew(mocked)
+    AccessDecision.objects.all().delete()
+    response = client.get("/runs/?x=1")
+    assert response.status_code == 302
+    assert response["Location"] == "/accounts/login/?next=%2Fruns%2F%3Fx%3D1"
+    assert not signed_in(client)
+    assert client.get(response["Location"]).status_code == 200  # and not back again
 
 
 def test_the_session_does_not_slide_when_it_is_saved_again(client, mocked, team_member):
@@ -296,7 +562,7 @@ def test_an_expired_token_is_not_handed_out(client, mocked, team_member, monkeyp
     request = client.get("/strategies/").wsgi_request
     assert access.user_token(request) == ACCESS_TOKEN
     monkeypatch.setattr(session_token, "now", lambda: timezone.now().timestamp() + 3601)
-    assert access.user_token(request) is None
+    assert access.user_token(request, renew=False) is None
 
 
 def saved(login):

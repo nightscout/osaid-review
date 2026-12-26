@@ -12,6 +12,7 @@ them. A refusal is the page's own sentence as `detail`, with the page's status a
     400 invalid_values     the values do not fit the strategy's form (`errors` says which)
     400 confirm_required   a start without "confirm": true
     403 forbidden          the person may not do this (their access, asked of GitHub now)
+    403 sign_in_again      a browser session has to sign in with GitHub again to confirm that
     409 duplicate          the same test with the same options is already active (`duplicate`)
     409 ended / cannot_cancel
     429 limit              the person's limit (`active_runs` when tests are already running)
@@ -48,6 +49,7 @@ REPO = r"^[\w.-]+/[\w.-]+$"
 
 Answer = tuple[int, dict]
 
+SIGN_IN_AGAIN = "sign_in_again"
 CODES = {
     400: "refused",
     403: "forbidden",
@@ -139,7 +141,8 @@ def _refused(outcome: flow.Outcome) -> Answer:
         more["duplicate"] = {"id": refused.duplicate.pk, "url": refused.duplicate.path}
     if refused.runs:
         more["active_runs"] = [{"id": run.pk, "url": run.path} for run in refused.runs]
-    return refusal(refused.message, CODES.get(refused.status, "refused"), refused.status, **more)
+    code = SIGN_IN_AGAIN if refused.sign_in else CODES.get(refused.status, "refused")
+    return refusal(refused.message, code, refused.status, **more)
 
 
 def _summary(outcome: flow.Outcome) -> dict:
@@ -211,7 +214,7 @@ def do_cancel(request: HttpRequest, run: TestRun) -> Answer:
         return refusal(ENDED, "ended", 409, run=shapes.RunDetailSerializer(run).data)
     if not done.ok:
         code = {403: "forbidden", 409: "cannot_cancel", 502: "not_sent"}[done.status]
-        return refusal(done.message, code, done.status)
+        return refusal(done.message, SIGN_IN_AGAIN if done.sign_in else code, done.status)
     run.refresh_from_db()
     return 200, shapes.RunDetailSerializer(run).data
 

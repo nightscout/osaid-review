@@ -108,8 +108,8 @@ GitHub is how the person signs in.
 
 Nothing more than before. osaid-review signs people in with its GitHub App (App A), which asks for
 no OAuth scopes: the user token carries the App's own permissions, and it is used only for the
-access check, kept encrypted in the browser's session for at most 8 hours, and never kept for an
-MCP connection.
+access check, kept encrypted for as long as the browser's session (7 days at most), and never kept
+for an MCP connection.
 
 ## Protocol
 

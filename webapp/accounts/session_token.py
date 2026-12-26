@@ -1,10 +1,10 @@
-"""The person's GitHub token, kept encrypted in their session. This is the only module that
-reads or writes it.
+"""The GitHub token of a person's sign-in, kept encrypted in their session. This is the only module
+that reads or writes it there.
 
-D12: at most 8 hours (the token's own life, if shorter), never refreshed, gone at sign-out. It
-is used for one thing, the permission rule, which asks through `accounts.access.user_token`. It
-is never logged, never put in a run's inputs or driver_state, and never passed to a driver or
-an adapter.
+D12: at most 8 hours (the token's own life, if shorter), gone at sign-out. The session outlives it
+(`limit_session`), and accounts.renewal has a new one from GitHub for as long. It is used for one
+thing, the permission rule, which asks through `accounts.access.user_token`. It is never logged,
+never put in a run's inputs or driver_state, and never passed to a driver or an adapter.
 
 The session holds the Fernet ciphertext (SESSION_TOKEN_KEY) and when the token expires; the
 raw token is never in session data, so a leaked session row or backup does not leak it.
@@ -18,6 +18,7 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
+from django.contrib.sessions.backends.base import SessionBase
 from django.core.exceptions import ImproperlyConfigured
 
 logger = logging.getLogger(__name__)
@@ -49,10 +50,8 @@ def now() -> float:
 
 
 def expiry_for(token_expires_at: datetime | None) -> datetime:
-    """When the session must end: with the token, and in any case within 8 hours (also within
-    SESSION_COOKIE_AGE, which is itself 8 hours unless set shorter)."""
-    longest = min(MAX_LIFETIME_SECONDS, int(getattr(settings, "SESSION_COOKIE_AGE", 10**9)))
-    limit = datetime.fromtimestamp(now(), UTC) + timedelta(seconds=longest)
+    """When the token stops being used: when GitHub says it expires, and within 8 hours."""
+    limit = datetime.fromtimestamp(now(), UTC) + timedelta(seconds=MAX_LIFETIME_SECONDS)
     if token_expires_at is None:
         return limit
     if token_expires_at.tzinfo is None:
@@ -61,16 +60,20 @@ def expiry_for(token_expires_at: datetime | None) -> datetime:
 
 
 def store(session: MutableMapping[str, Any], token: str, expires_at: datetime) -> None:
-    """Put the token, encrypted, in the session, and end the session when the token expires."""
+    """Put the token, encrypted, in the session."""
     session[SESSION_KEY] = {
         "v": 1,
         "token": fernet().encrypt(token.encode()).decode(),
         "expires_at": expires_at.timestamp(),
     }
-    set_expiry = getattr(session, "set_expiry", None)
-    if set_expiry is not None:
-        # A moment in time, not a number of seconds: a number would start again at every save
-        set_expiry(expires_at)
+
+
+def limit_session(session: SessionBase) -> None:
+    """End the session SESSION_COOKIE_AGE after this sign-in, however much it is used."""
+    # A moment in time, not a number of seconds: a number would start again at every save
+    session.set_expiry(
+        datetime.fromtimestamp(now(), UTC) + timedelta(seconds=settings.SESSION_COOKIE_AGE)
+    )
 
 
 def load(session: MutableMapping[str, Any] | None) -> str | None:
