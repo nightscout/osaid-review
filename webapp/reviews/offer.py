@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest
+from django.utils import timezone
 
 from accounts.access import project_decisions
 from autofill import backends as model_backends
@@ -120,6 +121,8 @@ def request(
         "tier": "",
         "pid": None,
         "host": "",
+        "attempts": 0,
+        "lease_until": None,
         "started_at": None,
         "finished_at": None,
         "comment_url": "",
@@ -133,7 +136,10 @@ def request(
             if not made:
                 if review.status not in (FAILED, SKIPPED):
                     return Asked(review)  # asked for meanwhile
-                AgenticReview.objects.filter(pk=review.pk).update(**fields)
+                # Asked for now: it waits, and counts towards the day's limit, from now on
+                AgenticReview.objects.filter(pk=review.pk).update(
+                    created_at=timezone.now(), **fields
+                )
                 review.refresh_from_db()
     except IntegrityError:  # another request made it first
         return Asked(AgenticReview.objects.get(pull=pr, head_sha=pr.head_sha))

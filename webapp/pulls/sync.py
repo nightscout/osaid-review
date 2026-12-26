@@ -73,8 +73,8 @@ def _executor() -> ThreadPoolExecutor:
 
 @dataclass(frozen=True)
 class _Read:
-    """What one repository's reads came back with. `page` and `error` are the open list's (one of
-    them is set); `facts` is None when they could not be read."""
+    """What one repository's reads came back with. `page` is None when the open list could not be
+    read, and `facts` when they could not be or did not need to be; `error` says why not."""
 
     page: PullPage | None = None
     error: GitHubError | None = None
@@ -306,12 +306,13 @@ def press_refresh(repos: Iterable[str], *, gateway: Gateway | None = None) -> da
 
 def refresh_changed(
     rows: Iterable[Repository], facts: set[int], *, gateway: Gateway | None = None
-) -> None:
+) -> set[int]:
     """Read these repositories now, however fresh: GitHub said their pull requests changed
     (pulls.events). The facts of those in `facts` (row ids) are read even if the list is as it
-    was, which a finished check leaves it. Not a press of Refresh, so it holds none back."""
+    was, which a finished check leaves it. Not a press of Refresh, so it holds none back. Returns
+    the row ids GitHub did not answer for."""
     changed = {row.pk: row for row in rows}
-    _read(changed, set(), gateway, changed=set(changed), facts=facts)
+    return _read(changed, set(), gateway, changed=set(changed), facts=facts)
 
 
 def _rows(names: list[str]) -> dict[int, Repository]:
@@ -328,11 +329,11 @@ def _read(
     *,
     changed: Set[int] = frozenset(),
     facts: Set[int] = frozenset(),
-) -> None:
+) -> set[int]:
     """Read the repositories that are stale, `forced` or `changed` (row ids), each under the name
     it has now, and save what came back. A forced one is marked refreshed before it is read, so
     that a press meanwhile is held back. The facts are read when they may have changed, and
-    always for a forced one and those in `facts`."""
+    always for a forced one and those in `facts`. Returns the ids of those not read whole."""
     etags: dict[int, str | None] = {}
     for pk, row in rows.items():
         if pk in forced:
@@ -341,7 +342,7 @@ def _read(
         if pk in forced or pk in changed or is_stale(row):
             etags[pk] = row.etag or None
     if not etags:
-        return
+        return set()
     gateway = gateway or get_gateway()
     saved = _saved(etags)
     names = {pk: rows[pk].full_name for pk in etags}  # the reads touch no database
@@ -357,8 +358,8 @@ def _read(
             return _Read(page=page)
         try:
             return _Read(page=page, facts=gateway.row_facts(names[pk], count))
-        except GitHubError:
-            return _Read(page=page)
+        except GitHubError as error:
+            return _Read(page=page, error=error)
 
     # The pool's threads count their calls and queries towards this request (osaid_review.timing)
     stats = timing.current()
@@ -381,6 +382,7 @@ def _read(
         row = _apply(row, result.page)
         if result.facts is not None:
             _save_facts(row, result.facts)
+    return {pk for pk, result in results if result.error is not None}
 
 
 @dataclass(frozen=True)

@@ -57,7 +57,7 @@ variable "database_max_cpu" {
 # --- Runtime --------------------------------------------------------------------
 
 variable "min_scale" {
-  description = "Web container instances kept running. 1 keeps one up (no cold start, and an autofill's process is not cut short by a scale-down); 0 scales to zero."
+  description = "Web container instances kept running. 1 keeps one up (no cold start, and the background syncs go on); 0 scales to zero."
   type        = number
   default     = 1
 }
@@ -93,15 +93,45 @@ variable "container_cpu_limit" {
 }
 
 variable "container_memory_limit" {
-  description = "Web container memory in MB: two gunicorn workers, and an autofill's manage.py process and claude command beside them."
+  description = "Web container memory in MB: two gunicorn workers."
   type        = number
   default     = 2048
 }
 
 variable "container_local_storage_limit" {
-  description = "Web container ephemeral disk in MB: each autofill unpacks the pull request's head commit under /data."
+  description = "Web container ephemeral disk in MB."
   type        = number
   default     = 4000
+}
+
+variable "worker_cpu_limit" {
+  description = "mvCPU of one worker container. Scaleway pairs 1120 mvCPU with 2048 MB."
+  type        = number
+  default     = 1120
+}
+
+variable "worker_memory_limit" {
+  description = "Memory of one worker container in MB: gunicorn, and one session's claude command or static tools beside it."
+  type        = number
+  default     = 2048
+}
+
+variable "worker_local_storage_limit" {
+  description = "Ephemeral disk of one worker container in MB: a session unpacks the pull request's head commit under /data."
+  type        = number
+  default     = 4000
+}
+
+variable "worker_max_scale" {
+  description = "Most worker containers at once, one session to each. 10 is as many messages as a Scaleway Queues trigger hands out at a time."
+  type        = number
+  default     = 10
+}
+
+variable "worker_timeout" {
+  description = "Worker request timeout in seconds. 3600 is Scaleway's most; an agentic review may take 27 minutes."
+  type        = number
+  default     = 3600
 }
 
 variable "log_level" {

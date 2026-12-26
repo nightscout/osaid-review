@@ -288,6 +288,8 @@ class GitHubEvent(models.Model):
     sha = models.CharField(max_length=64, blank=True, default="")  # the commit a check ran on
     received_at = models.DateTimeField()
     handled_at = models.DateTimeField(null=True, blank=True)  # empty: still waiting
+    # Whose read is under way, or failed a moment ago: nobody else's to read until then
+    taken_until = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "GitHub event"

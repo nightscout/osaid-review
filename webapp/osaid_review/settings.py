@@ -395,6 +395,28 @@ AUTOFILL_MODEL = env.str("AUTOFILL_MODEL", default="claude-opus-5-5")
 # Never written to a file or a log, and handed to the claude command alone
 CLAUDE_CODE_OAUTH_TOKEN = env.str("CLAUDE_CODE_OAUTH_TOKEN", default="")
 
+# Where asking for an autofill or an agentic review sends the message that starts a worker
+# container for it (tasks/wake.py). Empty, as locally: it runs in a process of this server's own.
+TASKS_WAKE_QUEUE_URL = env.str("TASKS_WAKE_QUEUE_URL", default="")
+TASKS_WAKE_SQS_ENDPOINT_URL = env.str(
+    "TASKS_WAKE_SQS_ENDPOINT_URL", default="https://sqs.mnq.fr-par.scaleway.com"
+)
+TASKS_WAKE_REGION = env.str("TASKS_WAKE_REGION", default="fr-par")
+TASKS_WAKE_ACCESS_KEY_ID = env.str("TASKS_WAKE_ACCESS_KEY_ID", default="")
+TASKS_WAKE_SECRET_ACCESS_KEY = env.str("TASKS_WAKE_SECRET_ACCESS_KEY", default="")
+# The worker container (deploy/entrypoint.sh worker) answers the queue's trigger and nothing else
+TASK_WORKER = env.bool("TASK_WORKER", default=False)
+if TASK_WORKER:
+    ROOT_URLCONF = "osaid_review.urls_worker"
+    # The trigger calls the private container by its name inside the cluster, over plain HTTP and
+    # signed in as nobody: the platform lets no one else reach it
+    ALLOWED_HOSTS = [*ALLOWED_HOSTS, ".svc.cluster.local"]
+    SECURE_REDIRECT_EXEMPT = [*SECURE_REDIRECT_EXEMPT, r"^_worker/run$"]
+    MIDDLEWARE = [m for m in MIDDLEWARE if not m.startswith("accounts.middleware.")]
+# The worker container's request timeout. No session starts so late in a request that the timeout
+# could cut it off
+TASK_TIMEOUT_SECONDS = env.int("TASK_TIMEOUT_SECONDS", default=1800)
+
 # Agentic review (reviews/, docs/agentic-review.md): an automated review of a pull request's head
 # commit that follows the os-aid-review-kit copy in REVIEW_KIT_DIR (its tier presets, its static
 # checks with its own rules, its review instructions and its record shape), with the same backend

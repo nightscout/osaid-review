@@ -6,9 +6,12 @@ gunicorn's post_worker_init starts the thread (deploy/gunicorn.conf.py), as it d
 request sync (pulls.background). Every interval it asks the driver of each queued or in-progress
 run whose saved answer is older than the interval (runs.sync.follow, oldest answer first), gives
 up on a run that never got past "starting" (stale.py), and collects the result of a run seen
-completed whose result was never collected (results.py). A run a page has just checked is not
-asked again, and a driver that cannot be reached is not asked again for a few seconds
-(sync.FAILED_CHECK_SECONDS): the saved state is left as it was, as on a page.
+completed whose result was never collected (results.py). A run a
+page has just checked is not asked again, and a driver that cannot be reached is not asked again
+for a few seconds (sync.FAILED_CHECK_SECONDS): the saved state is left as it was, as on a page.
+
+A pass also starts again the autofills and agentic reviews that a deploy or a crash interrupted
+(tasks.runner.sweep).
 
 Every worker of every container instance has a thread, and one pass at a time is enough: a pass
 takes a lease (a row in the database) and the others skip while it holds it, and a pass is
@@ -32,6 +35,7 @@ from django.utils import timezone
 
 from housekeeping.models import Fact
 from osaid_review import timing
+from tasks import runner as tasks
 
 from . import results, stale, sync
 from .models import COMPLETED, TestRun
@@ -153,6 +157,7 @@ def _pass() -> str:
     outcome, checked, failed = "failed", 0, 0
     with timing.work("runs_sync") as stats:
         try:
+            tasks.sweep_safely()
             stale.expire_all()  # a run that never got past "starting" is given up on
             limit = fresh_for()
             for run in due():

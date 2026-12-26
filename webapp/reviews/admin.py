@@ -46,7 +46,10 @@ class AgenticReviewAdmin(ReadOnlyAdmin):
                 )
             },
         ),
-        ("How it ran", {"fields": ("status", "tier", "backend", "model", "pid", "host", "error")}),
+        (
+            "How it ran",
+            {"fields": ("status", "attempts", "tier", "backend", "model", "pid", "host", "error")},
+        ),
         (
             "Comment on the pull request",
             {"fields": ("post_comment", "page_url", "comment_url", "comment_error")},

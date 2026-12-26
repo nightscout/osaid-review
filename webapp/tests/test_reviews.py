@@ -189,11 +189,11 @@ def test_the_task_command_runs_a_review_by_its_type(monkeypatch):
 def test_a_stale_review_fails_and_a_finished_one_keeps_its_result(monkeypatch):
     import socket
 
-    gone = make_review(status=tasks.RUNNING, pid=99, host=socket.gethostname())
+    gone = make_review(status=tasks.RUNNING, pid=99, host=socket.gethostname(), attempts=2)
     monkeypatch.setattr(tasks, "alive", lambda pid: False)
     tasks.expire_if_stale(gone, runner.STALE_AFTER, runner.STOPPED, tasks.alive)
     assert (gone.status, gone.error) == (tasks.FAILED, runner.STOPPED)
-    old = make_review(status=tasks.QUEUED, head_sha="e" * 40)
+    old = make_review(status=tasks.RUNNING, head_sha="e" * 40)
     AgenticReview.objects.filter(pk=old.pk).update(
         created_at=timezone.now() - runner.STALE_AFTER - timedelta(seconds=1)
     )
@@ -662,12 +662,20 @@ def test_end_to_end_offline_the_stand_in_reviews_and_the_tab_shows_it(local_clie
 def test_a_failed_review_can_be_asked_for_again(local_client, spawned):
     local_client.get(TAB)
     post(local_client, TAB, project="trio")
-    AgenticReview.objects.update(status=tasks.FAILED, error="It stopped before it finished.")
+    AgenticReview.objects.update(
+        status=tasks.FAILED,
+        error="It stopped before it finished.",
+        attempts=2,
+        created_at=timezone.now() - timedelta(days=2),
+    )
     html = body(local_client.get(TAB))
     assert "The review failed." in html and "Review again" in html
     post(local_client, TAB, project="trio")
     review = AgenticReview.objects.get()
     assert review.status == tasks.QUEUED and review.error == "" and len(spawned) == 2
+    # as new: it may be tried twice again, and has not waited since the first was asked for
+    assert review.attempts == 0 and timezone.now() - review.created_at < timedelta(minutes=1)
+    assert "Waiting to start" in body(local_client.get(TAB))
 
 
 # ---------------------------------------------------------------- auto-run
