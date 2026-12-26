@@ -9,13 +9,14 @@
         <label class="sr-only" for="list-q">Filter pull requests</label>
         <input type="search" id="list-q" name="q" form="pr-filters" value="{{ filters.q }}" placeholder="Filter by title, repo, author&hellip;" autocomplete="off" enterkeyhint="search" data-list-search>
         <kbd class="list-search-key" aria-hidden="true">/</kbd>
+        <span class="sr-only" role="status" data-list-status></span>
       </div>
     </div>
     <div class="pr-tabbar">
 {% include "hometabs/_tabbar.html" with tabs_next=request.get_full_path %}
       <form method="post" class="list-refresh">
         {% csrf_token %}
-        <span class="muted">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>
+        <span class="muted" data-list-part="updated">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>
       </form>
     </div>
     <form method="get" class="toolbar" id="pr-filters" data-autosubmit>
@@ -55,15 +56,17 @@
           </label>
 {% if filters.ascending %}
           <input type="hidden" name="dir" value="asc">
-          <a class="tool-dir" href="{{ dir_url }}" title="Oldest first. Press for newest first"><span aria-hidden="true">&uarr;</span><span class="sr-only">Oldest first. Press for newest first</span></a>
+          <a data-list-part="direction" class="tool-dir" href="{{ dir_url }}" title="Oldest first. Press for newest first"><span aria-hidden="true">&uarr;</span><span class="sr-only">Oldest first. Press for newest first</span></a>
 {% else %}
-          <a class="tool-dir" href="{{ dir_url }}" title="Newest first. Press for oldest first"><span aria-hidden="true">&darr;</span><span class="sr-only">Newest first. Press for oldest first</span></a>
+          <a data-list-part="direction" class="tool-dir" href="{{ dir_url }}" title="Newest first. Press for oldest first"><span aria-hidden="true">&darr;</span><span class="sr-only">Newest first. Press for oldest first</span></a>
 {% endif %}
         </span>
       </div>
       <noscript><button type="submit" class="btn quiet">Apply</button></noscript>
     </form>
   </div>
+  <div class="list-results" data-list-part="results" data-count="{% if page %}{{ page.paginator.count }}{% else %}{{ rows|length }}{% endif %}">
+  <p class="banner warn" role="alert" hidden data-list-failed>The list could not be updated. Press Enter in the filter box to try again.</p>
 {% if notice %}
   <p class="banner warn" role="status">{{ notice }}</p>
 {% endif %}
@@ -132,4 +135,5 @@
 {% elif empty %}
   <p class="banner">{{ empty }}</p>
 {% endif %}
+  </div>
 {% endblock %}

@@ -901,3 +901,17 @@ def test_grouped_by_project_a_shared_pull_request_is_under_each_project(
         part.split("#9004")[0].rsplit('<a href="', 1)[1] for part in html.split("</h2>")[1:3]
     )
     assert "project=trio" in trio and "project=loop" in loop
+
+
+def test_the_filter_box_has_the_parts_app_js_swaps_as_someone_types(local_client, spy):
+    """app.js fetches the filtered page and puts in its parts marked data-list-part, so a page with
+    no match needs them as much as one with rows."""
+    for path in ("/all/", "/all/?group=repo", "/all/?q=nothing-is-called-this"):
+        html = page(local_client, path)
+        parts = re.findall(r'data-list-part="(\w+)"', html)
+        assert parts == ["updated", "direction", "results"], path
+        count = re.search(r'data-list-part="results" data-count="(\d+)"', html)[1]
+        assert int(count) == len(numbers(html)), path
+        results = html.split('data-list-part="results"')[1]
+        assert "hidden data-list-failed" in results and "data-list-search" not in results
+    assert "data-list-status" in html  # says how many are left

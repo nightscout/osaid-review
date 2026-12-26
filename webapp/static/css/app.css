@@ -863,6 +863,9 @@ body:has(.list-search) .app-search-key { display: none; }
   .list-search-key { display: none; }
 }
 .list-refresh { margin: 0 0 0 auto; font-size: 13.5px; }
+/* What the filter box swaps as someone types; dimmed only when the answer is slow */
+.list-results { display: flex; flex-direction: column; gap: 22px; transition: opacity 0.15s; }
+.list-results[aria-busy="true"] { opacity: 0.55; transition-delay: 0.3s; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 4px 0 0; }
 .toolbar-end { display: flex; flex-wrap: wrap; gap: 8px; }
 .toolbar .chip-toggle { height: 32px; padding: 0 12px; border-radius: 6px; font-size: 13.5px; }

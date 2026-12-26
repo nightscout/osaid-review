@@ -651,33 +651,94 @@ document.querySelectorAll("[data-commit-pick]").forEach((menu) => {
   });
 });
 
-// The pull request lists' filter box narrows the list as the person types: the form is sent a
-// moment after the last key (Enter sends it at once), and the box is given the focus back, with
-// the cursor at the end, when the filtered page has loaded. Without JavaScript, Enter does it.
+// The pull request lists' filter box narrows the list as the person types: a moment after the last
+// key (Enter: at once) the filtered page is fetched and only its parts marked data-list-part are
+// swapped in, so the box keeps its focus and cursor. The address is replaced, not added to, so Back
+// leaves the list instead of undoing the typing. An answer that is not a list (signed out, an
+// error) sends the form instead, as Enter does without JavaScript.
 const listSearch = document.querySelector("input[data-list-search]");
 if (listSearch && listSearch.form) {
-  const KEEP_FOCUS = "list-search-focus";
+  const form = listSearch.form;
+  const here = () => window.location.pathname + window.location.search;
   let sent = listSearch.value;
+  let shown = here();
   let timer = null;
+  let asking = null;
+  const stop = () => {
+    window.clearTimeout(timer);
+    if (asking) asking.abort();
+  };
+
+  const swap = (page, url) => {
+    document.querySelectorAll("[data-list-part]").forEach((part) => {
+      const fresh = page.querySelector(`[data-list-part="${part.dataset.listPart}"]`);
+      if (fresh) part.replaceWith(document.adoptNode(fresh));
+    });
+    document.querySelector("main").className = page.querySelector("main").className;
+    if (url !== here()) window.history.replaceState(window.history.state, "", url);
+    shown = url;
+    // The forms that come back to this page (the tab bar's) come back to it as filtered now
+    document.querySelectorAll("input[name=next]").forEach((input) => { input.value = url; });
+    const bar = document.querySelector("[data-tabbar]");
+    if (bar) bar.dataset.next = url;
+    const count = document.querySelector("[data-count]").dataset.count;
+    document.querySelector("[data-list-status]").textContent =
+      `${count} pull request${count === "1" ? "" : "s"}`;
+    groupedList();
+  };
+
+  const load = async (url) => {
+    stop();
+    asking = new AbortController(); // an older answer never lands on a newer one
+    const { signal } = asking;
+    const results = document.querySelector("[data-list-part=results]");
+    results.setAttribute("aria-busy", "true");
+    let response;
+    let text;
+    try {
+      response = await fetch(url, {
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "fetch" },
+        signal,
+      });
+      text = await response.text();
+    } catch (error) {
+      if (signal.aborted) return;
+      // offline, or on the way to another page: keep the list, and let Enter ask again
+      sent = null;
+      results.removeAttribute("aria-busy");
+      results.querySelector("[data-list-failed]").hidden = false;
+      return;
+    }
+    const page = new DOMParser().parseFromString(text, "text/html");
+    if (response.ok && page.querySelector("[data-list-part=results]")) swap(page, url);
+    else form.requestSubmit();
+  };
+
   const send = () => {
     window.clearTimeout(timer);
     if (listSearch.value === sent) return;
     sent = listSearch.value;
-    try { sessionStorage.setItem(KEEP_FOCUS, "1"); } catch (e) { /* the box just loses focus */ }
-    listSearch.form.requestSubmit();
+    load(`${window.location.pathname}?${new URLSearchParams(new FormData(form))}`);
   };
   listSearch.addEventListener("input", () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(send, 350);
   });
   listSearch.addEventListener("search", send); // the browser's own clear button
-  try {
-    if (sessionStorage.getItem(KEEP_FOCUS)) {
-      sessionStorage.removeItem(KEEP_FOCUS);
-      listSearch.focus();
-      listSearch.setSelectionRange(listSearch.value.length, listSearch.value.length);
-    }
-  } catch (e) { /* storage refused */ }
+  listSearch.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    send();
+  });
+  form.addEventListener("submit", stop); // a filter menu loads the page, with these words in it
+  // Back to an entry a group's link added before the typing: same document, other words
+  window.addEventListener("popstate", () => {
+    if (here() === shown) return;
+    listSearch.value = new URLSearchParams(window.location.search).get("q") || "";
+    sent = listSearch.value;
+    load(here());
+  });
 }
 
 // "/" focuses the search, unless the person is already typing somewhere: the pull request lists'
@@ -699,8 +760,14 @@ document.addEventListener("keydown", (event) => {
 // the list, Jump to, the keys [ and ] (previous and next group) and x (fold or open the group in
 // view), and the groups someone folded kept for the next visit (per list and kind of grouping, in
 // this browser). Without JavaScript every group is open and the list of groups is plain links.
-const grouped = document.querySelector("[data-prgrouped]");
-if (grouped) {
+// Called again when the filter box swaps the list, which lets go of the old one's listeners.
+let groupedListEnd = null;
+function groupedList() {
+  if (groupedListEnd) groupedListEnd.abort();
+  const grouped = document.querySelector("[data-prgrouped]");
+  if (!grouped) return;
+  groupedListEnd = new AbortController();
+  const { signal } = groupedListEnd;
   const root = document.documentElement;
   const head = document.querySelector(".app-head");
   const index = grouped.querySelector("[data-prindex]");
@@ -824,22 +891,25 @@ if (grouped) {
     }
     const next = boxes[event.key === "]" ? Math.min(i + 1, boxes.length - 1) : Math.max(i - 1, 0)];
     show(next, true);
-  });
+  }, { signal });
 
-  new ResizeObserver(() => { measure(); later(); }).observe(index);
-  if (head) new ResizeObserver(measure).observe(head);
-  window.addEventListener("scroll", later, { passive: true });
+  const sizes = new ResizeObserver(() => { measure(); later(); });
+  sizes.observe(index);
+  if (head) sizes.observe(head);
+  signal.addEventListener("abort", () => sizes.disconnect());
+  window.addEventListener("scroll", later, { passive: true, signal });
   const letGo = () => { if (pinned) { pinned = null; later(); } };
-  window.addEventListener("wheel", letGo, { passive: true });
-  window.addEventListener("touchmove", letGo, { passive: true });
+  window.addEventListener("wheel", letGo, { passive: true, signal });
+  window.addEventListener("touchmove", letGo, { passive: true, signal });
   document.addEventListener("keydown", (event) => {
     if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) letGo();
-  });
-  window.addEventListener("resize", later);
+  }, { signal });
+  window.addEventListener("resize", later, { signal });
   boxes.forEach((box) => { box.addEventListener("toggle", later); });
   measure();
   mark();
 }
+groupedList();
 
 // The text, with each place a typed word matches wrapped in <mark> (built as nodes, never markup)
 const comboMarked = (text, words) => {
