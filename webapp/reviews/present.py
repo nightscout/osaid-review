@@ -81,7 +81,7 @@ def findings(found: list[dict], pr_path: str) -> list[dict[str, Any]]:
                 "folder": folder,
                 "name": name,
                 "line": item.get("line") or "",
-                "href": f"{pr_path}files/#{file_anchor(path)}" if path else "",
+                "href": f"{pr_path}files/#{file_anchor(path)}" if path and pr_path else "",
             }
         )
     return shown
@@ -106,6 +106,15 @@ def checks(entries: list[dict]) -> list[dict[str, Any]]:
             }
         )
     return shown
+
+
+def detail_for_anyone(check: dict[str, Any]) -> str:
+    """A check's detail (of a record's, or as `checks` shows it), for people outside the app: a tool
+    that broke may have said why in its own words, about this server."""
+    failed = STATES.get(str(check.get("result") or "").lower()) == "bad"
+    if failed and not check.get("found") and not check.get("ci"):
+        return "it did not pass, and named nothing"
+    return str(check.get("detail") or "")
 
 
 def file_groups(files: list[dict]) -> list[dict[str, Any]]:

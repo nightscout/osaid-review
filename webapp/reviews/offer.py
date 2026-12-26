@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from accounts.access import project_decisions
 from autofill import backends as model_backends
+from publicruns import autocomment
 from pulls.text import clock_time
 from runs.models import AuditEvent
 from runs.start import audit
@@ -112,7 +113,13 @@ def request(
         "requested_login": login,
         "backend": backend,
         "model": model_backends.model_for(backend),
-        "post_comment": bool(post_comment and comment.allowed(project_key)),
+        # where the bot comments on every review, there is nothing more to ask for
+        "post_comment": bool(
+            post_comment
+            and comment.allowed(project_key)
+            and not autocomment.offered(pr, project_key)
+        ),
+        "comment_due": False,
         "page_url": http.build_absolute_uri(f"{pr.path}review/")[:500],
         "error": "",
         "trace": [],
@@ -151,6 +158,7 @@ def request(
         inputs={"head_sha": pr.head_sha, "post_comment": review.post_comment},
         detail=f"agentic review {review.pk}",
     )
+    autocomment.ask(http, review)
     runner.spawn(review)
     return Asked(review)
 
@@ -175,6 +183,7 @@ def for_rail(request: HttpRequest, pr, resolution, context_project: str, current
         "project_key": project_key,
         "button": open_to_ask and not refused,
         "refused": refused if open_to_ask else "",
+        "status_comment": open_to_ask and not refused and autocomment.offered(pr, project_key),
         "blocked": used_up(request.user) if open_to_ask and not refused else "",
         "earlier": earlier,
     }

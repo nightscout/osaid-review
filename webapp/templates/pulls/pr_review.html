@@ -35,85 +35,9 @@
 {% endif %}
       </section>
 
-      <section class="rv-section" aria-labelledby="findings-title">
-        <h3 class="rv-h" id="findings-title">Findings</h3>
-{% if shown.findings %}
-        <ul class="rv-findings">
-{% for finding in shown.findings %}
-          <li class="rv-finding rv-{{ finding.label|slugify }}">
-            <div class="rv-finding-head">
-              <span class="rv-label">{{ finding.label|capfirst }}</span>
-{% if finding.path %}
-              <a class="rv-where" href="{{ finding.href }}" title="{{ finding.path }}{% if finding.line %}, line {{ finding.line }}{% endif %}"><span class="rv-folder">{{ finding.folder }}</span><span class="rv-file">{{ finding.name }}</span>{% if finding.line %}<span class="rv-line">:{{ finding.line }}</span>{% endif %}</a>
-{% endif %}
-            </div>
-            <p class="rv-finding-summary">{{ finding.summary }}</p>
-{% if finding.scenario %}
-            <p class="rv-finding-scenario"><span class="rv-sub">What could go wrong:</span> {{ finding.scenario }}</p>
-{% endif %}
-          </li>
-{% endfor %}
-        </ul>
-{% else %}
-        <p class="rv-empty">The reviewer found nothing to raise.</p>
-{% endif %}
-      </section>
+{% include "pulls/_review_record.html" %}
 
-      <section class="rv-section" aria-labelledby="checks-title">
-        <h3 class="rv-h" id="checks-title">Checks</h3>
-        <ul class="rv-checks">
-{% for check in shown.checks %}
-          <li class="rv-check rv-{{ check.state }}">
-            <span class="rv-check-mark" aria-hidden="true"></span>
-            <div class="rv-check-body">
-              <p class="rv-check-name">{{ check.what }}{% if check.tool %} <span class="rv-tool">{{ check.tool }}</span>{% endif %}</p>
-{% if check.detail %}
-              <p class="rv-check-detail">{{ check.detail }}</p>
-{% endif %}
-{% if check.found or check.ci %}
-              <ul class="rv-check-items">
-{% for found in check.found %}
-                <li><span class="rv-where-text">{{ found.path }}:{{ found.line }}</span> {{ found.rule }}</li>
-{% endfor %}
-{% for item in check.ci %}
-                <li>{{ item.outcome|capfirst }}: {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">{{ item.name }} ↗</a>{% else %}{{ item.name }}{% endif %}</li>
-{% endfor %}
-              </ul>
-{% endif %}
-            </div>
-            <span class="rv-check-result">{{ check.result|capfirst }}</span>
-          </li>
-{% endfor %}
-        </ul>
-      </section>
-
-      <section class="rv-section" aria-labelledby="files-title">
-        <details class="rv-files"{% if shown.file_count <= 30 %} open{% endif %}>
-          <summary><h3 class="rv-h" id="files-title">Files reviewed <span class="rv-count">{{ shown.file_count }}</span></h3></summary>
-{% for group in shown.file_groups %}
-          <div class="rv-tiergroup rv-tier-{{ group.tier }}">
-            <p class="rv-tiergroup-head"><span class="rv-tierdot" aria-hidden="true"></span>{{ group.tier|capfirst }} tier <span class="rv-count">{{ group.count }} file{{ group.count|pluralize }}</span></p>
-{% if group.reason %}
-            <p class="rv-reason">{{ group.reason|capfirst }}.</p>
-{% endif %}
-{% for block in group.folders %}
-            <div class="rv-folderblock">
-{% if block.folder %}
-              <p class="rv-folder-name">{{ block.folder }}</p>
-{% endif %}
-              <ul class="rv-filelist">
-{% for file in block.files %}
-                <li><span class="rv-file">{{ file.name }}</span>{% if file.reason %} <span class="rv-reason-inline">{{ file.reason }}</span>{% endif %}</li>
-{% endfor %}
-              </ul>
-            </div>
-{% endfor %}
-          </div>
-{% endfor %}
-        </details>
-      </section>
-
-      <p class="rv-about">This review follows os-aid-review-kit: the changed files tiered by {{ record.preset }}, the kit's static checks, and a model reading the change with fresh context. It never runs the pull request's code. <a href="{{ pr.path }}review/{{ review.pk }}/record.md">Download the kit's record</a></p>
+      <p class="rv-about">This review follows os-aid-review-kit: the changed files tiered by {{ record.preset }}, the kit's static checks, and a model reading the change with fresh context. It never runs the pull request's code. <a href="{{ pr.path }}review/{{ review.pk }}/record.md">Download the kit's record</a>{% if public %} · <a href="{{ review.public_path }}" target="_blank">Public page ↗</a>{% endif %}</p>
 {% endwith %}
 {% else %}
       <section class="stack-s" aria-labelledby="review-title">
@@ -152,7 +76,9 @@
         <form method="post" action="{{ pr.path }}review/" class="stack-s">
           {% csrf_token %}
           <input type="hidden" name="project" value="{{ project_key }}">
-{% if comment_allowed %}
+{% if status_comment %}
+          <p class="muted">When it ends, the bot comments on the pull request with the findings, naming you and linking the review for anyone to open.</p>
+{% elif comment_allowed %}
           <label><input type="checkbox" name="post_comment"> Also post it on the pull request (the app posts it, marked as automated)</label>
 {% endif %}
 {% if blocked %}

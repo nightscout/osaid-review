@@ -40,12 +40,16 @@ as `data:` URIs, no scripts, no external requests. They will not run or load.
 
 A project with `[projects.<key>.run_comments] post = true` offers **Post on the pull request**
 on a finished, successful run whose comment is shown, to a person who may start that project's
-tests (GitHub is asked again before it posts). The bot App posts it once, with three changes:
-@mentions are broken; images are left out, keeping their captions, unless the pull request's
-account is in `inline_images` (screenshots a test uploads to a private repository show as broken
-images to everyone else); and a closing line names who asked for it and links the run. The run's
-page then links the comment. Every post and refusal is in the audit log, as `run_comment` and
-`comment_refused`.
+tests (GitHub is asked again before it posts). The bot App posts it once, in
+[the form all its comments about runs have](public-runs.md#the-comment): a line with who started the
+test and the verdict, and this text folded under it. In the text, @mentions are broken, a tag that
+would end the fold early is defused, and images are left out, keeping their captions, unless the pull
+request's account is in `inline_images` (screenshots a test uploads to a private repository show as
+broken images to everyone else). The run's page then links the comment. Every post and refusal is in
+the audit log, as `run_comment` and `comment_refused`.
+
+Where the project has `[projects.<key>.status_comments] post = true`, the bot posts it by itself when
+the test ends, and the button is left for runs without a comment.
 
 ## Writing it from GitHub Actions
 

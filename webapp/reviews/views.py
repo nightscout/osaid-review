@@ -14,6 +14,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts import repo_access
 from github import GitHubUnavailable, get_gateway
+from publicruns import autocomment
+from publicruns.access import is_public
 from pulls import lookup
 from pulls.pr_views import _context_project, base_context, follows_renames, rail_context
 from pulls.prdata import PullData
@@ -46,6 +48,7 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
             **rail_context(request, pr, data, context),
             "review": current,
             "shown": present.page(current, pr.path) if current and current.record else None,
+            "public": bool(current and current.record) and is_public(current),
             # what a review of this head does, until there is one to show
             "plan": None
             if current and current.record
@@ -56,6 +59,7 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
             "refused": refused,
             "blocked": offer.used_up(request.user) if not refused else "",
             "comment_allowed": comment.allowed(project_key),
+            "status_comment": not refused and autocomment.offered(pr, project_key),
             "error": error,
         }
     )

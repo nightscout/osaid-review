@@ -96,6 +96,26 @@ def status_line(run: TestRun) -> str:
     return ""
 
 
+def stopped_text(run: TestRun) -> str:
+    """What stopped a run that ended without finishing, in plain words."""
+    if run.conclusion == "cancelled":
+        who = f" by {run.cancelled_by_login}" if run.cancelled_by_login else ""
+        return f"Cancelled{who}. What it had done was discarded, so there is no result."
+    if run.conclusion == "timed_out":
+        step = run.failed_step
+        return (
+            f'The run timed out at the step "{step}". There is no verdict.'
+            if step
+            else "The run timed out. There is no verdict."
+        )
+    step = run.failed_step
+    return (
+        f'The run failed at the step "{step}". There is no verdict.'
+        if step
+        else "The run failed. There is no verdict."
+    )
+
+
 def checked_seconds(run: TestRun) -> int | None:
     if run.synced_at is None:
         return None

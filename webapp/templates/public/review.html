@@ -1,0 +1,45 @@
+{% extends "public/base.html" %}
+{% load run_tags %}
+{% block refresh %}{% if run.is_pending %}  <meta http-equiv="refresh" content="30">
+{% endif %}{% endblock %}
+{% block content %}
+  <div class="run-head">
+    <div class="pr-pin-titlerow">
+      <h1 class="m-h1">{{ name }} of {{ pr.repo }} <span class="muted mono">#{{ pr.number }}</span></h1>
+      <span class="run-links"><a class="run-log" href="{{ pr.github_url }}" rel="noopener noreferrer">Pull request on GitHub ↗</a></span>
+    </div>
+    <p>{{ pr.title }}</p>
+    <div class="facts">
+      <span>commit&nbsp;<a class="mono" href="https://github.com/{{ pr.repo }}/commit/{{ run.head_sha }}" rel="noopener noreferrer">{{ run.short_sha }}</a></span>
+      <span>{% if run.trigger == "auto" %}started automatically{% else %}started by {{ run.requested_login }}{% endif %}</span>
+      <span>{{ run.created_at|ago }}</span>
+    </div>
+  </div>
+
+{% if shown %}
+{% with record=run.record %}
+  <section class="rv-verdict rv-tier-{{ record.tier }}" aria-labelledby="review-title">
+    <div class="rv-verdict-top">
+      <h2 class="rv-headline" id="review-title">{{ shown.headline }}</h2>
+      <div class="rv-gauge" role="img" aria-label="{{ record.tier|capfirst }} tier, of low, medium and high">
+{% for step in shown.tiers %}
+        <span class="rv-seg{% if step.reached %} is-reached{% endif %}{% if step.current %} is-current{% endif %}" aria-hidden="true">{{ step.name|capfirst }}</span>
+{% endfor %}
+      </div>
+    </div>
+{% if record.summary %}
+    <p class="rv-summary">{{ record.summary }}</p>
+{% endif %}
+    <p class="rv-meta">Reviewed {{ run.finished_at|ago }} by {{ record.reviewer }}. <strong>It is advice, not an approval.</strong> Human review: {{ record.human_review.status }}.</p>
+  </section>
+
+{% include "pulls/_review_record.html" %}
+{% endwith %}
+{% elif run.is_pending %}
+  <p class="banner" role="status">{% if run.is_waiting %}Waiting to start.{% else %}Reviewing.{% endif %}</p>
+{% elif run.status == "failed" %}
+  <p class="banner warn" role="status">The review failed.</p>
+{% else %}
+  <p class="banner" role="status">This commit was not reviewed.</p>
+{% endif %}
+{% endblock %}

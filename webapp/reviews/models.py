@@ -12,6 +12,7 @@ that is always pending here: the app never signs one off.
 from django.conf import settings
 from django.db import models
 
+from publicruns.fields import PublicRun
 from tasks import runner as tasks
 from tasks.runner import FAILED, PENDING, QUEUED, RUNNING, SUCCEEDED
 
@@ -22,7 +23,7 @@ BUTTON = "button"
 AUTO = "auto"
 
 
-class AgenticReview(models.Model):
+class AgenticReview(PublicRun):
     pull = models.ForeignKey(
         "pulls.PullRequest", on_delete=models.CASCADE, related_name="agentic_reviews"
     )

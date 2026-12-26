@@ -7,8 +7,8 @@ nothing else that writes, and is installed on the accounts whose pull requests i
 Which installation covers a repository is what housekeeping last found, as for App A.
 
 Every caller posts text the app wrote or a test strategy left behind, never a person's own
-words, and only after a person asked for it. Nothing here retries: a refusal is said where the
-comment was asked for, and the caller saves it.
+words, and only about something a person asked for. Nothing here retries: a refusal is said where
+the comment was asked for, and the caller saves it.
 """
 
 import logging
@@ -31,6 +31,7 @@ NOT_INSTALLED = (
 )
 REFUSED = "GitHub refused the comment: the bot GitHub App needs Pull requests: Read and write."
 UNREACHABLE = "GitHub could not be reached to post the comment."
+LIMITED = "GitHub asked the bot to wait before it comments again."
 FAILED = "The comment could not be posted."
 
 
@@ -62,6 +63,14 @@ def quiet(text: str) -> str:
     return str(text).replace("@", "@​")
 
 
+def _limited(response) -> bool:
+    """Whether the refusal is a rate limit, which passes. Nothing was posted."""
+    headers = getattr(response, "headers", {})
+    return response.status_code in (403, 429) and (
+        "Retry-After" in headers or headers.get("X-RateLimit-Remaining") == "0"
+    )
+
+
 def post(repo: str, number: int, body: str) -> Posted:
     """Comment on pull request `number` of `repo` as the bot. Never raises."""
     if getattr(settings, "LOCAL_MODE", None):
@@ -82,6 +91,8 @@ def post(repo: str, number: int, body: str) -> Posted:
         )
         if response.status_code == 201:
             return Posted(url=str(response.json().get("html_url", ""))[:500])
+        if _limited(response):
+            return Posted(error=LIMITED)
         if response.status_code in (401, 403, 404):
             return Posted(error=REFUSED)
         return Posted(error=f"GitHub answered {response.status_code} to the comment.")

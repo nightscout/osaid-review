@@ -22,6 +22,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import repo_access
 from accounts.access import start_projects
 from github import GitHubUnavailable, get_gateway
+from publicruns import autocomment
+from publicruns.access import is_public
 from pulls import lookup, text
 from pulls.pr_views import manual_url, render_test_form
 from pulls.prdata import PullData
@@ -94,6 +96,7 @@ def _confirm_page(
             "real_run_elsewhere": live and not here,
             "runs_here_for_real": live and here,
             "token_account": execution.token_account() if live and not here else None,
+            "status_comment": autocomment.test_notice(pr, prepared.project.key, strategy.key),
             "back_url": f"{pr.path}test/",
             "start_url": f"{pr.path}test/start/",
         },
@@ -209,26 +212,6 @@ def start(request: HttpRequest, owner: str, repo: str, number: str) -> HttpRespo
     return _not_started(request, outcome, post)
 
 
-def _stopped_text(run: TestRun) -> str:
-    """What stopped a run that ended without finishing, in plain words."""
-    if run.conclusion == "cancelled":
-        who = f" by {run.cancelled_by_login}" if run.cancelled_by_login else ""
-        return f"Cancelled{who}. What it had done was discarded, so there is no result."
-    if run.conclusion == "timed_out":
-        step = run.failed_step
-        return (
-            f'The run timed out at the step "{step}". There is no verdict.'
-            if step
-            else "The run timed out. There is no verdict."
-        )
-    step = run.failed_step
-    return (
-        f'The run failed at the step "{step}". There is no verdict.'
-        if step
-        else "The run failed. There is no verdict."
-    )
-
-
 def _can_cancel(request: HttpRequest, run: TestRun) -> bool:
     """Cancel is offered to the person who started the run, while it is active, when the strategy
     can cancel. The server checks all of it again, and the person's access, on the POST."""
@@ -258,6 +241,7 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "title": f"Test of {repo_names.display(run.pull.repo)} #{run.pull.number}",
         "run": run,
         "pr_url": f"{run.pull.path}?project={run.project_key}",
+        "public": is_public(run),
         "ago": text.ago(run.created_at),
         # only a run the stand-in played is marked: a real run started from local mode is not
         "stand_in_note": execution.STAND_IN_NOTE if run.stand_in else None,
@@ -265,7 +249,7 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "provides": run.provides,
         "tested": results.tested_commit(run),
         "pr_commits": _pull_commits(run),
-        "stopped": _stopped_text(run) if run.state == "completed" else "",
+        "stopped": progress.stopped_text(run) if run.state == "completed" else "",
         "can_cancel": _can_cancel(request, run),
         "retired": not _strategy_exists(run),
         # a comment written for a verdict that could not be read would contradict the page
@@ -327,7 +311,8 @@ def run_comment(request: HttpRequest, run_id: int) -> HttpResponse:
     """Post the run's comment on its pull request as the bot App (runs/comment.py). For people
     who may start the project's tests, asked of GitHub now; posted once."""
     run = get_object_or_404(TestRun.objects.select_related("pull__repository"), pk=run_id)
-    done = comment.post(request, run, request.build_absolute_uri(run.path))
+    page = run.public_path if is_public(run) else run.path
+    done = comment.post(request, run, request.build_absolute_uri(page))
     if done.ok:
         return HttpResponseRedirect(run.path + "#comment")
     if done.status == 502:  # GitHub would not take it: the run's page, saying why
@@ -343,7 +328,10 @@ def run_comment(request: HttpRequest, run_id: int) -> HttpResponse:
 def run_report(request: HttpRequest, run_id: int) -> HttpResponse:
     """The stored report of a run, as a page that can do nothing: untrusted HTML from outside this
     service, framed only by this app's own run page."""
-    run = get_object_or_404(TestRun, pk=run_id)
+    return report_response(get_object_or_404(TestRun, pk=run_id))
+
+
+def report_response(run: TestRun) -> HttpResponse:
     name = results.report_name(run.pk)
     if run.report_key != name or not default_storage.exists(name):
         raise Http404("No report for this run.")

@@ -46,6 +46,13 @@ comment = true
 post = true
 inline_images = ["jwoglom"]
 
+# The bot comments on the pull request when a test or a review that someone started ends, linking a
+# page anyone can open (docs/public-runs.md). post = false stops it. The harness is private, so its
+# report and log stay off that page
+[projects.trio.status_comments]
+post = true
+report = false
+
 [projects.trio.strategies.simulator]
 label = "Simulator test"
 summary = "Builds the pull request, installs it on an iOS Simulator with a simulated CGM and pump, and has an agent exercise what the pull request describes."
@@ -248,6 +255,10 @@ comment = true
 [projects.loop.run_comments]          # as Trio's: the same harness and its private uploads
 post = true
 inline_images = ["jwoglom"]
+
+[projects.loop.status_comments]        # as Trio's
+post = true
+report = false
 
 # The same harness and machines as Trio's, in its Loop mode (app = "loop"): it builds
 # LoopWorkspace with the pull request, or with the submodule pull request on the LoopWorkspace
@@ -465,6 +476,11 @@ comment = true
 
 [projects.nocturne.run_comments]
 post = true
+
+# As Trio's, with the report and the log: the harness is public, and so are they
+[projects.nocturne.status_comments]
+post = true
+report = true
 
 # The pull request's production images on Nocturne's own e2e stack (docker compose: the API, the
 # web app, Postgres and fake vendors), a tenant of made-up data, and an agent in a browser. The
