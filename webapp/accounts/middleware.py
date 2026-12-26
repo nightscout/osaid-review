@@ -13,6 +13,7 @@ from tokens import auth as token_auth
 from tokens import issue as token_issue
 from tokens.oauth import SCOPES_SUPPORTED
 
+from . import recheck
 from .access import project_decisions
 from .paths import API_PREFIX, SIGN_IN_PREFIX, is_always_open
 
@@ -111,6 +112,8 @@ class GateMiddleware:
             if api:
                 return _api_refusal(API_DENIED, "access_denied", 403)
             return render(request, "accounts/denied.html", {"title": "Access denied"}, status=403)
+        if token is None:
+            recheck.start_if_due(request)
         return self.get_response(request)
 
 

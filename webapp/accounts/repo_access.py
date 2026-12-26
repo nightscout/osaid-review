@@ -153,7 +153,8 @@ class RepoAccess:
         key = full_name.lower()
         self._unchecked.discard(key)
         try:
-            token = access.user_token(self.request)
+            own = not access.app_reads(get_gateway(), full_name)
+            token = access.user_token(self.request, renew=own)
         except GitHubError:
             token = None
         allowed = repo_readers.check_one(self.login, full_name, token)

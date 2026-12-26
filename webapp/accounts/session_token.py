@@ -1,11 +1,10 @@
-"""The person's GitHub token, kept encrypted in their session. This is the only module that
-reads or writes it.
+"""The GitHub token of a person's sign-in, kept encrypted in their session. This is the only module
+that reads or writes it there.
 
-D12: at most 8 hours (the token's own life, if shorter), never refreshed, gone at sign-out. The
-session outlives it (`limit_session`): what then needs the token asks the person to sign in
-again (accounts.access.SignInAgain). It is used for one thing, the permission rule, which asks
-through `accounts.access.user_token`. It is never logged, never put in a run's inputs or
-driver_state, and never passed to a driver or an adapter.
+D12: at most 8 hours (the token's own life, if shorter), gone at sign-out. The session outlives it
+(`limit_session`), and accounts.renewal has a new one from GitHub for as long. It is used for one
+thing, the permission rule, which asks through `accounts.access.user_token`. It is never logged,
+never put in a run's inputs or driver_state, and never passed to a driver or an adapter.
 
 The session holds the Fernet ciphertext (SESSION_TOKEN_KEY) and when the token expires; the
 raw token is never in session data, so a leaked session row or backup does not leak it.

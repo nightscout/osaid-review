@@ -53,8 +53,8 @@ CANCEL_UNCONFIRMED = (
     "Try again in a moment."
 )
 CANCEL_SIGN_IN = (
-    "Sign in with GitHub again to stop this test: your last sign-in is too old to check your "
-    "access with. It was not stopped."
+    "Sign in with GitHub again to stop this test: GitHub no longer accepts your last sign-in. "
+    "It was not stopped."
 )
 CANCEL_CANNOT = "This strategy cannot be stopped once it has started."
 CANCEL_NOT_SENT = (

@@ -398,8 +398,8 @@ def test_a_cancel_whose_access_github_cannot_confirm_stops_nothing(client, gw, m
 # ---------------------------------------------------------------- once their GitHub token expired
 
 SIGN_IN_FIRST = (
-    "Sign in with GitHub again to start Demo tests: your last sign-in is too old to check your "
-    "access with. Nothing was started."
+    "Sign in with GitHub again to start Demo tests: GitHub no longer accepts your last sign-in. "
+    "Nothing was started."
 )
 FORM = PR + "testing/new/?project=demo&strategy=s"
 SIGN_IN_BUTTON = 'action="/accounts/github/login/"'
@@ -408,7 +408,7 @@ SIGN_IN_BUTTON = 'action="/accounts/github/login/"'
 @pytest.fixture
 def own_token(client, gw, me, use_registry, monkeypatch):
     """The App is not installed on the project's repository, so only "someone"'s own token can
-    say they may write to it. Their sign-in did, and the token has since expired."""
+    say they may write to it. Their sign-in did, and the token has since expired for good."""
     use_registry(
         DEPLOYED.replace(
             'access = [{ team = "nightscout/trio-codeowners" }]',

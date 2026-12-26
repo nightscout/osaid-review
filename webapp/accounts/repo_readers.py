@@ -15,8 +15,7 @@ spot, once, and saves the answer (`check_one`); lists leave it out until the nex
 A repository is checked only when who may see it depends on it (`needs_a_reader_check`: not known
 to be public, or one the App cannot read). The checks run a few at a time. An answer GitHub could
 not give is not saved, so the last one stands; with none, the repository stays hidden. That
-includes one only the person's own token could give, once it has expired (8 hours at most, in a
-session of 7 days).
+includes one only the person's own token could give, when they have none (accounts.renewal).
 
 Someone given or refused access on GitHub sees the change after their next sign-in or the next
 housekeeping run (every 6 hours)."""

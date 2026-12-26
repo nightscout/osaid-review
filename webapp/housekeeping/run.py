@@ -23,7 +23,8 @@ not stop the others.
 - closed_pulls: for each pull request the lists' sync marked closed (it left the open list, which
   does not say whether it was merged), GitHub's own state read and saved (pulls.closed), so the
   pages, the API and the MCP tools show it merged or closed as GitHub does.
-- sessions: expired sessions deleted (Django's clearsessions).
+- sessions: expired sessions deleted (Django's clearsessions), and the GitHub sign-ins kept for
+  them (accounts.renewal).
 - page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
   weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
 - github_events: the webhook's events received over a week ago deleted (pulls.events.prune).
@@ -170,7 +171,10 @@ def closed_pulls() -> str:
 
 
 def sessions() -> str:
+    from accounts import renewal
+
     call_command("clearsessions")
+    renewal.prune()
     return "expired sessions deleted"
 
 

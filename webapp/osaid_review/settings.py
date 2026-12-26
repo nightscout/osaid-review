@@ -223,8 +223,7 @@ SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=0 if DEBUG else 315
 SESSION_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
-# How long a sign-in lasts. The GitHub token in the session has its own, shorter life
-# (accounts.session_token).
+# How long a sign-in lasts, and the longest its GitHub token is renewed (accounts.renewal)
 SESSION_COOKIE_AGE = env.int("SESSION_COOKIE_AGE", default=7 * 24 * 3600)
 CSRF_COOKIE_SECURE = not DEBUG
 X_FRAME_OPTIONS = "DENY"
@@ -272,8 +271,8 @@ SIGN_IN_RECHECK = "background"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
 
 # Sign-in is GitHub's, through App A's user authorization (allauth's GitHub provider): no local
-# passwords, no signup form, nothing stored by allauth but who the person is. The one token at
-# rest is the person's own, encrypted into their session by accounts/adapter.py.
+# passwords, no signup form, nothing stored by allauth but who the person is. The tokens
+# at rest are the person's own, encrypted: in their session, and in accounts.renewal's table.
 AUTHENTICATION_BACKENDS = ["allauth.account.auth_backends.AuthenticationBackend"]
 SOCIALACCOUNT_ONLY = True
 SOCIALACCOUNT_STORE_TOKENS = False

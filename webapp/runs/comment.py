@@ -34,8 +34,8 @@ NOT_ALLOWED = "This project does not post test comments on pull requests."
 NO_ACCESS = "Only people who may start this project's tests can post its comments."
 UNCONFIRMED = "GitHub could not confirm that you may post this comment. Nothing was posted."
 SIGN_IN = (
-    "Sign in with GitHub again to post this comment: your last sign-in is too old to check your "
-    "access with. Nothing was posted."
+    "Sign in with GitHub again to post this comment: GitHub no longer accepts your last "
+    "sign-in. Nothing was posted."
 )
 ALREADY = "This comment is already posted, or being posted."
 # A claim older than this was left by a request that died mid-post, and may be taken again

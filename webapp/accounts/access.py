@@ -29,10 +29,11 @@ Starting and cancelling a run do not go by the saved answers: they ask GitHub ab
 project concerned there and then (`decide_now`), so someone removed from a team or a repository
 cannot start anything on the strength of an answer that is hours old.
 
-A session lasts 7 days and the person's GitHub token in it 8 hours at most. Between the two,
-a rule the App can answer is answered as before. One that only the person's own token can answer
-is never taken for a no: the saved answer stands (`_kept`), and starting or cancelling asks the
-person to sign in with GitHub again (`SignInAgain`).
+A session lasts 7 days, and the person's GitHub token is renewed until then (accounts.renewal).
+GitHub can refuse that, when the person has revoked it there, say. A rule the App can answer is
+then answered as before. One that only the person's own token can answer is never taken for a no:
+the saved answer stands (`_kept`), and starting or cancelling asks the person to sign in with
+GitHub again (`SignInAgain`).
 """
 
 import logging
@@ -50,7 +51,7 @@ from osaid_review import timing
 from registry import get_registry
 from registry.model import Project, same_repo
 
-from . import grants, session_token
+from . import grants, renewal, session_token
 
 logger = logging.getLogger(__name__)
 
@@ -85,27 +86,29 @@ class Decision:
 
 SIGN_IN_TO_CHECK = (
     "Sign in with GitHub again to check whether you can start {name} tests: "
-    "your last sign-in is too old to check with."
+    "GitHub no longer accepts your last sign-in."
 )
 
 
 class SignInAgain(Exception):
-    """Only the person's own GitHub token could answer, and the one in their session has expired.
-    Not a refusal: nothing is saved."""
+    """Only the person's own GitHub token could answer, and theirs has expired and cannot be
+    renewed. Not a refusal: nothing is saved."""
 
 
-def user_token(request: HttpRequest) -> str | None:
+def user_token(request: HttpRequest, *, renew: bool = True) -> str | None:
     """The person's GitHub token, for the permission rule and for nothing else. Real sign-in
     keeps it encrypted in the session (accounts.session_token). Signed in as the GitHub CLI's
     account (personal.signs_in_as_gh), it is the CLI's token. The invented people of local mode
     have none. Never log it, show it, or hand it to a driver.
 
     A request with an API token has none either: the person's GitHub token lives only in a
-    browser's session, for 8 hours at most (then a browser request has none either, until the
-    next sign-in), and is never kept for a token. A token request's access is then
+    browser's session, and is never kept for a token. Their access is then
     read with the GitHub App's installation alone (github.live: team membership always is; a
     repository permission is where the App is installed on the repository), and a rule that
-    could only be answered with their own token is a no (APP_ONLY_NOTE)."""
+    could only be answered with their own token is a no (APP_ONLY_NOTE).
+
+    One that has expired is renewed with GitHub (GitHubUnavailable when it cannot be asked),
+    unless `renew` is False, for a question the App can answer without it."""
     if personal.signs_in_as_gh():
         try:
             return personal.personal_token() or None
@@ -113,7 +116,14 @@ def user_token(request: HttpRequest) -> str | None:
             return None  # the reads that need the CLI say so themselves
     if _api_token(request) is not None:
         return None
-    return session_token.load(getattr(request, "session", None))
+    session = getattr(request, "session", None)
+    token = session_token.load(session)
+    if token is not None:
+        return token
+    row = renewal.held(session)
+    if row is None:
+        return None
+    return renewal.token_of(row) or (renewal.renew(row.pk) if renew else None)
 
 
 APP_ONLY_NOTE = (
@@ -395,7 +405,9 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
             result = _for_request(request, decisions, granted)
             setattr(request, _MEMO, result)
             return result
-    gateway, token = get_gateway(), user_token(request)
+    gateway = get_gateway()
+    own = any(_needs_own_token(gateway, project) for project in get_registry().projects)
+    token = user_token(request, renew=own)
     decisions = decide_all(gateway, login, token, granted)
     if kind == BROWSER and token is None:
         before = found[0] if found is not None else {}
@@ -418,7 +430,7 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
 
     None for nobody signed in and for a project the registry does not have. Raises
     GitHubUnavailable when GitHub cannot be reached, and SignInAgain when only the person's own
-    token could answer and it has expired, leaving what is saved as it was: the caller refuses,
+    token could answer and there is none, leaving what is saved as it was: the caller refuses,
     and starts or stops nothing."""
     if not request.user.is_authenticated:
         return None
@@ -428,7 +440,8 @@ def decide_now(request: HttpRequest, project_key: str) -> Decision | None:
         return None
     login = request.user.get_username()
     granted = granted_decisions(request.user).get(project.key)
-    gateway, token, kind = get_gateway(), user_token(request), _kind(request)
+    gateway, kind = get_gateway(), _kind(request)
+    token = user_token(request, renew=not granted and _needs_own_token(gateway, project))
     answer = granted or decide(project, gateway, login, token)
     found = saved(login, kind)
     if kind == BROWSER and token is None:
@@ -451,7 +464,9 @@ def needs_sign_in(request: HttpRequest, project_key: str) -> bool:
     decision = project_decisions(request).get(project_key)
     if decision is None or decision.granted or not (decision.allowed or decision.sign_in):
         return False
-    if _kind(request) != BROWSER or user_token(request) is not None:
+    if _kind(request) != BROWSER or user_token(request, renew=False) is not None:
+        return False
+    if renewal.held(getattr(request, "session", None)) is not None:
         return False
     return _needs_own_token(get_gateway(), get_registry().project(project_key))
 

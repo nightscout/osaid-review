@@ -166,8 +166,8 @@ def access_unconfirmed(project: Project) -> str:
 def sign_in_first(project: Project) -> str:
     """Why a start was refused when only a new sign-in can confirm the person's access."""
     return (
-        f"Sign in with GitHub again to start {project.name} tests: your last sign-in is too old "
-        "to check your access with. Nothing was started."
+        f"Sign in with GitHub again to start {project.name} tests: GitHub no longer accepts your "
+        "last sign-in. Nothing was started."
     )
 
 

@@ -7,8 +7,9 @@ there are none, or if GitHub could not be asked. Someone who has signed in befor
 for that: the answers saved in the database let them in (`access.lets_back_in`), and GitHub is
 asked again once they are signed in (accounts.recheck). Only saved answers that let them in
 nowhere are not enough to refuse them: GitHub is then asked first. The token goes into the session,
-encrypted (accounts.session_token), and the refresh token is dropped. The session lasts
-SESSION_COOKIE_AGE (7 days) from the sign-in; the token stops being used after 8 hours at most.
+encrypted (accounts.session_token). The session lasts SESSION_COOKIE_AGE (7 days) from the
+sign-in; the token lasts 8 hours at most, and is renewed until then with the refresh token
+(accounts.renewal).
 
 A person an administrator allowed by hand (accounts.grants) is decided the same way: the grant
 is read for the user GitHub's account already belongs to, or, the first time they sign in, for
@@ -36,7 +37,7 @@ from requests import RequestException
 from github import GitHubUnavailable, get_gateway
 from osaid_review import timing
 
-from . import access, session_token
+from . import access, renewal, session_token
 
 logger = logging.getLogger(__name__)
 
@@ -85,12 +86,11 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         if not (existing and access.lets_back_in(known, login)):
             decisions = self._ask_github(request, login, access_token, known)
 
-        # The token's own life, and never more than 8 hours. The refresh token is dropped here:
-        # nothing keeps it, and nothing ever asks GitHub for another token.
+        # The refresh token goes to accounts.renewal alone, once the person is signed in
         expires_at = session_token.expiry_for(getattr(token, "expires_at", None))
-        token.token_secret = ""
+        refresh, token.token_secret = token.token_secret, ""
         session_token.store(request.session, access_token, expires_at)
-        setattr(request, PENDING, (login, access_token, expires_at, decisions))
+        setattr(request, PENDING, (login, access_token, refresh, expires_at, decisions))
 
         # Keep no more of the person than the tool uses
         sociallogin.account.extra_data = {
@@ -180,10 +180,11 @@ def keep_what_the_login_found(sender, request, user, **kwargs) -> None:
     pending = getattr(request, PENDING, None) if request is not None else None
     if pending is None:
         return
-    login, access_token, expires_at, decisions = pending
+    login, access_token, refresh, expires_at, decisions = pending
     SocialAccountAdapter._claim_username(user, login)  # allauth may have chosen another name
     session_token.store(request.session, access_token, expires_at)
     session_token.limit_session(request.session)
+    renewal.begin(request.session, user, refresh, expires_at)
     delattr(request, PENDING)
     if decisions is not None:
         access.save(login, access.BROWSER, decisions)
