@@ -280,7 +280,7 @@ class KeptRead(models.Model):
 
 class GitHubEvent(models.Model):
     """Something GitHub's webhook said happened (pulls.webhook), until pulls.events has read its
-    repository again, and for a week after so that a repeated delivery is recognised. Only what
+    repository again, and for an hour after so that a repeated delivery is recognised. Only what
     that needs is kept of what GitHub sent."""
 
     delivery = models.CharField(max_length=64, unique=True)  # X-GitHub-Delivery
@@ -296,6 +296,12 @@ class GitHubEvent(models.Model):
     taken_until = models.DateTimeField(null=True, blank=True)
 
     class Meta:
+        indexes = [
+            # The waiting events (empty) and the old ones
+            models.Index(fields=["handled_at"], name="githubevent_handled"),
+            # When a repository was last read
+            models.Index(fields=["repository", "handled_at"], name="githubevent_repo_handled"),
+        ]
         verbose_name = "GitHub event"
 
     def __str__(self) -> str:
