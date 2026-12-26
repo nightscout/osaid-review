@@ -7,7 +7,8 @@ the autofill's page. A person who already has one pending for the same test of t
 goes to that one instead. The checks and the start are autofill.ask's, which the API uses too.
 
 The page is its owner's alone (anyone else gets a 404). While the session runs it says so, with
-what the agent has been doing, and reloads itself every few seconds (a meta refresh: no script).
+what the agent has been doing, kept up to date by followSession in app.js; without script the page
+reloads itself.
 Once done it shows the strategy's form filled in with the values the form accepted and the
 agent's reason under each, to check and start through the usual confirm step; or why it failed.
 """

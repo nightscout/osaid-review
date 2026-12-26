@@ -8,7 +8,7 @@
       </section>
 {% endif %}
 {% with review=agentic_review state=tab_states.review ask=review_offer %}
-      <section class="rail-box{% if review.record %} rv-tier-{{ review.record.tier }}{% endif %}" aria-labelledby="agentic-reviews-title">
+      <section class="rail-box{% if review.record %} rv-tier-{{ review.record.tier }}{% endif %}" data-live="rail-review" aria-labelledby="agentic-reviews-title">
         <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic review</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>
 {% if review and review.record %}
         <a class="rail-rv" href="{{ tab_urls.review }}">

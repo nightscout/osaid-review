@@ -6,6 +6,7 @@ Agentic review tab, its permissions, limits and audit log, auto-run, and the opt
 Nothing real runs: GitHub, the claude command and the static tools are all stand-ins."""
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -584,7 +585,15 @@ def test_asking_makes_one_review_per_head_and_records_it(local_client, spawned):
     assert event.login == "example-dev" and event.project_key == "trio"
     assert event.inputs == {"head_sha": TANDEM_HEAD, "post_comment": False}
     html = body(local_client.get(TAB))
-    assert "Reviewing" in html and 'http-equiv="refresh"' in html
+    assert "Reviewing" in html
+    assert '<noscript><meta http-equiv="refresh" content="5"></noscript>' in html
+    # what followSession in app.js replaces as it changes, and the commit it is about
+    assert f'id="review-read" data-head="{TANDEM_HEAD}" data-follow>' in html
+    assert re.findall(r'data-live="([a-z-]+)"', html) == ["tab", "when", "steps", "rail-review"]
+    AgenticReview.objects.update(status=tasks.FAILED, error="It broke.")
+    html = body(local_client.get(TAB))
+    assert f'id="review-read" data-head="{TANDEM_HEAD}">' in html
+    assert "data-follow" not in html and 'http-equiv="refresh"' not in html
 
 
 def test_a_refused_request_is_audited_and_starts_nothing(local_client, spawned):

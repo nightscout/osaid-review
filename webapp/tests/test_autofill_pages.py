@@ -382,7 +382,7 @@ def test_github_down_mirrors_the_pull_request_pages(local_client, spawned):
 # ---------------------------------------------------------------- its page
 
 
-def test_while_it_runs_the_page_says_what_the_agent_did_and_reloads_itself(local_client, spawned):
+def test_while_it_runs_the_page_says_what_the_agent_did_and_follows_it(local_client, spawned):
     page = ask(local_client)["Location"]
     Autofill.objects.update(
         status=RUNNING,
@@ -397,7 +397,10 @@ def test_while_it_runs_the_page_says_what_the_agent_did_and_reloads_itself(local
     response = local_client.get(page)
     html = body(response)
     assert response.status_code == 200
-    assert '<meta http-equiv="refresh" content="5">' in html
+    assert '<noscript><meta http-equiv="refresh" content="5"></noscript>' in html
+    # what followSession in app.js replaces as it changes
+    assert " data-follow>" in html
+    assert re.findall(r'data-live="([a-z-]+)"', html) == ["tab", "when", "steps"]
     assert "<title>Autofilling: Settings screen" in html
     assert "Autofilling</p>" in html and "<p>Trio · Simulator test</p>" in html
     steps = re.findall(r"<li>(.*?)</li>", html.split('class="autofill-steps"')[1])
@@ -407,10 +410,10 @@ def test_while_it_runs_the_page_says_what_the_agent_did_and_reloads_itself(local
         "The alert comes after Done.",
         "Searched &#x27;Resume delivery&#x27;",
     ]
-    assert re.search(rf'run-card-meta">\d+ s · {re.escape(head_link())}</p>', html)
+    assert re.search(rf'<span data-live="when">\d+ s</span> · {re.escape(head_link())}</p>', html)
     assert f'<a href="{MANUAL.replace("&", "&amp;")}">Fill in manually</a>' in html
     assert "strategy-form" not in html
-    # no script: the reload is the page's own, which the policy allows
+    # the script is app.js, which the policy allows
     assert response["Content-Security-Policy"] == POLICY
     assert "<script>" not in html and response["Cache-Control"] == "private, no-store"
 
@@ -419,7 +422,7 @@ def test_once_filled_the_form_has_its_values_and_each_reason(local_client):
     autofill = filled(local_client)
     response = local_client.get(autofill.path)
     html = body(response)
-    assert '<meta http-equiv="refresh"' not in html
+    assert '<meta http-equiv="refresh"' not in html and "data-follow" not in html
     assert (
         f"Filled by claude-opus-5-5 from {head_link()}. Check every value before you start."
     ) in html

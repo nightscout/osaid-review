@@ -206,7 +206,7 @@ clampBoxes();
 // fetches the page itself and swaps the main content in, so the result appears without a reload.
 // Each check can cost the server GitHub API calls, so nothing is asked while the page is hidden
 // (another tab, a minimised window). When it is shown again it checks at once if the last check
-// was more than 20 seconds ago, then carries on every 20 seconds. This is the only polling page.
+// was more than 20 seconds ago, then carries on every 20 seconds.
 (function followRun() {
   const INTERVAL = 20000;
   let timer = null;
@@ -345,6 +345,75 @@ clampBoxes();
 
   start();
   window.setInterval(tick, 1000);
+})();
+
+// While an agentic review or an autofill runs, its page ([data-follow]) is fetched every 5 seconds
+// and only the parts marked data-live that changed are replaced, so the scroll position and opened
+// sections stay. When it is over, a review's column is swapped in; an autofill's page loads again,
+// because its form needs the scripts above. Asked less often while the page is hidden.
+(function followSession() {
+  const root = document.querySelector("[data-follow]");
+  if (!root) return;
+  const INTERVAL = 5000;
+  const HIDDEN_INTERVAL = 30000;
+  let timer = null; // null while asking, and once it is over
+
+  const swap = (part, fresh) => {
+    if (fresh && fresh.outerHTML !== part.outerHTML) part.replaceWith(document.adoptNode(fresh));
+  };
+
+  // Whether to go on asking
+  const show = (page) => {
+    const running = page.querySelector("[data-follow]");
+    const next = running || (root.id && page.getElementById(root.id));
+    // new commits change the whole page
+    if (!next || next.dataset.head !== root.dataset.head) {
+      window.location.reload();
+      return false;
+    }
+    if (!running) swap(root, next);
+    document.querySelectorAll("[data-live]").forEach((part) => {
+      swap(part, page.querySelector(`[data-live="${part.dataset.live}"]`));
+    });
+    return Boolean(running);
+  };
+
+  const ask = async () => {
+    timer = null;
+    let more = true;
+    try {
+      const response = await fetch(window.location.href, {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "X-Requested-With": "fetch" },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (response.redirected || (response.status >= 400 && response.status < 500)) {
+        // signed out, or no longer allowed: let the browser show that
+        window.location.reload();
+        return;
+      }
+      if (response.ok) {
+        more = show(new DOMParser().parseFromString(await response.text(), "text/html"));
+      }
+    } catch (error) {
+      // offline or the server restarted: keep what is shown and ask again
+    }
+    if (more) wait();
+  };
+
+  const wait = () => {
+    const hidden = document.visibilityState === "hidden";
+    timer = window.setTimeout(ask, hidden ? HIDDEN_INTERVAL : INTERVAL);
+  };
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" || timer === null) return;
+    window.clearTimeout(timer);
+    ask();
+  });
+
+  wait();
 })();
 
 // A pull request's page is drawn from what was last read from GitHub, and its heading says when
