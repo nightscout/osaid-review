@@ -444,7 +444,8 @@ canonical-log-line work=request request_id=9f2c41d07a3be815 method=GET view=pull
 
 The path never has its query string, and the line has nothing from the headers, cookies or body.
 The background work writes the same line with another `work`: `pulls_sync` (with `outcome` and
-`repositories`), `page_check` (the check of GitHub after a pull request's page is sent),
+`repositories`), `page_check` (the check of GitHub after a pull request's page is sent), `access_recheck` (the
+check of a returning person's access after their sign-in, with `outcome`),
 `runs_sync` (only when it asked about a run) and `housekeeping` (a line per `part`).
 Reading what GitHub's webhook said changed is `pull_events`, with `events` and `repositories`.
 
@@ -540,7 +541,8 @@ Pages read the projects' pull requests from the database; they do not wait for G
 
 - **The background sync** (`webapp/pulls/background.py`): a thread in each gunicorn worker syncs
   every repository of every project when the worker starts, every 5 minutes
-  (`PULLS_SYNC_SECONDS`), and as soon as someone signs in. Each list is read with its ETag, so
+  (`PULLS_SYNC_SECONDS`), and as soon as someone signs in (for someone who has signed in before,
+  once the check of their access below is done). Each list is read with its ETag, so
   an unchanged one is a free 304; a pull request's facts (checks, reviews, sizes) are read again
   when the list changed or they are 10 minutes old. Every worker of every instance has a thread,
   and one sync at a time is enough: a run takes a lease (`housekeeping_fact`,
@@ -585,6 +587,15 @@ Pages read the projects' pull requests from the database; they do not wait for G
   for up to a minute; when the check found something new it loads again, otherwise it says it is
   up to date (or that GitHub could not be reached). `PULLS_PAGE_REFRESH=inline` reads old rows
   again while the page is drawn instead, as the tests do.
+- **Only a first sign-in waits for GitHub** (`webapp/accounts/recheck.py`). It asks about every
+  project's access rules and every private repository, and saves the answers. Later sign-ins go by
+  the saved answers and ask the same again after the person is in, one person at a time and 3 calls
+  at once in a thread of the worker, so that calls are left for the page they open meanwhile. The
+  sync of the lists waits for it. Someone whose access is gone is signed out on the first page
+  after the check; if GitHub cannot be reached, the saved answers stand. A sign-in asks GitHub
+  first, as the first one does, when the saved answers let the person in nowhere, or cannot be used:
+  a project was added or removed since, an administrator took away a grant they counted on, or
+  the person's GitHub login changed.
 - **GitHub sees at most 5 requests in flight** from a worker, from every thread together
   (`github.client.MAX_IN_FLIGHT`); the repositories are read by one pool of 5 threads per
   worker, kept for its life.
@@ -605,8 +616,8 @@ steps run in order, each on its own:
 |---|---|---|
 | `installations` | Every installation of each connection's GitHub App: one listing per App (`GET /app/installations`), and the repository list of an installation on selected repositories | The token that reads a repository or organisation, and how an access rule is checked (`github.live.token_for`) |
 | `discovery` | Each project's discovered repositories: from its root's `.gitmodules` on its base branch (`discover = "gitmodules"`), or every unarchived repository of its root's owner (`discover = "org"`, `GET /orgs/{org}/repos`, read with App A's installation there, else only the public ones) | Every list of a project's repositories (`pulls.discovery`) |
-| `repo_readers` | For everyone who has signed in, whether they may read each private repository the app knows of, asked as App A's installation (`collaborators/{login}/permission`); a repository App A is not installed on keeps the answer from the person's last sign-in, which asks with their own token. Each sign-in checks the same for that person | Every list and page that shows a repository (`accounts.repo_access`): a page only reads these rows. A page of one repository found since the person's last check checks that one repository, once |
-| `access_decisions` | For everyone who has signed in, whether they may start tests in each project, read with App A's installations alone: a team rule always, a repository permission rule where App A is installed on the repository. A browser keeps the answer of the person's last sign-in, which asks with their own token, for a project whose rule only that token can answer, unless a team or an administrator now lets them in. API and MCP tokens go by the App's answers. Each sign-in checks the same for that person | The gate and every page that offers a test (`accounts.access`): a page only reads these rows. Starting and cancelling a test still ask GitHub, about that one project |
+| `repo_readers` | For everyone who has signed in, whether they may read each private repository the app knows of, asked as App A's installation (`collaborators/{login}/permission`); a repository App A is not installed on keeps the answer from the person's last sign-in, which asks with their own token. Each sign-in checks the same for that person (after the first, in the background) | Every list and page that shows a repository (`accounts.repo_access`): a page only reads these rows. A page of one repository found since the person's last check checks that one repository, once |
+| `access_decisions` | For everyone who has signed in, whether they may start tests in each project, read with App A's installations alone: a team rule always, a repository permission rule where App A is installed on the repository. A browser keeps the answer of the person's last sign-in, which asks with their own token, for a project whose rule only that token can answer, unless a team or an administrator now lets them in. API and MCP tokens go by the App's answers. Each sign-in checks the same for that person (after the first, in the background) | The gate and every page that offers a test (`accounts.access`): a page only reads these rows. Starting and cancelling a test still ask GitHub, about that one project |
 | `home_reads_public` | Whether App A's home installation reads a public repository it is not installed on, probed on up to three of the projects' own repositories | `token_for`: if it does, the home installation reads every repository App A is not installed on, and GitHub answers 404 for a private one; if not, `GITHUB_READ_TOKEN` does |
 | `closed_pulls` | For each pull request the lists' sync marked closed because it left the open list (which does not say whether it was merged), GitHub's own state, read one pull request at a time (`GET /repos/{owner}/{repo}/pulls/{number}`), newest update first, at most 500 a run. The first run after the migration that adds `merge_unread` reads every closed pull request saved as not merged | Every list, page, API answer and MCP tool that shows whether a pull request was merged (`pulls.closed`). Until it has run, the API gives `merged: null` for such a pull request |
 | `sessions` | Expired sessions deleted (`clearsessions`) | |
@@ -678,7 +689,7 @@ histogram_quantile(0.95, sum by (step, le) (rate(osaid_step_duration_seconds_buc
 
 Cockpit bills custom metrics by the samples it ingests: every push is one sample per series. With
 two workers and the pages in use, that is a few hundred series per worker, of which the steps are
-at most about 300 (8 for each of 37 steps, once it has run). The variables
+at most about 300 (8 for each of 38 steps, once it has run). The variables
 `metrics_push_seconds`, `metrics_retention_days` and `metrics_enabled` of `modules/service` trade
 it off. Turning metrics on needs `ObservabilityFullAccess` for the Terraform identity
 (`bootstrap/main.tf`, applied with `bootstrap_state.sh apply`).

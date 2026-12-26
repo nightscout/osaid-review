@@ -80,6 +80,7 @@ def test_the_shipped_simulator_strategies_have_autofill_with_their_facts():
         setup = simulator(project).autofill
         assert setup is not None and setup.facts == f"autofill/{project}-simulator.md"
         assert facts_file(setup).read_text().startswith("# ")
+        assert setup.rail_button is (project == "trio")
 
 
 # ---------------------------------------------------------------- the schema

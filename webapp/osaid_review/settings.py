@@ -260,11 +260,13 @@ GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
 
 # Sign-in and the access check. A person's access to each project is read from GitHub at sign-in
-# and on every housekeeping run, and saved (accounts.access). Someone it let into no project is
-# asked about again once their answers are this many seconds old, and so is whether a fork's
-# owner may use the tool (pulls.lookup).
+# and on every housekeeping run, and saved (accounts.access). A sign-in after the first goes by
+# what is saved and reads it again in the background (accounts.recheck; "deferred" in the tests).
+# Someone it let into no project is asked about again once their answers are this many seconds
+# old, and so is whether a fork's owner may use the tool (pulls.lookup).
 LOGIN_URL = "/accounts/login/"
 LOGIN_REDIRECT_URL = "/"
+SIGN_IN_RECHECK = "background"
 ACCESS_RECHECK_SECONDS = env.int("ACCESS_RECHECK_SECONDS", default=600)
 
 # Sign-in is GitHub's, through App A's user authorization (allauth's GitHub provider): no local

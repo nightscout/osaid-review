@@ -64,6 +64,7 @@ app = "trio"
 # (README "Autofill"). The facts are what it cannot learn from the pull request.
 [projects.trio.strategies.simulator.autofill]
 facts = "autofill/trio-simulator.md"   # relative to webapp/config/
+rail_button = true                      # the side rail's button for this test autofills
 
 [[projects.trio.strategies.simulator.fields]]
 input = "agent_instructions"

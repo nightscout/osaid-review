@@ -46,7 +46,8 @@ The gate answers in JSON under `/api/`:
 ### Your GitHub access, for a token
 
 Your access to each project is read from GitHub when you sign in and on every housekeeping run
-(every 6 hours), and again at the moment of each start and cancel. Pages and the API read the
+(every 6 hours), and again at the moment of each start and cancel. Only your first sign-in waits
+for that: later ones go by the saved answers and read them again in the background. Pages and the API read the
 saved answers. A token's answers are read and saved separately from the browser's, as below.
 
 What a token does not have is your own GitHub token. That stays in the browser's session,

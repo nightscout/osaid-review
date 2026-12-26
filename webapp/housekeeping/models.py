@@ -82,8 +82,9 @@ class Run(models.Model):
 
 class RepoReader(models.Model):
     """Whether one person may read one private repository, as GitHub last said
-    (accounts.repo_readers): asked when they sign in, and again on every housekeeping run. A page
-    only reads these rows and never asks GitHub itself. `login` and `repo` ("owner/name") are
+    (accounts.repo_readers): asked when they sign in (after the first time, in the background:
+    accounts.recheck), and again on every housekeeping run. A page only
+    reads these rows and never asks GitHub itself. `login` and `repo` ("owner/name") are
     lower-cased."""
 
     login = models.CharField(max_length=100)
@@ -103,7 +104,8 @@ class RepoReader(models.Model):
 
 class AccessDecision(models.Model):
     """One person's access to every project, as the gate goes by (accounts.access): worked out
-    when they sign in and again on every housekeeping run, so that no page asks GitHub. `login`
+    when they sign in (after the first time, in the background: accounts.recheck) and again on
+    every housekeeping run, so that no page asks GitHub. `login`
     is lower-cased. `kind` says whose answers they are: "browser" for a browser session, read
     with the person's own GitHub token at sign-in, and "app" for an API or MCP token, read with
     the GitHub App's installation alone. `decisions` maps each project's key to its decision

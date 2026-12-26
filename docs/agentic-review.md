@@ -62,11 +62,15 @@ request: **CI checks**, **Agentic review** and **Agentic tests**, each with a gl
 
 The rail on the Overview, Agentic review and Agentic tests tabs has an **Agentic review** card under
 Reviews, for the head commit: its tier and counts of important, nit and pre-existing findings once
-reviewed; the latest step while it runs; the reason when it failed or was skipped; and, when the
-head has none, the last review of an earlier commit. On the Overview and Agentic tests tabs the
-card has the **Run agentic review** button (where the person may ask: see below, and greyed out
-when their reviews for the day are used up, with when the next is available) and a link to the tab.
-On the Agentic review tab the page has the button, so the card does not.
+reviewed; that it is running while it runs (its steps are on the tab); the reason when it failed or
+was skipped; and, when the head has none, the last review of an earlier commit. On the Overview and
+Agentic tests tabs the card has the **Run agentic review** button (where the person may ask: see
+below, and greyed out when their reviews for the day are used up, with when the next is available)
+and a link to the tab. On the Agentic review tab the page has the button, so the card does not.
+
+The rail's **Agentic tests** card lists the newest tests. While there are none, it has a button for
+the first test the Agentic tests tab lists (not on that tab, which has them all): see
+[adding-a-strategy.md](adding-a-strategy.md#4-autofill-optional).
 
 Until the head has a review to show, the Agentic review tab says what a review of this commit will
 do (`reviews/plan.py`), from what the page already reads and what this server has, without running

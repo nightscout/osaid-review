@@ -3,7 +3,10 @@
 Signing in is the one moment the person's GitHub token exists, so it is also where access is
 first decided. `pre_social_login` reads the access token off the login, works out which
 projects the person may start tests in, and refuses the login (before anyone is signed in) if
-there are none, or if GitHub could not be asked. Otherwise the token goes into the session,
+there are none, or if GitHub could not be asked. Someone who has signed in before does not wait
+for that: the answers saved in the database let them in (`access.lets_back_in`), and GitHub is
+asked again once they are signed in (accounts.recheck). Only saved answers that let them in
+nowhere are not enough to refuse them: GitHub is then asked first. The token goes into the session,
 encrypted (accounts.session_token), the refresh token is dropped, and the session is made to
 end with the token.
 
@@ -78,15 +81,9 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         existing = sociallogin.is_existing
         awaited = None if existing else self._awaited(login)
         known = sociallogin.user if existing else awaited
-        try:
-            decisions = access.decide_all(
-                get_gateway(), login, access_token, access.granted_decisions(known)
-            )
-        except GitHubUnavailable:
-            # Fail closed, and revoke nobody: the person simply is not signed in this time
-            raise ImmediateHttpResponse(unavailable(request)) from None
-        if not any(d.allowed for d in decisions.values()):
-            raise ImmediateHttpResponse(denied(request))
+        decisions = None  # let in on the saved answers
+        if not (existing and access.lets_back_in(known, login)):
+            decisions = self._ask_github(request, login, access_token, known)
 
         # The token's own life, and never more than 8 hours. The refresh token is dropped here:
         # nothing keeps it, and nothing ever asks GitHub for another token.
@@ -108,6 +105,19 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         user = sociallogin.user
         user.email = ""
         self._claim_username(user, login)
+
+    @staticmethod
+    def _ask_github(request: HttpRequest, login: str, access_token: str, known) -> dict:
+        try:
+            decisions = access.decide_all(
+                get_gateway(), login, access_token, access.granted_decisions(known)
+            )
+        except GitHubUnavailable:
+            # Fail closed, and revoke nobody: the person simply is not signed in this time
+            raise ImmediateHttpResponse(unavailable(request)) from None
+        if not any(d.allowed for d in decisions.values()):
+            raise ImmediateHttpResponse(denied(request))
+        return decisions
 
     @staticmethod
     def _awaited(login: str):
@@ -164,16 +174,22 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
 def keep_what_the_login_found(sender, request, user, **kwargs) -> None:
     """Signing in a different person starts a new session and empties the old one, so the token
     pre_social_login put in the session is put there again, now that the person is signed in.
-    The access it found is saved as the answers their browser goes by (accounts.access), until
-    housekeeping or their next sign-in reads it again."""
+    The access it asked GitHub about is saved as the answers their browser goes by
+    (accounts.access). Someone let in on the answers already saved has them checked again now,
+    in the background."""
     pending = getattr(request, PENDING, None) if request is not None else None
     if pending is None:
         return
     login, access_token, expires_at, decisions = pending
     SocialAccountAdapter._claim_username(user, login)  # allauth may have chosen another name
     session_token.store(request.session, access_token, expires_at)
-    access.save(login, access.BROWSER, decisions)
     delattr(request, PENDING)
+    if decisions is not None:
+        access.save(login, access.BROWSER, decisions)
+        return
+    from . import recheck
+
+    recheck.start(request, user, access_token)
 
 
 @receiver(user_logged_in)
@@ -181,9 +197,12 @@ def check_private_repositories(sender, request, user, **kwargs) -> None:
     """Work out which private repositories the person may read, now, so that no page has to ask
     GitHub (accounts.repo_readers). Runs after keep_what_the_login_found, which puts their GitHub
     token back in the session. A failure here never stops the sign-in: the last saved answers
-    stand, and the next housekeeping run checks again."""
-    from . import repo_readers
+    stand, and the next housekeeping run checks again. For someone let in on the saved answers,
+    accounts.recheck does this after the sign-in."""
+    from . import recheck, repo_readers
 
+    if recheck.started(request):
+        return
     try:
         token = access.user_token(request) if request is not None else None
         repo_readers.refresh(user.get_username(), token, signing_in=True)
