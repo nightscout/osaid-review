@@ -17,6 +17,7 @@ from typing import Any
 from cryptography.fernet import InvalidToken
 from django.contrib.auth.signals import user_logged_out
 from django.db import transaction
+from django.db.models import Q
 from django.dispatch import receiver
 from django.utils import timezone
 
@@ -28,6 +29,7 @@ from .models import GitHubRenewal
 logger = logging.getLogger(__name__)
 
 SESSION_KEY = "github_renewal"
+RETRY_SECONDS = 300
 
 
 def _encrypt(value: str) -> str:
@@ -77,6 +79,16 @@ def held(session: MutableMapping[str, Any] | None) -> GitHubRenewal | None:
 def token_of(row: GitHubRenewal) -> str | None:
     """The token it was last renewed to, None once that has expired."""
     return (_decrypt(row.token) or None) if row.expires_at > _now() else None
+
+
+def claim(row: GitHubRenewal) -> bool:
+    """Whether the caller is to have it renewed in the background: its token has expired, and no
+    page has asked in the last RETRY_SECONDS."""
+    now = _now()
+    if row.expires_at > now:
+        return False
+    free = Q(tried_at=None) | Q(tried_at__lte=now - timedelta(seconds=RETRY_SECONDS))
+    return bool(GitHubRenewal.objects.filter(free, pk=row.pk).update(tried_at=now))
 
 
 def renew(pk) -> str | None:

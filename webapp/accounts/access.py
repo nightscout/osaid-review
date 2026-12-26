@@ -406,7 +406,8 @@ def project_decisions(request: HttpRequest) -> dict[str, Decision]:
             setattr(request, _MEMO, result)
             return result
     gateway = get_gateway()
-    own = any(_needs_own_token(gateway, project) for project in get_registry().projects)
+    asked = [p for p in get_registry().projects if p.key not in granted]
+    own = any(_needs_own_token(gateway, project) for project in asked)
     token = user_token(request, renew=own)
     decisions = decide_all(gateway, login, token, granted)
     if kind == BROWSER and token is None:

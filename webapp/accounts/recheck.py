@@ -22,7 +22,6 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from django.conf import settings
-from django.core.cache import cache
 from django.db import connections
 from django.http import HttpRequest
 
@@ -37,8 +36,6 @@ logger = logging.getLogger(__name__)
 WORKERS = 3
 
 _STARTED = "_osaid_access_recheck"  # on the request that signed the person in
-# How long a renewal GitHub could not answer waits before a page asks for it again
-RETRY_SECONDS = 300
 _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="access-recheck")
 _deferred: list[tuple] = []
 
@@ -63,9 +60,7 @@ def start_if_due(request: HttpRequest) -> None:
     if session is None or renewal.SESSION_KEY not in session or session_token.load(session):
         return
     row = renewal.held(session)
-    if row is None or row.expires_at.timestamp() > session_token.now():
-        return
-    if cache.add(f"github-renewal:{row.pk}", 1, RETRY_SECONDS):  # one page's, of any worker
+    if row is not None and renewal.claim(row):
         _submit(row.user, None, row.pk)
 
 

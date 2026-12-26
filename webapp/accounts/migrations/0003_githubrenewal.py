@@ -25,6 +25,7 @@ class Migration(migrations.Migration):
                 ("refresh", models.TextField()),
                 ("expires_at", models.DateTimeField()),
                 ("ends_at", models.DateTimeField(db_index=True)),
+                ("tried_at", models.DateTimeField(null=True)),
                 (
                     "user",
                     models.ForeignKey(

@@ -32,6 +32,7 @@ class GitHubRenewal(models.Model):
     refresh = models.TextField()
     expires_at = models.DateTimeField()  # of the token in use: this one, or first the session's
     ends_at = models.DateTimeField(db_index=True)  # the session's end
+    tried_at = models.DateTimeField(null=True)  # when a page last had it renewed
 
     class Meta:
         default_permissions = ()

@@ -50,16 +50,18 @@ Your access to each project is read from GitHub when you sign in and on every ho
 for that: later ones go by the saved answers and read them again in the background. Pages and the API read the
 saved answers. A token's answers are read and saved separately from the browser's, as below.
 
-What a token does not have is your own GitHub token. That stays in the browser's session,
-encrypted, for 8 hours at most, and is never kept for an API token. So a token request's access is
-read through the osaid-review GitHub App alone:
+What a token does not have is your own GitHub token. That stays in the browser's session, encrypted,
+and is never kept for an API token. So a token request's access is read through the osaid-review
+GitHub App alone:
 
 - **A team rule** ("members of the team org/team") is always read with the App's installation in
   that organisation, for a session too. It works the same.
 - **A repository permission rule** ("write access to owner/repo") is read with the App's
-  installation where the App is installed on that repository, for a session too. Where it is not,
-  a session asks GitHub with your own token; a token request cannot, and the rule is a no, with
-  a sentence saying that only a browser session can confirm it there.
+  installation where the App is installed on that repository, for a session too. Where it is not, a
+  session asks GitHub with your own token; a token request cannot, and the rule is a no, with a
+  sentence saying that only a browser session can confirm it there. When GitHub no longer accepts a
+  session's sign-in (you revoked it on GitHub, say), its starts and cancels there are a 403
+  `sign_in_again`: sign in on the site again.
 
 A token never gets more than a session would, and someone who loses access on GitHub loses it for
 their tokens at the next housekeeping run, or at once for a start or a cancel.
@@ -211,7 +213,8 @@ start leaves the run as `start_failed` with its `failure_reason`, as its page sh
 
 `POST /api/v1/runs/<id>/cancel/` with no body. Only the person who started the run, only while it
 is active, only when its strategy can stop, and only while they still pass their project's rule,
-asked of GitHub now. 200 with the run.
+asked of GitHub now. 200 with the run. A 403 `sign_in_again`, here and for a start, is a browser
+session that has to sign in with GitHub again for that to be asked.
 
 ### Autofill
 

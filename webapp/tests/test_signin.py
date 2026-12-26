@@ -382,6 +382,12 @@ def test_a_renewal_github_cannot_answer_is_tried_again_and_loses_nothing(
         with pytest.raises(GitHubUnavailable):
             access.decide_now(request, "loop")
         assert recheck.check(request.user, None, GitHubRenewal.objects.get().pk) == "unavailable"
+    assert len(recheck._deferred) == 1
+    client.get("/strategies/")
+    assert len(recheck._deferred) == 1
+    later(monkeypatch, hours=9, minutes=6)
+    client.get("/strategies/")
+    assert len(recheck._deferred) == 2
     assert allowed("example-dev") == ["loop"]
     github_renews(mocked, "ghu_RENEWED")
     assert access.decide_now(request, "loop").allowed
