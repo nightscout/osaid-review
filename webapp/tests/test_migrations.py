@@ -1,6 +1,7 @@
 """Migrations that move data, run for real: the database is taken back to the migration before,
 rows are made the way that schema had them, and the migration is applied over them."""
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -13,6 +14,7 @@ from django.utils import timezone
 
 from autofill.models import Autofill
 from reviews.models import AgenticReview
+from runs.models import TestRun
 from tests.autofill_helpers import person
 from tests.follow_helpers import make_pull
 
@@ -280,3 +282,35 @@ def test_the_release_before_the_queue_can_still_add_sessions():
     for model in (Autofill, AgenticReview):
         row = model.objects.get()
         assert (row.attempts, row.lease_until, row.is_waiting) == (0, None, True)
+
+
+def test_past_runs_get_a_public_id_of_their_own_and_no_status_line():
+    with at(("runs", "0005_testrun_comment_posted"), ("reviews", "0002_queue")) as db:
+        old = db.apps
+        run = old.get_model("runs", "TestRun").objects
+        review = old.get_model("reviews", "AgenticReview").objects
+        shared = {"repo": "nightscout/Trio", "number": 9001, "project_key": "trio"}
+        of_run = {
+            **shared,
+            "requested_by_id": person().pk,
+            "requested_login": "example-dev",
+            "strategy_key": "simulator",
+            "pull_id": make_pull().pk,
+            "title": "A change",
+            "head_sha_at_request": "a" * 40,
+            "author_login": "example-dev",
+            "role": "root",
+        }
+        of_review = {**shared, "pull_id": of_run["pull_id"]}
+        for _ in range(3):
+            run.create(**of_run)
+        for sha in "abc":
+            review.create(**of_review, head_sha=sha * 40)
+        db.to(("runs", "0006_public_runs"), ("reviews", "0003_public_runs"))
+        # the image before this one adds rows until the deploy switches it
+        run.create(**of_run)
+        review.create(**of_review, head_sha="d" * 40)
+    rows = [*TestRun.objects.all(), *AgenticReview.objects.all()]
+    assert len({row.run_uuid for row in rows}) == 8
+    assert all(re.fullmatch("[0-9a-f]{64}", row.run_uuid) for row in rows)
+    assert {(row.status_line, row.public_url) for row in rows} == {("", "")}

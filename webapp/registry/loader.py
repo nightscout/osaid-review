@@ -43,6 +43,7 @@ from .model import (
     ReviewSettings,
     RunCommentSettings,
     Runner,
+    StatusLineSettings,
     Strategy,
 )
 
@@ -62,8 +63,10 @@ PROJECT_KEYS = {
     "strategies",
     "review",
     "run_comments",
+    "status_lines",
 }
 RUN_COMMENT_KEYS = {"post", "inline_images"}
+STATUS_LINE_KEYS = {"post", "report"}
 OWNER_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 REVIEW_KEYS = {"preset", "auto", "comment"}
 PRESET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
@@ -406,6 +409,21 @@ def _run_comments(p: _Problems, table: Mapping[str, Any], location: str) -> RunC
     )
 
 
+def _status_lines(p: _Problems, table: Mapping[str, Any], location: str) -> StatusLineSettings:
+    """The project's [status_lines] table (publicruns)."""
+    if "status_lines" not in table:
+        return StatusLineSettings()
+    where = f"{location}.status_lines"
+    body = _table(p, table["status_lines"], where)
+    if body is None:
+        return StatusLineSettings()
+    _check_keys(p, body, where, STATUS_LINE_KEYS)
+    return StatusLineSettings(
+        post=_get_bool(p, body, where, "post", False),
+        report=_get_bool(p, body, where, "report", False),
+    )
+
+
 def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) -> Project | None:
     location = f"projects.{key}"
     if not KEY_PATTERN.fullmatch(key):
@@ -430,6 +448,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
     test_paths = _test_paths(p, table, location)
     review = _review(p, table, location)
     run_comments = _run_comments(p, table, location)
+    status_lines = _status_lines(p, table, location)
     strategies: list[Strategy] = []
     raw_strategies = table.get("strategies", {})
     strategies_at = f"{location}.strategies"
@@ -455,6 +474,7 @@ def _project(p: _Problems, key: str, raw: object, connection_names: set[str]) ->
         test_paths,
         review,
         run_comments,
+        status_lines,
     )
 
 

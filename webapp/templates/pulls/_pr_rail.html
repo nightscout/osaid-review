@@ -59,6 +59,8 @@
         <p class="rail-rv-meta">{{ ask.blocked }}</p>
 {% elif ask.refused %}
         <p class="rail-rv-meta">{{ ask.refused }}</p>
+{% elif ask.status_line %}
+        <p class="rail-rv-meta">The bot says on the pull request that you asked for it, linking the review for anyone to open.</p>
 {% endif %}
 {% endif %}
       </section>

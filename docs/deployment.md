@@ -374,7 +374,7 @@ Permissions, everything else at "No access":
 
 | Repository permission | Access | What the app does with it |
 |---|---|---|
-| Pull requests | Read and write | Posts a comment on a pull request (`POST /repos/{repo}/issues/{n}/comments`), and adds and removes its assignees (`POST` and `DELETE /repos/{repo}/issues/{n}/assignees`) |
+| Pull requests | Read and write | Posts a comment on a pull request (`POST /repos/{repo}/issues/{n}/comments`) and edits its own status lines ([public-runs.md](public-runs.md)), and adds and removes its assignees (`POST` and `DELETE /repos/{repo}/issues/{n}/assignees`) |
 | Metadata | Read-only (always on) | |
 
 No organization or account permissions.

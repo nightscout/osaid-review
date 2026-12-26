@@ -22,6 +22,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import repo_access
 from accounts.access import start_projects
 from github import GitHubUnavailable, get_gateway
+from publicruns import line
+from publicruns.access import is_public
 from pulls import lookup, text
 from pulls.pr_views import manual_url, render_test_form
 from pulls.prdata import PullData
@@ -94,6 +96,7 @@ def _confirm_page(
             "real_run_elsewhere": live and not here,
             "runs_here_for_real": live and here,
             "token_account": execution.token_account() if live and not here else None,
+            "status_line": line.test_notice(pr, prepared.project.key, strategy.key),
             "back_url": f"{pr.path}test/",
             "start_url": f"{pr.path}test/start/",
         },
@@ -258,6 +261,7 @@ def _run_context(request: HttpRequest, run: TestRun, **extra) -> dict:
         "title": f"Test of {repo_names.display(run.pull.repo)} #{run.pull.number}",
         "run": run,
         "pr_url": f"{run.pull.path}?project={run.project_key}",
+        "public": is_public(run),
         "ago": text.ago(run.created_at),
         # only a run the stand-in played is marked: a real run started from local mode is not
         "stand_in_note": execution.STAND_IN_NOTE if run.stand_in else None,
@@ -343,7 +347,10 @@ def run_comment(request: HttpRequest, run_id: int) -> HttpResponse:
 def run_report(request: HttpRequest, run_id: int) -> HttpResponse:
     """The stored report of a run, as a page that can do nothing: untrusted HTML from outside this
     service, framed only by this app's own run page."""
-    run = get_object_or_404(TestRun, pk=run_id)
+    return report_response(get_object_or_404(TestRun, pk=run_id))
+
+
+def report_response(run: TestRun) -> HttpResponse:
     name = results.report_name(run.pk)
     if run.report_key != name or not default_storage.exists(name):
         raise Http404("No report for this run.")

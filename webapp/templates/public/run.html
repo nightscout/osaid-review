@@ -1,0 +1,91 @@
+{% extends "public/base.html" %}
+{% load run_tags %}
+{% block refresh %}{% if run.is_active %}  <meta http-equiv="refresh" content="30">
+{% endif %}{% endblock %}
+{% block content %}
+  <div class="run-head">
+    <div class="pr-pin-titlerow">
+      <h1 class="m-h1">{{ name }} of {{ pr.repo }} <span class="muted mono">#{{ pr.number }}</span></h1>
+      {% include "partials/run_state.html" with run=run %}
+      <span class="run-links">
+        <a class="run-log" href="{{ pr.github_url }}" rel="noopener noreferrer">Pull request on GitHub ↗</a>
+{% if log_url %}        <a class="run-log" href="{{ log_url }}" rel="noopener noreferrer">Full log on GitHub ↗</a>
+{% endif %}      </span>
+    </div>
+    <p>{{ pr.title }}</p>
+    <div class="facts">
+{% if run.runner_label %}      <span>{{ run.runner_label }}</span>
+{% endif %}      <span>started by {{ run.requested_login }}</span>
+      <span>{{ run.created_at|ago }}</span>
+{% if run.took_seconds is not None and not run.is_active %}      <span>took {{ run.took_seconds|took }}</span>
+{% endif %}    </div>
+  </div>
+
+  <div class="pr-layout">
+    <div class="stack">
+{% if run.is_active %}
+      <p class="banner" role="status">{{ waiting }}</p>
+{% elif run.state == "start_failed" %}
+      <p class="banner warn" role="status">This test could not start.</p>
+{% elif run.conclusion != "success" %}
+      <p class="banner{% if run.conclusion != 'cancelled' %} warn{% endif %}" role="status">{{ stopped }}</p>
+{% elif run.results_state == "pending" %}
+      <p class="banner" role="status">The result has not been collected yet.</p>
+{% elif run.results_state == "missing" or run.results_state == "failed" %}
+      <p class="banner warn" role="status">The result of this run could not be read.</p>
+{% else %}
+      <article class="post verdict-post verdict-{% if 'verdict' in provides %}{{ run.verdict|default:'none' }}{% else %}none{% endif %}">
+        <div class="verdict-head">
+{% if "verdict" in provides %}
+          {% include "partials/verdict.html" with run=run %}
+          <p class="verdict-note">{% if run.verdict %}Verdict of the testing agent's review pass, not of a person.{% else %}The run ended without a verdict.{% endif %}</p>
+{% else %}
+          <p class="verdict-note">This test produces a report, not a verdict.</p>
+{% endif %}
+        </div>
+{% if "summary" in provides and run.summary %}
+        <div class="verdict-summary">{{ run.summary }}</div>
+{% endif %}
+      </article>
+{% if tested and not tested.same %}
+      <p class="banner warn" role="status">It tested <span class="mono">{{ tested.tested|slice:":7" }}</span>, which is newer than <span class="mono">{{ tested.requested|slice:":7" }}</span>, the commit it was started on.</p>
+{% endif %}
+{% if report %}
+      <section class="stack-s" aria-labelledby="report-title">
+        <h2 class="m-h2" id="report-title">Report</h2>
+        <iframe class="report-frame" sandbox="" src="{% url 'public_report' run.run_uuid %}" title="The test's report" loading="lazy"></iframe>
+      </section>
+{% endif %}
+{% endif %}
+    </div>
+
+    <aside class="pr-rail run-rail stack" aria-label="Steps and what was asked">
+{% if steps %}
+      <section class="rail-box" aria-labelledby="steps-title">
+        <h2 class="rail-h" id="steps-title">Steps</h2>
+        <ol class="steps run-steps">
+{% for step in steps %}
+          <li class="step step-{{ step.state }}{% if step.conclusion %} step-{{ step.conclusion }}{% endif %}">
+            <span class="step-mark" aria-hidden="true">{{ step.mark }}</span>
+            <span class="step-name">{{ step.name }}</span>
+            <span class="muted">{{ step.time }}</span>
+          </li>
+{% endfor %}
+        </ol>
+      </section>
+{% endif %}
+      <section class="rail-box" aria-labelledby="asked-title">
+        <h2 class="rail-h" id="asked-title">What was asked</h2>
+        <dl class="kv run-kv">
+          <dt>Commit at start</dt><dd><a class="mono" href="https://github.com/{{ pr.repo }}/commit/{{ run.head_sha_at_request }}" rel="noopener noreferrer">{{ run.short_sha }}</a></dd>
+{% for option in run.options %}
+          <dt>{{ option.label }}</dt><dd>{{ option.value_label }}</dd>
+{% endfor %}
+        </dl>
+{% if run.instructions %}
+        <div class="pre run-instructions">{{ run.instructions }}</div>
+{% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

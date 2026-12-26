@@ -203,6 +203,7 @@ The preview's answer (200):
 | `pull`, `project`, `strategy`, `runner` | What it is about, and how it runs |
 | `options`, `instructions`, `values` | What would be asked, as the confirm page lists it |
 | `warning` | `{title, text}` for a fork or a first-time contributor's pull request, else `null` |
+| `status_line` | What the bot will say on the pull request, and what anyone can then open; empty for nothing ([status lines](public-runs.md)) |
 | `takes` | How long it usually takes |
 | `real_run_elsewhere`, `runs_here_for_real`, `token_account` | What the confirm page says about real runs from a laptop |
 

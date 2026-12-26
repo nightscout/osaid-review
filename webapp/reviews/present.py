@@ -81,7 +81,7 @@ def findings(found: list[dict], pr_path: str) -> list[dict[str, Any]]:
                 "folder": folder,
                 "name": name,
                 "line": item.get("line") or "",
-                "href": f"{pr_path}files/#{file_anchor(path)}" if path else "",
+                "href": f"{pr_path}files/#{file_anchor(path)}" if path and pr_path else "",
             }
         )
     return shown

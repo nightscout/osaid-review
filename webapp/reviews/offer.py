@@ -18,6 +18,7 @@ from django.utils import timezone
 
 from accounts.access import project_decisions
 from autofill import backends as model_backends
+from publicruns import line
 from pulls.text import clock_time
 from runs.models import AuditEvent
 from runs.start import audit
@@ -101,6 +102,8 @@ def request(
     if refused:
         audit(AuditEvent.REVIEW_REFUSED, login, project_key=project_key, pr=pr, detail=refused)
         return Asked(None, refused, status)
+    if found is not None:
+        line.bring_up_to_date(found)  # how the last one ended, before its row starts anew
     backend = model_backends.active()
     fields = {
         "repo": pr.repo,
@@ -151,6 +154,7 @@ def request(
         inputs={"head_sha": pr.head_sha, "post_comment": review.post_comment},
         detail=f"agentic review {review.pk}",
     )
+    line.ask(http, review)
     runner.spawn(review)
     return Asked(review)
 
@@ -175,6 +179,7 @@ def for_rail(request: HttpRequest, pr, resolution, context_project: str, current
         "project_key": project_key,
         "button": open_to_ask and not refused,
         "refused": refused if open_to_ask else "",
+        "status_line": open_to_ask and not refused and line.offered(pr, project_key),
         "blocked": used_up(request.user) if open_to_ask and not refused else "",
         "earlier": earlier,
     }

@@ -8,6 +8,8 @@ the inputs that were sent. Runs are never deleted from the UI. Plain ORM and JSO
 from django.conf import settings
 from django.db import models
 
+from publicruns.fields import PublicRun
+
 STARTING = "starting"
 START_FAILED = "start_failed"
 QUEUED = "queued"
@@ -32,7 +34,7 @@ VERDICT_LABELS = {
 }
 
 
-class TestRun(models.Model):
+class TestRun(PublicRun):
     __test__ = False  # not a pytest class
 
     requested_by = models.ForeignKey(
@@ -277,6 +279,8 @@ class AuditEvent(models.Model):
     # who a pull request is assigned to, changed on GitHub by the bot, or refused (pulls/assign.py)
     ASSIGN = "assign"
     ASSIGN_REFUSED = "assign_refused"
+    # the bot's status line on the pull request, posted, finished or refused (publicruns/line.py)
+    STATUS_LINE = "status_line"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)
