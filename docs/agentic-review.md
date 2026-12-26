@@ -112,12 +112,17 @@ run.
   - Each tool has `REVIEW_TOOL_SECONDS`.
   - The download has Autofill's size limits.
   - A review still pending after its whole budget fails.
-- **A comment on the pull request** is off unless the project allows it
-  (`[projects.<key>.review] comment = true`) and the person asking ticks the box. The app posts it
-  as the bot App, `osaid-review-bot[bot]` (the connection with `comments = true`,
-  [deployment](deployment.md#app-c-osaid-review-bot)), with its installation on that repository,
-  after the review is saved; the model never has a token or a tool that writes. @mentions in it are
-  broken, so it pings nobody. Auto-run reviews never post.
+- **A comment on the pull request** is posted by the app as the bot App, `osaid-review-bot[bot]` (the
+  connection with `comments = true`, [deployment](deployment.md#app-c-osaid-review-bot)), with its
+  installation on that repository, after the review is saved; the model never has a token or a tool
+  that writes. Its form is [the one all the bot's comments about runs have](public-runs.md#the-comment).
+  @mentions in the findings are broken, so it pings nobody but the person who asked. It is posted:
+  - for every review a person asks for, where the project has
+    `[projects.<key>.status_comments] post = true`;
+  - otherwise when the person asking ticks the box, where the project allows that
+    (`[projects.<key>.review] comment = true`).
+
+  Auto-run reviews never post.
 
   Where the bot is not set up, or not installed on the pull request's account, nothing is posted:
   the review says why, and the review stands. App A, which signs people in, stays read-only.

@@ -1,14 +1,16 @@
-"""Posting a finished run's comment on its pull request, as the bot GitHub App
-(github/commenter.py), when a person who may start the project's tests asks for it and the
-project allows it ([projects.<key>.run_comments] post = true).
+"""What the bot's comment about a test says (`body`), and posting it from a finished run's page, as
+the bot GitHub App (github/commenter.py), when a person who may start the project's tests asks for
+it and the project allows it ([projects.<key>.run_comments] post = true). Where the bot comments on
+every test that ends (publicruns.autocomment), the button is for the runs that have no comment: ones
+from before, and ones GitHub refused.
 
-The comment is the one the strategy left behind (its comment.md), as the run's page
-shows it, with three changes:
-- @mentions are broken, so it pings nobody (the text repeats the testing agent's words);
+The comment has the form of publicruns.layout. Its details are the comment the strategy left behind
+(its comment.md), as the run's page shows it, with these changes:
+- @mentions are broken, so it pings nobody but the person who started the test;
 - its screenshots stay inline only on pull requests of the accounts the project lists in
   `inline_images`. The tests upload them to a private repository, so anyone else would see
   broken images; elsewhere each keeps its caption, and the comment says where the screenshots are;
-- a closing line says who asked for it, and links to the run.
+- it cannot end the fold it is in, or hide what follows (publicruns.layout.contained).
 
 A run's comment is posted once. Asking again after a refusal tries again.
 """
@@ -20,14 +22,15 @@ from datetime import timedelta
 from django.db.models import Q
 from django.http import HttpRequest
 from django.utils import timezone
+from django.utils.html import escape
 
 from accounts.access import SignInAgain, decide_now
 from github import GitHubUnavailable, commenter
+from publicruns import layout
 from registry import get_registry
 
+from . import progress, results
 from .models import COMPLETED, AuditEvent, TestRun
-
-BODY_MAX = 60_000
 
 NOT_OFFERED = "This run has no comment that can be posted."
 NOT_ALLOWED = "This project does not post test comments on pull requests."
@@ -73,6 +76,7 @@ def offered(run: TestRun) -> bool:
         and bool(run.comment.strip())
         # a comment written for a verdict that could not be read would contradict the page
         and not (run.results_state == "too_large" and not run.verdict)
+        and not run.comment_due  # the bot is about to post it (publicruns.autocomment)
         and allowed(run.project_key)
     )
 
@@ -85,25 +89,47 @@ def inline_images(run: TestRun) -> bool:
     return run.repo.partition("/")[0].lower() in owners
 
 
-def body(run: TestRun, page_url: str, login: str) -> str:
-    text = run.comment.strip()
+MARKS = {"works": "✅", "broken": "❌", "inconclusive": "⚠️"}
+
+
+def _headline(run: TestRun) -> str:
+    start = (
+        f"{layout.mention(run.requested_login)} triggered an agentic test of this PR with "
+        f"{escape(run.full_name)}."
+    )
+    if run.conclusion == "timed_out":
+        return f"{start} It timed out."
+    if run.conclusion != "success":
+        return f"{start} It failed."
+    if run.verdict in MARKS:
+        verdict = f"{MARKS[run.verdict]}  {run.verdict_display[0]}"
+        return f"{start} The verdict was: <b>{verdict}</b>."
+    return start + (" There was no verdict." if "verdict" in run.provides else " It finished.")
+
+
+def _details(run: TestRun) -> str:
+    if run.conclusion != "success":
+        return progress.stopped_text(run)
+    # a comment written for a verdict that could not be read would contradict the headline
+    if run.comment.strip() and not (run.results_state == "too_large" and not run.verdict):
+        return run.comment.strip()
+    return run.summary.strip() or "The test left nothing that could be read."
+
+
+def body(run: TestRun, page_url: str) -> str:
+    """`page_url` is the run's public page where it has one, else its own."""
+    text, closing = _details(run), []
     if not inline_images(run) and IMAGE.search(text):
         text = IMAGE.sub("", text)
-        text += (
-            "\n\n_The screenshots are left out here: they are stored where only the testing "
-            f"repository's readers can see them. They are on the run's page: {page_url}_"
+        closing.append(
+            "_The screenshots are left out here: they are stored where only the testing "
+            "repository's readers can see them. They are on the run's page, for people who can "
+            f"sign in: {page_url.replace(run.public_path, run.path)}_"
         )
-    text = commenter.quiet(text)
-    footer = (
-        f"\n\n<sub>Posted by osaid-review for {commenter.quiet(login)}, "
-        f"from [test run {run.pk}]({page_url}).</sub>\n"
-        f"<!-- osaid-review run {run.pk} -->\n"
-    )
-    if len(text) + len(footer) > BODY_MAX:
-        text = text[: BODY_MAX - len(footer) - 200].rstrip() + (
-            f"\n\n_The comment is cut here; the whole of it is on the run's page: {page_url}_"
-        )
-    return text + footer
+    tested = results.tested_commit(run)
+    commit = tested.tested if tested and not tested.same else run.head_sha_at_request
+    closing.append(f"An automated test of {commit}, not an approval. [The run's page]({page_url}).")
+    return layout.comment(run.run_uuid, _headline(run), commenter.quiet(text), "\n\n".join(closing))
 
 
 def _audit(run: TestRun, login: str, action: str, detail: str, via_token=None) -> AuditEvent:
@@ -158,7 +184,7 @@ def post(request: HttpRequest, run: TestRun, page_url: str) -> Outcome:
     )
     if not claimed:
         return Outcome(False, ALREADY, 409)
-    posted = commenter.post(run.repo, run.number, body(run, page_url, login))
+    posted = commenter.post(run.repo, run.number, body(run, page_url))
     run.comment_url, run.comment_error = posted.url, posted.error
     run.comment_login, run.comment_at = login, timezone.now()
     run.save(update_fields=["comment_url", "comment_error", "comment_login", "comment_at"])

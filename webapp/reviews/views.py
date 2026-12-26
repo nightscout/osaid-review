@@ -14,7 +14,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts import repo_access
 from github import GitHubUnavailable, get_gateway
-from publicruns import line
+from publicruns import autocomment
 from publicruns.access import is_public
 from pulls import lookup
 from pulls.pr_views import _context_project, base_context, follows_renames, rail_context
@@ -59,7 +59,7 @@ def _page(request: HttpRequest, pr, resolution, *, error: str = "", status: int 
             "refused": refused,
             "blocked": offer.used_up(request.user) if not refused else "",
             "comment_allowed": comment.allowed(project_key),
-            "status_line": not refused and line.offered(pr, project_key),
+            "status_comment": not refused and autocomment.offered(pr, project_key),
             "error": error,
         }
     )

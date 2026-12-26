@@ -1,5 +1,6 @@
-"""The public page of a run (publicruns.views) and the bot's status line that links it
-(publicruns.line). GitHub is a stand-in throughout: nothing is posted anywhere."""
+"""The public page of a run (publicruns.views) and the comment the bot posts when a run ends, which
+links it (publicruns.autocomment, publicruns.layout). GitHub is a stand-in throughout:
+nothing is posted anywhere."""
 
 import re
 from dataclasses import replace
@@ -12,9 +13,9 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from github import GitHubUnavailable, commenter
-from publicruns import line
+from publicruns import autocomment, layout
 from registry import get_registry
-from registry.model import StatusLineSettings
+from registry.model import StatusCommentSettings
 from reviews import offer
 from reviews.models import AgenticReview
 from runs import background, sync
@@ -85,11 +86,11 @@ def pair():
 
 
 @pytest.fixture
-def set_lines(use_registry):
+def set_comments(use_registry):
     def set_to(**kwargs):
         registry = get_registry()
-        lines = StatusLineSettings(**kwargs)
-        projects = tuple(replace(p, status_lines=lines) for p in registry.projects)
+        settings = StatusCommentSettings(**kwargs)
+        projects = tuple(replace(p, status_comments=settings) for p in registry.projects)
         use_registry(replace(registry, projects=projects))
 
     return set_to
@@ -198,16 +199,16 @@ def test_a_run_without_a_result_says_so(client, gateway, me, fields, says):
     assert says in page and "Works as expected" not in page and "o/secret" not in page
 
 
-def test_a_private_repositorys_run_has_no_public_page(client, gateway, me, bot, set_lines):
-    set_lines(post=True, report=True)
+def test_a_private_repositorys_run_has_no_public_page(client, gateway, me, bot, set_comments):
+    set_comments(post=True, report=True)
     private = make_pull(repo="Nascence-Biomed/rockit", number=3)
-    run = finished(me, pull=private, project_key="rockit", status_line="due")
+    run = finished(me, pull=private, project_key="rockit", comment_due=True)
     assert client.get(run.public_path).status_code == 404
     client.force_login(me)
     assert client.get(run.public_path).status_code == 404  # whoever asks
     background.run_once(force=True)
     run.refresh_from_db()
-    assert bot.sent == [] and run.status_line == ""
+    assert bot.sent == [] and not run.comment_due
 
 
 def test_a_run_whose_project_is_private_has_none_either(client, gateway, me):
@@ -216,14 +217,14 @@ def test_a_run_whose_project_is_private_has_none_either(client, gateway, me):
 
 
 def test_the_report_and_log_are_shown_only_where_the_project_says_they_are_public(
-    client, gateway, me, set_lines
+    client, gateway, me, set_comments
 ):
     run = finished(me)
     name = f"reports/{run.pk}/report.html"
     default_storage.save(name, ContentFile(b"<p>the report</p>"))
     TestRun.objects.filter(pk=run.pk).update(report_key=name)
     assert client.get(run.public_path + "/report").status_code == 404
-    set_lines(report=True)
+    set_comments(report=True)
     page = body(client.get(run.public_path))
     assert f'src="{run.public_path}/report"' in page and LOG in page
     report = client.get(run.public_path + "/report")
@@ -260,7 +261,7 @@ def test_a_review_that_failed_or_waits_says_so_without_its_error(client, gateway
 def test_what_a_broken_tool_said_stays_inside(client, gateway):
     checks = [{"name": "lint", "result": "fail", "detail": "Error: /srv/app/work/12: no"}]
     page = body(client.get(make_review(record={**RECORD, "checks": checks}).public_path))
-    assert "/srv/app" not in page and "It did not pass" in page
+    assert "/srv/app" not in page and "it did not pass" in page
 
 
 def test_a_run_of_a_project_no_longer_listed_has_no_page(client, gateway, me, use_registry):
@@ -275,7 +276,7 @@ def test_the_runs_own_page_links_the_public_one(client, gateway, me):
     assert f'href="{run.public_path}"' in body(client.get(run.path))
 
 
-# ---------------------------------------------------------------- the status line
+# ---------------------------------------------------------------- the bot's comment
 
 
 def start(client):
@@ -284,222 +285,293 @@ def start(client):
     )
 
 
-def test_starting_a_test_posts_one_line_and_its_end_edits_it(client, me, bot, use_registry):
-    use_registry(DEPLOYED + "\n[projects.demo.status_lines]\npost = true\n")
+def test_a_test_is_commented_on_once_when_it_ends(client, me, bot, use_registry):
+    use_registry(DEPLOYED + "\n[projects.demo.status_comments]\npost = true\n")
     client.force_login(me)
     assert start(client).status_code == 302
     run = TestRun.objects.get()
-    assert run.status_line == "due" and bot.sent == []  # nobody waits for the post
     run.strategy_snapshot["result"] = "scripted_result"
     TestRun.objects.update(driver_used="scripted", strategy_snapshot=run.strategy_snapshot)
     with scripted() as (driver, adapter):
         assert background.run_once(force=True) == "synced"
-        ((method, path, text),) = bot.sent
-        url = f"http://testserver/public/runs/{run.run_uuid}"
-        assert (method, path) == ("POST", "/repos/jwoglom/TandemKit/issues/9004/comments")
-        assert text.startswith(f"**someone** triggered [Demo Check]({url})\n<!--")
-        background.run_once(force=True)
-        assert len(bot.sent) == 1  # still running: nothing more to say
-
+        assert bot.sent == []  # still running
         driver.status = replace(driver.status, state="completed", conclusion="success")
-        adapter.result = replace(adapter.result, verdict="works")
+        adapter.result = replace(adapter.result, verdict="works", comment="### It *works*")
         TestRun.objects.update(synced_at=None)
         background.run_once(force=True)
-    _, (method, path, text) = bot.sent
-    assert (method, path) == ("PATCH", "/repos/jwoglom/TandemKit/issues/comments/77")
-    assert text.splitlines()[:2] == [
-        f"**someone** triggered [Demo Check]({url})",
-        f"[Demo Check]({url}) complete: Works as expected",
-    ]
-    background.run_once(force=True)
-    assert len(bot.sent) == 2
+        background.run_once(force=True)
+    ((method, path, text),) = bot.sent
+    assert (method, path) == ("POST", "/repos/jwoglom/TandemKit/issues/9004/comments")
+    url = f"http://testserver/public/runs/{run.run_uuid}"
+    assert text == (
+        f"<!-- osaid-review-status-update-comment:{run.run_uuid} -->\n\n"
+        "<details><summary>\n"
+        "🤖 @someone triggered an agentic test of this PR with Demo Check. "
+        "The verdict was: <b>✅  Works as expected</b>.\n\n"
+        "</summary>\n<p>\n\n"
+        "### It *works*\n\n"
+        f"An automated test of {run.head_sha_at_request}, not an approval. "
+        f"[The run's page]({url}).\n\n"
+        "</p>\n</details>\n"
+    )
     run.refresh_from_db()
-    assert (run.status_line, run.status_comment_url) == ("ended", COMMENT)
-    events = AuditEvent.objects.filter(action=AuditEvent.STATUS_LINE)
-    assert [(e.login, e.run_id, e.detail) for e in events] == [("someone", run.pk, COMMENT)] * 2
+    assert (run.comment_due, run.comment_url, run.comment_login) == (False, COMMENT, "someone")
+    event = AuditEvent.objects.get(action=AuditEvent.RUN_COMMENT)
+    assert (event.login, event.run_id, event.detail) == ("someone", run.pk, COMMENT)
 
 
-def test_the_confirm_page_says_so_only_where_a_line_is_posted(client, me, bot, use_registry):
+def due(user, **kwargs) -> TestRun:
+    return finished(user, **{"comment_due": True, "public_url": "https://x/1", **kwargs})
+
+
+@pytest.mark.parametrize(
+    ("fields", "says", "inside"),
+    [
+        ({"verdict": "broken"}, "<b>❌  Not working as expected</b>.", "Posted only when"),
+        ({"verdict": "inconclusive"}, "<b>⚠️  Inconclusive</b>.", "Posted only when"),
+        ({"verdict": "", "comment": ""}, "There was no verdict.", "override's name shows"),
+        ({"conclusion": "failure"}, "It failed.", "The run failed. There is no verdict."),
+        ({"conclusion": "timed_out"}, "It timed out.", "There is no verdict."),
+        (
+            {"results_state": "missing", "verdict": "", "comment": "", "summary": ""},
+            "There was no verdict.",
+            "nothing that could be read",
+        ),
+    ],
+)
+def test_how_a_test_that_ended_otherwise_reads(
+    gateway, me, bot, set_comments, fields, says, inside
+):
+    set_comments(post=True)
+    due(me, **fields)
+    background.run_once(force=True)
+    ((_, _, text),) = bot.sent
+    headline, _, rest = text.partition("</summary>")
+    assert headline.rstrip().endswith(says) and inside in rest
+
+
+def test_a_cancelled_test_gets_no_comment(gateway, me, bot, set_comments):
+    set_comments(post=True)
+    run = due(me, conclusion="cancelled")
+    background.run_once(force=True)
+    run.refresh_from_db()
+    assert bot.sent == [] and not run.comment_due
+
+
+@pytest.mark.parametrize(
+    ("labels", "says"),
+    [
+        (["important"] * 4 + ["nit"], "There were 4 important findings and one nit:"),
+        (["nit"], "There was one nit:"),
+        (["important", "nit", "nit"], "There were one important finding and 2 nits:"),
+        (
+            ["important", "nit", "pre-existing"],
+            "There were one important finding, one nit and one pre-existing issue:",
+        ),
+        ([], "There were no findings."),
+    ],
+)
+def test_a_reviews_comment_counts_its_findings(gateway, bot, set_comments, labels, says):
+    set_comments(post=True)
+    findings = [
+        {
+            "label": label,
+            "summary": f"Ask\n@maintainer, no {n}",
+            "file": "Sources/a.swift",
+            "line": n,
+        }
+        for n, label in enumerate(labels)
+    ]
+    review = make_review(
+        comment_due=True, public_url="https://x/1", record={**RECORD, "findings": findings}
+    )
+    background.run_once(force=True)
+    background.run_once(force=True)
+    ((_, _, text),) = bot.sent
+    lines = text.splitlines()
+    assert lines[0] == f"<!-- osaid-review-status-update-comment:{review.run_uuid} -->"
+    assert lines[2] == "<details><summary>"
+    assert lines[3] == f"🤖 @example-dev triggered an agentic review of this PR. {says}"
+    assert text.count("- **") == len(labels)
+    if "important" in labels:
+        first = labels.index("important")
+        where = "Sources/a.swift" + (f":{first}" if first else "")
+        assert f"- **Important** `{where}`: Ask @\u200bmaintainer, no {first}" in text
+    assert "| Secrets (trufflehog) | pass | nothing found |" in text
+    assert "**A human review is still pending**" in text and "(https://x/1)" in text
+    review.refresh_from_db()
+    assert review.comment_url == COMMENT
+
+
+def test_a_review_that_failed_says_so(gateway, bot, set_comments):
+    set_comments(post=True)
+    make_review(
+        status="failed", record={}, error="inside words", comment_due=True, public_url="https://x/1"
+    )
+    background.run_once(force=True)
+    ((_, _, text),) = bot.sent
+    assert "agentic review of this PR. It failed." in text and "inside words" not in text
+
+
+def test_a_review_started_again_by_a_worker_is_commented_on_once(gateway, bot, set_comments):
+    set_comments(post=True)
+    make_review(status="running", record={}, comment_due=True)
+    background.run_once(force=True)
+    AgenticReview.objects.update(status="queued", attempts=1)  # its worker was lost
+    background.run_once(force=True)
+    AgenticReview.objects.update(status="succeeded", record=RECORD, attempts=2)
+    background.run_once(force=True)
+    background.run_once(force=True)
+    assert len(bot.sent) == 1
+
+
+def test_the_pages_say_so_before_a_run_starts(client, me, bot, use_registry):
     client.force_login(me)
     post = {"project": "demo", "strategy": "s"}
-    for extra, said in (("", False), ("\n[projects.demo.status_lines]\npost = true\n", True)):
+    for extra, said in (("", False), ("\n[projects.demo.status_comments]\npost = true\n", True)):
         use_registry(DEPLOYED + extra)
         page = body(client.post("/pr/jwoglom/TandemKit/9004/test/", post))
         assert "Start this test?" in page
-        assert ("that anyone can open" in page) is said
+        assert ("the bot comments on the pull request" in page) is said
 
 
-def test_no_line_where_the_project_has_none(client, me, bot, use_registry):
+def test_a_review_has_no_box_where_the_bot_comments_on_each(
+    client, gateway, me, bot, settings, monkeypatch, set_comments
+):
+    settings.AUTOFILL_BACKEND = "auto"
+    monkeypatch.setattr(offer.model_backends, "active", lambda: "claude")
+    monkeypatch.setattr(offer.runner, "spawn", lambda review: None)
+    client.force_login(me)
+    tab = "/pr/nightscout/Trio/9001/review/"
+    set_comments(post=False)
+    assert 'name="post_comment"' in body(client.get(tab))
+    set_comments(post=True)
+    page = body(client.get(tab))
+    assert 'name="post_comment"' not in page
+    assert "the bot comments on the pull request with the findings" in page
+    client.post(tab, {"project": "trio", "post_comment": "on"})
+    review = AgenticReview.objects.get()
+    assert review.comment_due and not review.post_comment  # one comment, not two
+    assert review.public_url.endswith(review.public_path)
+
+
+def test_no_comment_where_the_project_has_none(client, me, bot, use_registry):
     use_registry(DEPLOYED)
     client.force_login(me)
     assert start(client).status_code == 302
-    background.run_once(force=True)
-    assert TestRun.objects.get().status_line == "" and bot.sent == []
+    assert not TestRun.objects.get().comment_due
 
 
-def test_past_and_automatic_runs_get_no_line(gateway, me, bot, set_lines):
-    set_lines(post=True)
+def test_past_and_automatic_runs_get_none(gateway, me, bot, set_comments):
+    set_comments(post=True)
     finished(me)
     make_review(trigger="auto")
     background.run_once(force=True)
     assert bot.sent == []
 
 
-@pytest.mark.parametrize(
-    ("fields", "says"),
-    [
-        ({}, "complete: Works as expected"),
-        ({"verdict": "broken"}, "complete: Not working as expected"),
-        ({"verdict": ""}, "complete: No verdict"),
-        ({"conclusion": "failure"}, "failed"),
-        ({"conclusion": "timed_out"}, "timed out"),
-        ({"conclusion": "cancelled"}, "cancelled"),
-    ],
-)
-def test_a_run_over_before_its_line_was_posted_gets_both_at_once(
-    gateway, me, bot, set_lines, fields, says
+def test_a_comment_that_fails_is_not_repeated_but_can_be_asked_for(
+    client, gateway, me, bot, set_comments
 ):
-    set_lines(post=True)
-    finished(me, status_line="due", public_url="https://x/1", **fields)
-    background.run_once(force=True)
-    background.run_once(force=True)
-    ((method, _, text),) = bot.sent
-    assert method == "POST"
-    assert text.splitlines()[1] == f"[Trio Simulator test](https://x/1) {says}"
-
-
-@pytest.mark.parametrize(
-    ("fields", "says"),
-    [({}, "complete: 1 nit"), ({"status": "failed", "record": {}}, "failed")],
-)
-def test_a_reviews_line(gateway, bot, set_lines, fields, says):
-    set_lines(post=True)
-    make_review(
-        status_line="started", public_url="https://x/1", status_comment_url=COMMENT, **fields
-    )
-    background.run_once(force=True)
-    ((method, _, text),) = bot.sent
-    assert method == "PATCH"
-    assert text.splitlines()[:2] == [
-        "**example-dev** triggered [Agentic review](https://x/1)",
-        f"[Agentic review](https://x/1) {says}",
-    ]
-
-
-def test_a_review_started_again_by_a_worker_posts_nothing_more(gateway, bot, set_lines):
-    set_lines(post=True)
-    make_review(status="running", record={}, status_line="due", public_url="https://x/1")
-    background.run_once(force=True)
-    AgenticReview.objects.update(status="queued", attempts=1)  # its worker was lost
-    background.run_once(force=True)
-    AgenticReview.objects.update(status="running", attempts=2)
-    background.run_once(force=True)
-    assert len(bot.sent) == 1
-
-
-def test_a_post_that_fails_is_never_repeated(gateway, me, bot, set_lines):
-    set_lines(post=True)
+    set_comments(post=True)
+    client.force_login(me)
+    run = due(me)
+    page = body(client.get(run.path))
+    assert "The bot is about to post it" in page and "Post on the pull request</button>" not in page
     bot.error = GitHubUnavailable("it may have gone through")
-    run = finished(me, state="in_progress", conclusion="", status_line="due")
     background.run_once(force=True)
     bot.error = None
-    TestRun.objects.update(state="completed", conclusion="success")
     background.run_once(force=True)
     run.refresh_from_db()
-    assert bot.sent == []
-    assert (run.status_line, run.status_error) == ("", commenter.UNREACHABLE)
+    assert bot.sent == [] and run.comment_error == commenter.UNREACHABLE
+    assert "Post on the pull request</button>" in body(client.get(run.path))
+    client.post(f"{run.path}comment/")
+    ((_, _, text),) = bot.sent
+    assert "The verdict was: <b>✅  Works as expected</b>." in text
+    assert f"http://testserver{run.public_path}" in text
 
 
-def test_a_page_that_checks_the_run_meanwhile_undoes_no_line(gateway, me, bot, set_lines, pair):
-    set_lines(post=True)
-    driver, _ = pair
-    run = make_run(me, state="queued", status_line="due", public_url="https://x/1")
-    driver.mutate = lambda _: line.catch_up()  # posted while the page waits for GitHub
-    sync.sync_run(run)
-    line.catch_up()
-    run.refresh_from_db()
-    assert [sent[0] for sent in bot.sent] == ["POST"]
-    assert (run.status_line, run.status_comment_url) == ("started", COMMENT)
-
-
-def test_a_failed_reviews_comment_ends_before_it_is_asked_for_again(
-    client, gateway, me, bot, set_lines, settings, monkeypatch
-):
-    set_lines(post=True)
-    settings.AUTOFILL_BACKEND = "auto"
-    monkeypatch.setattr(offer.model_backends, "active", lambda: "claude")
-    monkeypatch.setattr(offer.runner, "spawn", lambda review: None)
-    pull = make_pull(head_sha=gateway.get_pull("nightscout/Trio", 9001).head_sha)
-    review = make_review(status="failed", record={}, head_sha=pull.head_sha)
-    AgenticReview.objects.update(
-        status_line="started", public_url="https://x/1", status_comment_url=COMMENT
-    )
-    client.force_login(me)
-    client.post("/pr/nightscout/Trio/9001/review/", {"project": "trio"})
-    line.catch_up()
-    (first, _, ended), (second, _, again) = bot.sent
-    assert (first, second) == ("PATCH", "POST")
-    assert ended.splitlines()[1].endswith(" failed")
-    assert again.startswith("**someone** triggered [Agentic review](")
-    review.refresh_from_db()
-    assert review.status == "queued" and review.requested_login == "someone"
-
-
-def test_a_pass_that_read_the_last_asking_says_nothing_of_the_new_one(gateway, bot, set_lines):
-    set_lines(post=True)
-    read = make_review(status="failed", record={}, status_line="due", public_url="https://x/1")
-    AgenticReview.objects.update(created_at=timezone.now(), status="queued")
-    line.bring_up_to_date(read)
-    assert bot.sent == []
-
-
-def test_an_edit_is_tried_again_while_github_cannot_be_reached(gateway, me, bot, set_lines):
-    set_lines(post=True)
-    run = finished(me, status_line="started", status_comment_url=COMMENT)
-    bot.error = GitHubUnavailable("simulated")
-    background.run_once(force=True)
-    run.refresh_from_db()
-    assert run.status_line == "started"
-    TestRun.objects.update(completed_at=timezone.now() - timedelta(hours=2))
-    background.run_once(force=True)
-    run.refresh_from_db()
-    assert run.status_line == "ended"  # given up on
-
-
-def test_an_edit_waits_out_githubs_rate_limit(gateway, me, bot, set_lines):
-    set_lines(post=True)
-    run = finished(me, status_line="started", status_comment_url=COMMENT)
+def test_a_rate_limit_is_waited_out_for_an_hour(gateway, me, bot, set_comments):
+    set_comments(post=True)
+    run = due(me)
     bot.status, bot.headers = 403, {"X-RateLimit-Remaining": "0"}
     background.run_once(force=True)
     run.refresh_from_db()
-    assert run.status_line == "started"
-
-
-def test_a_deleted_comment_stays_deleted(gateway, me, bot, set_lines):
-    set_lines(post=True)
-    run = finished(me, status_line="started", status_comment_url=COMMENT)
-    bot.status = 404
-    background.run_once(force=True)
+    assert run.comment_due and run.comment_error == ""
+    TestRun.objects.update(completed_at=timezone.now() - timedelta(hours=2))
     background.run_once(force=True)
     run.refresh_from_db()
-    assert run.status_line == "ended" and [sent[0] for sent in bot.sent] == ["PATCH"]
+    assert not run.comment_due and run.comment_error == commenter.LIMITED
 
 
-def test_switching_a_project_off_stops_what_was_not_said_yet(gateway, me, bot, set_lines):
-    set_lines(post=False)
-    finished(me, status_line="due")
-    finished(me, status_line="started", status_comment_url=COMMENT)
+def test_a_page_that_checks_the_run_meanwhile_undoes_nothing(gateway, me, bot, set_comments, pair):
+    set_comments(post=True)
+    driver, _ = pair
+    run = make_run(me, state="queued", comment_due=True)
+    other = TestRun.objects.filter(pk=run.pk)
+    # saved while the page waits for GitHub
+    driver.mutate = lambda _: other.update(comment_due=False, comment_url=COMMENT)
+    sync.sync_run(run)
+    run.refresh_from_db()
+    assert (run.comment_due, run.comment_url) == (False, COMMENT)
+
+
+def test_a_pass_that_read_the_last_asking_says_nothing_of_the_new_one(gateway, bot, set_comments):
+    set_comments(post=True)
+    read = make_review(status="failed", record={}, comment_due=True)
+    AgenticReview.objects.update(created_at=timezone.now(), status="queued")
+    autocomment._advance(read)
+    assert bot.sent == [] and AgenticReview.objects.get().comment_due
+
+
+def test_switching_a_project_off_stops_the_comments_not_posted_yet(gateway, me, bot, set_comments):
+    set_comments(post=False)
+    due(me)
     background.run_once(force=True)
-    assert bot.sent == []
-    assert set(TestRun.objects.values_list("status_line", flat=True)) == {""}
+    assert bot.sent == [] and not TestRun.objects.get().comment_due
+
+
+# ---------------------------------------------------------------- an agent's words in the fold
+
+ZWSP = "\u200b"
+
+
+@pytest.mark.parametrize(
+    ("text", "inside"),
+    [
+        ("a </details> b", f"a <{ZWSP}/details> b"),
+        ("<details> never closed", f"<{ZWSP}details> never closed"),
+        ("<details><summary>x</summary>y</details>",) * 2,  # a fold of its own
+        ("in code: `</details>`",) * 2,
+        ("a<!-- osaid-review-status-update-comment:0 -->b", "ab"),
+        ("a <!-- hides the rest", f"a <{ZWSP}!-- hides the rest"),
+        ("```swift\nlet a = 1", "```swift\nlet a = 1\n```"),
+        ("~~~\na\n~~~\nb",) * 2,
+        ("- a\n  ```\n  b\nc",) * 2,  # the list's end closed it
+    ],
+)
+def test_the_details_stay_in_their_fold(text, inside):
+    assert layout.contained(text) == inside
+
+
+@pytest.mark.parametrize("text", ["word " * 50_000, "</details>" * 6_000, "<!--" * 15_000])
+def test_a_long_comment_is_cut_and_still_whole(text):
+    made = layout.comment("a" * 64, "h", text, "the end")
+    assert len(made) <= layout.BODY_MAX
+    assert made.endswith("_The comment is cut here._\n\nthe end\n\n</p>\n</details>\n")
+
+
+def test_only_a_github_login_is_mentioned():
+    assert layout.mention("jwoglom") == "@jwoglom"
+    assert layout.mention("a@b <i>") == f"a@{ZWSP}b &lt;i&gt;"
 
 
 def test_the_shipped_projects():
-    projects = {p.key: p.status_lines for p in get_registry().projects}
-    private_harness = StatusLineSettings(post=True, report=False)
+    projects = {p.key: p.status_comments for p in get_registry().projects}
+    private_harness = StatusCommentSettings(post=True, report=False)
     assert projects["trio"] == projects["loop"] == private_harness
-    assert projects["nocturne"] == StatusLineSettings(post=True, report=True)
-    assert projects["rockit"] == StatusLineSettings()
+    assert projects["nocturne"] == StatusCommentSettings(post=True, report=True)
+    assert projects["rockit"] == StatusCommentSettings()
 
 
 def test_the_migrations_match_the_models():

@@ -284,7 +284,7 @@ def test_the_release_before_the_queue_can_still_add_sessions():
         assert (row.attempts, row.lease_until, row.is_waiting) == (0, None, True)
 
 
-def test_past_runs_get_a_public_id_of_their_own_and_no_status_line():
+def test_past_runs_get_a_public_id_of_their_own_and_no_comment():
     with at(("runs", "0005_testrun_comment_posted"), ("reviews", "0002_queue")) as db:
         old = db.apps
         run = old.get_model("runs", "TestRun").objects
@@ -313,4 +313,4 @@ def test_past_runs_get_a_public_id_of_their_own_and_no_status_line():
     rows = [*TestRun.objects.all(), *AgenticReview.objects.all()]
     assert len({row.run_uuid for row in rows}) == 8
     assert all(re.fullmatch("[0-9a-f]{64}", row.run_uuid) for row in rows)
-    assert {(row.status_line, row.public_url) for row in rows} == {("", "")}
+    assert {(row.comment_due, row.public_url) for row in rows} == {(False, "")}

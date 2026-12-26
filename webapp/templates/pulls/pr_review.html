@@ -76,14 +76,13 @@
         <form method="post" action="{{ pr.path }}review/" class="stack-s">
           {% csrf_token %}
           <input type="hidden" name="project" value="{{ project_key }}">
-{% if comment_allowed %}
+{% if status_comment %}
+          <p class="muted">When it ends, the bot comments on the pull request with the findings, naming you and linking the review for anyone to open.</p>
+{% elif comment_allowed %}
           <label><input type="checkbox" name="post_comment"> Also post it on the pull request (the app posts it, marked as automated)</label>
 {% endif %}
 {% if blocked %}
           <p class="banner">{{ blocked }}</p>
-{% endif %}
-{% if status_line %}
-          <p class="muted">The bot says on the pull request that you asked for it and how it ends, with a link to the review that anyone can open.</p>
 {% endif %}
           <div><button type="submit" class="btn btn-ico"{% if blocked %} disabled{% endif %}><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Run agentic review</button></div>
         </form>

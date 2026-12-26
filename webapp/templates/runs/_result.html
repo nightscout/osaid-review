@@ -66,6 +66,8 @@
               <pre class="comment-text" id="comment-text">{{ run.comment|as_github_shows }}</pre>
 {% if run.safe_comment_url %}
               <p>Posted on the pull request by the bot for {{ run.comment_login }}. <a href="{{ run.safe_comment_url }}" target="_blank" rel="noopener noreferrer">Open the comment ↗</a></p>
+{% elif run.comment_due %}
+              <p class="muted">The bot is about to post it on the pull request.</p>
 {% elif can_post_comment %}
 {% if run.comment_error %}
               <p class="banner warn" role="status">{{ run.comment_error }}</p>
@@ -74,7 +76,7 @@
                 {% csrf_token %}
                 <button type="submit" class="btn quiet btn-s">Post on the pull request</button>
               </form>
-              <p class="muted">Posted by the bot, with @mentions broken and a line saying you asked for it. Screenshots stay inline only where the pull request's readers can see them.</p>
+              <p class="muted">Posted by the bot, naming who started the test, with other @mentions broken. Screenshots stay inline only where the pull request's readers can see them.</p>
 {% elif comment_offered %}
               <p class="muted">Someone who may start this project's tests can post it on the pull request, as the bot.</p>
 {% else %}

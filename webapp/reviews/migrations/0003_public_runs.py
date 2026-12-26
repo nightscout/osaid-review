@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
 
     operations = [
         # The database fills these in: each past run gets an ID of its own, and so does one the image
-        # before this adds without the column. No past run gets a status line: "" is none
+        # before this adds without the column. No past run gets a comment
         migrations.AddField(
             model_name="agenticreview",
             name="run_uuid",
@@ -24,22 +24,12 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="agenticreview",
-            name="status_line",
-            field=models.CharField(blank=True, db_default="", default="", max_length=16),
+            name="comment_due",
+            field=models.BooleanField(db_default=False, default=False),
         ),
         migrations.AddField(
             model_name="agenticreview",
             name="public_url",
             field=models.CharField(blank=True, db_default="", default="", max_length=500),
-        ),
-        migrations.AddField(
-            model_name="agenticreview",
-            name="status_comment_url",
-            field=models.CharField(blank=True, db_default="", default="", max_length=500),
-        ),
-        migrations.AddField(
-            model_name="agenticreview",
-            name="status_error",
-            field=models.CharField(blank=True, db_default="", default="", max_length=300),
         ),
     ]

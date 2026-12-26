@@ -34,8 +34,8 @@ logger = logging.getLogger(__name__)
 # to ask.
 FOLLOWED = (QUEUED, IN_PROGRESS)
 
-# What a check may change. Asking GitHub takes a while, and what else was saved meanwhile (the bot's
-# status line, a cancel) stays as it is
+# What a check may change. Asking GitHub takes a while, and what else was saved meanwhile (that the
+# bot's comment is posted, a cancel) stays as it is
 SYNCED = (
     "state",
     "conclusion",

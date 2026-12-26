@@ -86,8 +86,9 @@ class TestRun(PublicRun):
     verdict = models.CharField(max_length=16, blank=True, default="")
     summary = models.TextField(blank=True, default="")
     comment = models.TextField(blank=True, default="")
-    # The comment posted on the pull request by the bot App (runs/comment.py): its address, who
-    # asked for it and when, or why it could not be posted. Posted once.
+    # The comment posted on the pull request by the bot App (runs/comment.py, or by itself when the
+    # run ended: publicruns/autocomment.py): its address, whom it is for and when, or why it could
+    # not be posted. Posted once.
     comment_url = models.CharField(max_length=500, blank=True, default="")
     comment_error = models.TextField(blank=True, default="")
     comment_login = models.CharField(max_length=200, blank=True, default="")
@@ -161,6 +162,11 @@ class TestRun(PublicRun):
     def title_line(self) -> str:
         """ "Simulator test" with the project in front of it: "Project · Simulator test"."""
         return f"{self.project_name} · {self.label}"
+
+    @property
+    def full_name(self) -> str:
+        """The same as words in a sentence: "Project Simulator test"."""
+        return f"{self.project_name} {self.label}"
 
     @property
     def capabilities(self) -> frozenset[str]:
@@ -279,8 +285,6 @@ class AuditEvent(models.Model):
     # who a pull request is assigned to, changed on GitHub by the bot, or refused (pulls/assign.py)
     ASSIGN = "assign"
     ASSIGN_REFUSED = "assign_refused"
-    # the bot's status line on the pull request, posted, finished or refused (publicruns/line.py)
-    STATUS_LINE = "status_line"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

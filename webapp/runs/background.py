@@ -11,7 +11,7 @@ page has just checked is not asked again, and a driver that cannot be reached is
 for a few seconds (sync.FAILED_CHECK_SECONDS): the saved state is left as it was, as on a page.
 
 A pass also starts again the autofills and agentic reviews that a deploy or a crash interrupted
-(tasks.runner.sweep), and posts the bot's status lines (publicruns.line).
+(tasks.runner.sweep), and posts the bot's comments on what has ended (publicruns.autocomment).
 
 Every worker of every container instance has a thread, and one pass at a time is enough: a pass
 takes a lease (a row in the database) and the others skip while it holds it, and a pass is
@@ -35,7 +35,7 @@ from django.utils import timezone
 
 from housekeeping.models import Fact
 from osaid_review import timing
-from publicruns import line
+from publicruns import autocomment
 from tasks import runner as tasks
 
 from . import results, stale, sync
@@ -167,7 +167,7 @@ def _pass() -> str:
                     failed += 1
                 elif asked:
                     checked += 1
-            line.catch_up()
+            autocomment.catch_up()
             _fact(DONE)
             Fact.objects.filter(name=DONE).update(checked_at=timezone.now(), value=_holder())
             outcome = "synced"

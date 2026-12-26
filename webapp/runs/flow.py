@@ -22,7 +22,7 @@ from django.http import HttpRequest
 from accounts.access import SignInAgain, decide_now
 from github import GitHubUnavailable, get_gateway
 from osaid_review import timing
-from publicruns import line
+from publicruns import autocomment
 from pulls import lookup
 
 from . import execution, sync
@@ -182,7 +182,7 @@ def start(request: HttpRequest, owner: str, repo: str, number: int, post) -> Out
         return Outcome(REFUSED, pr, resolution, prepared=prepared, refused=refused)
     run = start_run(request.user, prepared, post.get("outcome", ""), via_token(request))
     if run.state != START_FAILED:
-        line.ask(request, run)
+        autocomment.ask(request, run)
     return Outcome(STARTED, pr, resolution, prepared=prepared, run=run)
 
 

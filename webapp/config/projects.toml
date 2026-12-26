@@ -46,10 +46,10 @@ comment = true
 post = true
 inline_images = ["jwoglom"]
 
-# The bot posts a line on the pull request when someone starts a test or a review, and how it ended,
-# linking a page anyone can open (docs/public-runs.md). post = false stops it. The harness is private,
-# so its report and log stay off that page
-[projects.trio.status_lines]
+# The bot comments on the pull request when a test or a review that someone started ends, linking a
+# page anyone can open (docs/public-runs.md). post = false stops it. The harness is private, so its
+# report and log stay off that page
+[projects.trio.status_comments]
 post = true
 report = false
 
@@ -256,7 +256,7 @@ comment = true
 post = true
 inline_images = ["jwoglom"]
 
-[projects.loop.status_lines]          # as Trio's
+[projects.loop.status_comments]        # as Trio's
 post = true
 report = false
 
@@ -478,7 +478,7 @@ comment = true
 post = true
 
 # As Trio's, with the report and the log: the harness is public, and so are they
-[projects.nocturne.status_lines]
+[projects.nocturne.status_comments]
 post = true
 report = true
 

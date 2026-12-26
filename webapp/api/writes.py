@@ -27,7 +27,7 @@ from rest_framework.response import Response
 
 from autofill import ask
 from github import GitHubUnavailable, get_gateway
-from publicruns import line
+from publicruns import autocomment
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
 from pulls.membership import listings_for
@@ -169,7 +169,7 @@ def _summary(outcome: flow.Outcome) -> dict:
     live = execution.runs_for_real()
     data |= {
         "warning": {"title": found[0], "text": found[1]} if found else None,
-        "status_line": line.test_notice(pr, prepared.project.key, strategy.key),
+        "status_comment": autocomment.test_notice(pr, prepared.project.key, strategy.key),
         "takes": f"Usually {minutes_words(*runner.typical_minutes)}."
         if runner.typical_minutes
         else "",

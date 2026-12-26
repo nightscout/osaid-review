@@ -1,4 +1,4 @@
-"""What a test run and an agentic review both keep for their public page and their status line."""
+"""What a test run and an agentic review both keep for their public page and the bot's comment."""
 
 import secrets
 
@@ -34,12 +34,10 @@ class PublicRun(models.Model):
         default=new_run_uuid,
         db_default=RandomRunUuid(),
     )
-    # The bot's line on the pull request (publicruns.line): how far it has got ("" for none), the
-    # page it links, its comment's address, and why it could not be posted
-    status_line = models.CharField(max_length=16, blank=True, default="", db_default="")
+    # The bot is to comment on the pull request when it ends, linking this page
+    # (publicruns.autocomment). What came of that is in the model's comment_url and comment_error
+    comment_due = models.BooleanField(default=False, db_default=False)
     public_url = models.CharField(max_length=500, blank=True, default="", db_default="")
-    status_comment_url = models.CharField(max_length=500, blank=True, default="", db_default="")
-    status_error = models.CharField(max_length=300, blank=True, default="", db_default="")
 
     class Meta:
         abstract = True

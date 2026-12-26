@@ -1,8 +1,8 @@
 """Whether anyone at all may see a run: the rule every page goes by (accounts.repo_access), asked
 for someone who can read no private repository. A run in a private repository, in a project whose
 own repository is private, or by a test whose words name a private repository the app covers, has no
-public page and no status line. Neither has one of a project the config no longer names, since
-nothing says any more what it may show."""
+public page, and the bot does not comment on it by itself. Nor does one of a project the config no
+longer names have either, since nothing says any more what it may show."""
 
 from accounts.repo_access import RepoAccess
 from registry import get_registry

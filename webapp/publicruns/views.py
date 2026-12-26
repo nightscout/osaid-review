@@ -18,9 +18,8 @@ from reviews import present
 from reviews.models import AgenticReview
 from runs import progress, results
 from runs.models import COMPLETED, TestRun
-from runs.views import _stopped_text, report_response
+from runs.views import report_response
 
-from . import line
 from .access import is_public
 
 
@@ -47,17 +46,19 @@ def _find(run_uuid: str):
 def _shows_report(run: TestRun) -> bool:
     """Whether what the test's own repository holds of the run, its report and log, is public."""
     try:
-        return get_registry().project(run.project_key).status_lines.report
+        return get_registry().project(run.project_key).status_comments.report
     except KeyError:
         return False
+
+
+def _name(run) -> str:
+    return "Agentic review" if isinstance(run, AgenticReview) else run.full_name
 
 
 def _shown(review: AgenticReview) -> dict:
     shown = present.page(review, "")
     for check in shown["checks"]:
-        # a tool that broke may have said why in its own words, about this server
-        if check["state"] == "bad" and not check["found"] and not check["ci"]:
-            check["detail"] = "It did not pass, and named nothing."
+        check["detail"] = present.detail_for_anyone(check)
     return shown
 
 
@@ -65,7 +66,7 @@ def _shown(review: AgenticReview) -> dict:
 @_kept_quiet
 def run(request: HttpRequest, run_uuid: str) -> HttpResponse:
     found = _find(run_uuid)
-    context = {"run": found, "pr": found.pull, "name": line.name(found)}
+    context = {"run": found, "pr": found.pull, "name": _name(found)}
     if isinstance(found, AgenticReview):
         context["shown"] = _shown(found) if found.record else None
         return render(request, "public/review.html", context)
@@ -74,7 +75,7 @@ def run(request: HttpRequest, run_uuid: str) -> HttpResponse:
         "provides": found.provides,
         "steps": progress.step_rows(found) if "steps" in found.capabilities else [],
         "waiting": progress.status_line(found),
-        "stopped": _stopped_text(found) if found.state == COMPLETED else "",
+        "stopped": progress.stopped_text(found) if found.state == COMPLETED else "",
         "tested": results.tested_commit(found),
         "log_url": found.safe_external_url if open_report else "",
         "report": open_report and bool(found.report_key),
