@@ -13,7 +13,7 @@ With `autofill`: while it runs, what the agent has been doing (kept up to date b
 {% include "pulls/_sprite.html" %}
 {% include "pulls/_pr_head.html" %}
 
-  <div class="test-page stack" data-head="{{ pr.head_sha }}"{% if autofill.is_pending %} data-follow{% endif %}>
+  <div class="test-page stack"{% if autofill.is_pending %} data-head="{{ pr.head_sha }}" data-follow{% endif %}>
 {% if note %}
     <p class="banner" role="status">{{ note }}</p>
 {% endif %}
