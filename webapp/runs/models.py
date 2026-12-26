@@ -35,6 +35,8 @@ VERDICT_LABELS = {
 
 
 class TestRun(PublicRun):
+    public_prefix = "/public/runs/"
+
     __test__ = False  # not a pytest class
 
     requested_by = models.ForeignKey(

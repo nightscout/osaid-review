@@ -69,9 +69,10 @@ App C needs no permission it does not have: **Pull requests: Read and write** co
 
 ## The public page
 
-`/public/runs/<run_uuid>` needs no sign-in, and has no navigation and nothing to press. Its address
-ends in 64 random hex digits, kept on every test run and review (`run_uuid`); past ones got theirs in
-a migration. The run's own page links it. It asks search engines to keep out, and opening it only
+A test's page is `/public/runs/<run_uuid>` and a review's is `/public/reviews/<run_uuid>`. Neither
+needs a sign-in or has navigation or anything to press. Each address
+ends in 64 random hex digits, kept on every test run and review (`run_uuid`); past ones got theirs
+in a migration. The run's own page links it. It asks search engines to keep out, and opening it only
 reads what is saved.
 
 | | Shown | Left out |

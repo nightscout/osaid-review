@@ -24,6 +24,8 @@ AUTO = "auto"
 
 
 class AgenticReview(PublicRun):
+    public_prefix = "/public/reviews/"
+
     pull = models.ForeignKey(
         "pulls.PullRequest", on_delete=models.CASCADE, related_name="agentic_reviews"
     )

@@ -26,7 +26,7 @@ class RandomRunUuid(Func):
 
 
 class PublicRun(models.Model):
-    # The page's address: /public/runs/<run_uuid>
+    # The end of the page's address (public_path)
     run_uuid = models.CharField(
         max_length=64,
         unique=True,
@@ -39,9 +39,11 @@ class PublicRun(models.Model):
     comment_due = models.BooleanField(default=False, db_default=False)
     public_url = models.CharField(max_length=500, blank=True, default="", db_default="")
 
+    public_prefix: str  # where this kind of run's public pages are (publicruns.urls)
+
     class Meta:
         abstract = True
 
     @property
     def public_path(self) -> str:
-        return f"/public/runs/{self.run_uuid}"
+        return f"{self.public_prefix}{self.run_uuid}"

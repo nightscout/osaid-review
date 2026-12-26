@@ -1,4 +1,5 @@
-"""A run's public page: its details and nothing else, for anyone who has the address.
+"""The public pages of a test run and of an agentic review: its details
+and nothing else, for anyone who has the address.
 
 No sign-in, no controls and no navigation. It shows what is saved and asks nobody anything, so
 opening it costs GitHub nothing. A run anyone may not see (publicruns.access) is the 404 an unknown
@@ -35,12 +36,11 @@ def _kept_quiet(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse
     return answer
 
 
-def _find(run_uuid: str):
-    for model in (TestRun, AgenticReview):
-        run = model.objects.select_related("pull__repository").filter(run_uuid=run_uuid).first()
-        if run is not None and is_public(run):
-            return run
-    raise Http404("No such run.")
+def _find(model: type[TestRun] | type[AgenticReview], run_uuid: str):
+    run = model.objects.select_related("pull__repository").filter(run_uuid=run_uuid).first()
+    if run is None or not is_public(run):
+        raise Http404("No such run.")
+    return run
 
 
 def _shows_report(run: TestRun) -> bool:
@@ -49,10 +49,6 @@ def _shows_report(run: TestRun) -> bool:
         return get_registry().project(run.project_key).status_comments.report
     except KeyError:
         return False
-
-
-def _name(run) -> str:
-    return "Agentic review" if isinstance(run, AgenticReview) else run.full_name
 
 
 def _shown(review: AgenticReview) -> dict:
@@ -64,12 +60,22 @@ def _shown(review: AgenticReview) -> dict:
 
 @require_safe
 @_kept_quiet
+def review(request: HttpRequest, run_uuid: str) -> HttpResponse:
+    found = _find(AgenticReview, run_uuid)
+    context = {
+        "run": found,
+        "pr": found.pull,
+        "name": "Agentic review",
+        "shown": _shown(found) if found.record else None,
+    }
+    return render(request, "public/review.html", context)
+
+
+@require_safe
+@_kept_quiet
 def run(request: HttpRequest, run_uuid: str) -> HttpResponse:
-    found = _find(run_uuid)
-    context = {"run": found, "pr": found.pull, "name": _name(found)}
-    if isinstance(found, AgenticReview):
-        context["shown"] = _shown(found) if found.record else None
-        return render(request, "public/review.html", context)
+    found = _find(TestRun, run_uuid)
+    context = {"run": found, "pr": found.pull, "name": found.full_name}
     open_report = _shows_report(found)
     context |= {
         "provides": found.provides,
@@ -87,7 +93,7 @@ def run(request: HttpRequest, run_uuid: str) -> HttpResponse:
 @xframe_options_sameorigin
 @_kept_quiet
 def report(request: HttpRequest, run_uuid: str) -> HttpResponse:
-    found = _find(run_uuid)
-    if not isinstance(found, TestRun) or not _shows_report(found):
+    found = _find(TestRun, run_uuid)
+    if not _shows_report(found):
         raise Http404("No report for this run.")
     return report_response(found)

@@ -174,6 +174,14 @@ def test_the_page_is_kept_out_of_searches_caches_and_referrers(client, gateway, 
     assert 'name="robots" content="noindex' in body(response)
 
 
+def test_each_kind_of_run_has_its_own_address(client, gateway, me):
+    run, review = finished(me), make_review()
+    assert run.public_path == f"/public/runs/{run.run_uuid}"
+    assert review.public_path == f"/public/reviews/{review.run_uuid}"
+    assert client.get(f"/public/reviews/{run.run_uuid}").status_code == 404
+    assert client.get(f"/public/runs/{review.run_uuid}").status_code == 404
+
+
 def test_an_unknown_address_is_not_found(client, gateway, me):
     run = finished(me)
     for path in ("0" * 64, str(run.pk), run.run_uuid[:-1], run.run_uuid.upper() + "0"):
