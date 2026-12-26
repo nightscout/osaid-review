@@ -23,7 +23,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import connections
-from django.db.models import Max, Q
+from django.db.models import Q
 
 from osaid_review import timing
 
@@ -41,7 +41,10 @@ SAVED, REPEATED, IGNORED = "saved", "repeated", "ignored"
 
 SETTLE_SECONDS = 3  # also lets GitHub's own lists catch up with the event
 TAKEN_SECONDS = 120  # a read that died holding its events frees them after this
-KEPT_DAYS = 7  # longer than GitHub can deliver one again, so a repeat is recognised
+# Tens of thousands of events come in a day. A handled one only spaces out the reads and lets a
+# repeated delivery be recognised, and a repeat missed costs one more read
+KEPT = timedelta(hours=1)
+PRUNE_BATCH = 5000
 
 _wake = threading.Event()
 _thread: threading.Thread | None = None
@@ -135,11 +138,6 @@ def run_once() -> float | None:
         return None
     now = clock.now()
     listed = {name.lower() for name in background.repos()}
-    last_read = dict(
-        GitHubEvent.objects.filter(repository_id__in=waiting)
-        .values_list("repository_id")
-        .annotate(last=Max("handled_at"))
-    )
     due: list[Repository] = []
     facts: set[int] = set()
     handled = 0
@@ -158,8 +156,9 @@ def run_once() -> float | None:
         if busy > now:  # being read, or the read failed a moment ago
             waits.append(min((busy - now).total_seconds(), settings.PULLS_EVENT_SECONDS))
             continue
-        if last_read[pk] is not None:
-            left = timedelta(seconds=settings.PULLS_EVENT_SECONDS) - (now - last_read[pk])
+        last_read = _last_read(pk)
+        if last_read is not None:
+            left = timedelta(seconds=settings.PULLS_EVENT_SECONDS) - (now - last_read)
             if left > timedelta(0):
                 waits.append(left.total_seconds())
                 continue
@@ -191,7 +190,17 @@ def run_once() -> float | None:
         for pk in taken_for:
             if _done([event.pk for event in waiting[pk]], now, failed=pk in unread):
                 waits.append(settings.PULLS_EVENT_SECONDS)
+        prune(batches=1)
     return min(waits) if waits else None
+
+
+def _last_read(repository_id: int) -> datetime | None:
+    return (
+        GitHubEvent.objects.filter(repository_id=repository_id, handled_at__isnull=False)
+        .order_by("-handled_at")
+        .values_list("handled_at", flat=True)
+        .first()
+    )
 
 
 def _done(events: list[int], read_at: datetime, *, failed: bool) -> int:
@@ -207,8 +216,15 @@ def _done(events: list[int], read_at: datetime, *, failed: bool) -> int:
     return rows.update(taken_until=again)
 
 
-def prune() -> int:
-    """Delete the events received more than KEPT_DAYS ago (housekeeping). Returns how many."""
-    old = clock.now() - timedelta(days=KEPT_DAYS)
-    deleted, _ = GitHubEvent.objects.filter(received_at__lt=old).delete()
-    return deleted
+def prune(batches: int | None = None) -> int:
+    """Delete the events handled more than KEPT ago, PRUNE_BATCH at a time so that no delete is
+    long: one batch after each read, all of them in housekeeping. Returns how many."""
+    old = GitHubEvent.objects.filter(handled_at__lt=clock.now() - KEPT).order_by("handled_at")
+    total = done = 0
+    while batches is None or done < batches:
+        deleted, _ = GitHubEvent.objects.filter(pk__in=old.values("pk")[:PRUNE_BATCH]).delete()
+        total += deleted
+        done += 1
+        if deleted < PRUNE_BATCH:
+            break
+    return total

@@ -255,6 +255,19 @@ def test_events_another_worker_took_are_not_read_again(spy, monkeypatch):
     assert spy.calls == []
 
 
+def test_events_another_worker_deleted_meanwhile_are_left_alone(spy, monkeypatch):
+    send("check_run", check_event("0" * 40))
+    real = events.background.repos
+
+    def deleted_meanwhile():
+        GitHubEvent.objects.all().delete()
+        return real()
+
+    monkeypatch.setattr(events.background, "repos", deleted_meanwhile)
+    assert events.run_once() is None
+    assert spy.calls == []
+
+
 def test_events_that_come_during_another_workers_read_wait_for_it(spy, clock, settings):
     settings.PULLS_EVENT_SECONDS = 20
     send("pull_request", pull_event())
@@ -348,11 +361,43 @@ def test_the_migrations_are_up_to_date_with_the_models():
     call_command("makemigrations", "pulls", check=True, dry_run=True)
 
 
-def test_old_events_are_deleted(spy, clock):
+def test_events_are_deleted_an_hour_after_they_were_handled(spy, clock):
     send("pull_request", pull_event())
-    clock.advance(events.KEPT_DAYS * 86400 - 60)
+    events.run_once()
+    clock.advance(1800)
     send("pull_request", pull_event(), delivery="d-2")
+    events.run_once()
+    assert GitHubEvent.objects.count() == 2
+    clock.advance(1801)
+    send("pull_request", pull_event(), delivery="d-3")
+    events.run_once()  # each read clears what is old by then
+    assert set(GitHubEvent.objects.values_list("delivery", flat=True)) == {"d-2", "d-3"}
+
+
+def test_an_event_still_waiting_is_never_deleted_as_old(spy, clock):
+    send("pull_request", pull_event())
+    clock.advance(7 * 86400)
     assert events.prune() == 0
-    clock.advance(120)
+    assert GitHubEvent.objects.count() == 1
+
+
+def test_a_backlog_is_deleted_in_batches(spy, clock, monkeypatch):
+    monkeypatch.setattr(events, "PRUNE_BATCH", 2)
+    for n in range(5):
+        send("pull_request", pull_event(), delivery=f"d-{n}")
+    GitHubEvent.objects.update(handled_at=clock.current)
+    clock.advance(3601)
+    assert events.prune(batches=1) == 2
+    assert events.prune() == 3
+    assert not GitHubEvent.objects.exists()
+
+
+def test_a_delivery_repeated_after_its_event_is_gone_is_one_more_read(spy, clock):
+    send("pull_request", pull_event())
+    events.run_once()
+    clock.advance(3601)
     assert events.prune() == 1
-    assert GitHubEvent.objects.get().delivery == "d-2"
+    spy.reset()
+    assert send("pull_request", pull_event()).status_code == 202
+    assert events.run_once() is None
+    assert spy.count("list_open_pulls") == 1

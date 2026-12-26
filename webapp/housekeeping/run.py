@@ -27,7 +27,7 @@ not stop the others.
   them (accounts.renewal).
 - page_reads: the pull request pages' saved reads (pulls.KeptRead) not read from GitHub for two
   weeks deleted (pulls.pagerefresh.prune): their pages have not been opened since.
-- github_events: the webhook's events received over a week ago deleted (pulls.events.prune).
+- github_events: the webhook's events handled over an hour ago deleted (pulls.events.prune).
 
 A failure GitHub caused (an outage, a refusal) is recorded and the run still succeeds, so an
 outage never blocks a deploy; anything else is a bug, and the run fails after the other steps.

@@ -661,7 +661,7 @@ steps run in order, each on its own:
 | `closed_pulls` | For each pull request the lists' sync marked closed because it left the open list (which does not say whether it was merged), GitHub's own state, read one pull request at a time (`GET /repos/{owner}/{repo}/pulls/{number}`), newest update first, at most 500 a run. The first run after the migration that adds `merge_unread` reads every closed pull request saved as not merged | Every list, page, API answer and MCP tool that shows whether a pull request was merged (`pulls.closed`). Until it has run, the API gives `merged: null` for such a pull request |
 | `sessions` | Expired sessions deleted (`clearsessions`), and the GitHub refresh tokens kept for them | |
 | `page_reads` | The pull request pages' saved reads (`pulls_keptread`) not read from GitHub for two weeks deleted: their pages have not been opened since | The pull request pages (`pulls.prdata`): one opened again reads GitHub once |
-| `github_events` | The webhook's events (`pulls_githubevent`) received over a week ago deleted | |
+| `github_events` | The webhook's events (`pulls_githubevent`) handled over an hour ago deleted. The webhook's own thread does the same after each read, so this only finds some where no event has come since | |
 
 A step that GitHub fails (an outage, a refusal) keeps what the previous run saved and does not stop
 the others, and the run still succeeds, so an outage never blocks a deploy. A step that fails for
