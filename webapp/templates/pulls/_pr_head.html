@@ -20,7 +20,7 @@
     <nav class="pr-tabs" aria-label="This pull request">
 {% for item in tabs %}
 {% if item.key == first_result_tab %}      <span class="tab-sep" aria-hidden="true"></span>
-{% endif %}      <a href="{{ item.url }}"{% if item.key == tab %} class="here" aria-current="page"{% endif %}{% if item.state %} title="{{ item.state.word }}"{% endif %}>{% if item.state %}<span class="ci ci-{{ item.state.glyph }} tab-ci" data-tab-state="{{ item.state.glyph }}"><span class="sr-only">{{ item.state.word }}: </span></span>{% endif %}{{ item.label }}{% if item.key == "commits" and detail %} <span class="tab-count">{{ detail.commits }}</span>{% elif item.key == "files" and detail %} <span class="tab-count">{{ detail.changed_files }}</span>{% elif item.key == "testing" and runs %} <span class="tab-count">{{ runs|length }}</span>{% endif %}</a>
+{% endif %}      <a href="{{ item.url }}"{% if item.key == tab %} data-live="tab" class="here" aria-current="page"{% endif %}{% if item.state %} title="{{ item.state.word }}"{% endif %}>{% if item.state %}<span class="ci ci-{{ item.state.glyph }} tab-ci" data-tab-state="{{ item.state.glyph }}"><span class="sr-only">{{ item.state.word }}: </span></span>{% endif %}{{ item.label }}{% if item.key == "commits" and detail %} <span class="tab-count">{{ detail.commits }}</span>{% elif item.key == "files" and detail %} <span class="tab-count">{{ detail.changed_files }}</span>{% elif item.key == "testing" and runs %} <span class="tab-count">{{ runs|length }}</span>{% endif %}</a>
 {% endfor %}
     </nav>
 {% if detail %}    <span class="pr-diffstat"><span class="add">+{{ detail.additions }}</span> <span class="del">−{{ detail.deletions }}</span></span>

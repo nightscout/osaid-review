@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load repo_tags run_tags %}
 {% block title %}Agentic review: {{ pr.title }}{% endblock %}
-{% block extra_head %}{% if review.is_pending %}  <meta http-equiv="refresh" content="5">
+{% block extra_head %}{% if review.is_pending %}  <noscript><meta http-equiv="refresh" content="5"></noscript>
 {% endif %}{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
@@ -9,7 +9,7 @@
 {% include "pulls/_pr_head.html" %}
 
   <div class="pr-layout">
-    <div class="pr-read stack">
+    <div class="pr-read stack" id="review-read" data-head="{{ pr.head_sha }}"{% if review.is_pending %} data-follow{% endif %}>
 {% if error %}
       <p class="banner warn" role="alert">{{ error }}</p>
 {% endif %}
@@ -122,9 +122,9 @@
         <section class="run-card autofill-wait" aria-labelledby="review-wait">
           <div class="run-card-head">
             <p class="run-card-title autofill-title" id="review-wait"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Reviewing</p>
-            <p class="run-card-meta">{{ review.requested_login|default:"auto-run" }} · {{ review.created_at|ago }}</p>
+            <p data-live="when" class="run-card-meta">{{ review.requested_login|default:"auto-run" }} · {{ review.created_at|ago }}</p>
           </div>
-          <ol class="autofill-steps" aria-label="Latest steps">
+          <ol data-live="steps" class="autofill-steps" aria-label="Latest steps">
 {% for step in review.recent_steps %}
             <li>{{ step }}</li>
 {% empty %}

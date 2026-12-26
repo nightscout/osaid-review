@@ -3,17 +3,17 @@
 {% comment %}
 One test's page under the pull request's heading. Takes the context of pulls.pr_views.render_test_form.
 Without `autofill`: the test's form to fill in by hand (Manual), or drawn again with what was sent and why a start was refused.
-With `autofill`: while it runs, what the agent has been doing (the page reloads itself every 5 seconds, without script); when it failed, why; when it succeeded, the form with its values and the agent's reason under each field.
+With `autofill`: while it runs, what the agent has been doing (kept up to date by app.js; without script the page reloads itself every 5 seconds); when it failed, why; when it succeeded, the form with its values and the agent's reason under each field.
 {% endcomment %}
 {% block title %}{% if autofill.is_pending %}Autofilling{% else %}{{ title }}{% endif %}: {{ pr.title }}{% endblock %}
-{% block extra_head %}{% if autofill.is_pending %}  <meta http-equiv="refresh" content="5">
+{% block extra_head %}{% if autofill.is_pending %}  <noscript><meta http-equiv="refresh" content="5"></noscript>
 {% endif %}{% endblock %}
 {% block content %}
 {% runs_of pr as runs %}
 {% include "pulls/_sprite.html" %}
 {% include "pulls/_pr_head.html" %}
 
-  <div class="test-page stack">
+  <div class="test-page stack" data-head="{{ pr.head_sha }}"{% if autofill.is_pending %} data-follow{% endif %}>
 {% if note %}
     <p class="banner" role="status">{{ note }}</p>
 {% endif %}
@@ -25,9 +25,9 @@ With `autofill`: while it runs, what the agent has been doing (the page reloads 
       <div class="run-card-head">
         <p class="run-card-title autofill-title" id="autofill-title"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Autofilling</p>
         <p>{% if entry %}{{ entry.title }}{% else %}{{ autofill.project_key }} · {{ autofill.strategy_key }}{% endif %}</p>
-        <p class="run-card-meta">{{ autofill.elapsed }} · {% commit_link autofill.head_sha pr %}</p>
+        <p class="run-card-meta"><span data-live="when">{{ autofill.elapsed }}</span> · {% commit_link autofill.head_sha pr %}</p>
       </div>
-      <ol class="autofill-steps" aria-label="Latest steps">
+      <ol data-live="steps" class="autofill-steps" aria-label="Latest steps">
 {% for step in autofill.recent_steps %}
         <li>{{ step }}</li>
 {% empty %}

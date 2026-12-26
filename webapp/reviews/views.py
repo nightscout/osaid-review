@@ -4,7 +4,7 @@ writes one.
 The tab shows the head commit's review (waiting, failed, skipped or done), the reviews of earlier
 heads, and the button. Everyone past the sign-in gate may read reviews, as they may read runs; the
 button is for people who may start the project's tests (reviews.offer). While a review runs the
-page reloads itself every few seconds (a meta refresh: no script).
+page keeps its progress up to date (followSession in app.js); without script it reloads itself.
 """
 
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
