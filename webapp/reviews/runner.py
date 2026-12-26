@@ -1,6 +1,6 @@
-"""Running an agentic review: asking for one (a row, then a detached process, through the same
-background task code as Autofill: tasks.runner), and the session itself (`run_review`, which
-`manage.py task_run review <id>` calls).
+"""Running an agentic review: asking for one (a row, which the same background task code as
+Autofill's starts: tasks.runner), and the session itself (`run_review`,
+which `manage.py task_run review <id>` or the worker calls).
 
 A session, for the pull request's head commit:
 
@@ -63,9 +63,7 @@ def work_dir(review_id: int) -> Path:
 
 
 def spawn(review: AgenticReview) -> None:
-    """Starts `manage.py task_run review <id>` detached (tasks.runner.spawn)."""
-    if not tasks.spawn(review, kind=KIND, command=["task_run", KIND, str(int(review.pk))]):
-        review.refresh_from_db()
+    tasks.submit(review)
 
 
 def expire_if_stale(review: AgenticReview) -> None:
@@ -274,8 +272,7 @@ def _session(review: AgenticReview, trace: tasks.RowTrace) -> None:
         "summary": summary,
     }
     tasks.finish(
-        AgenticReview,
-        review.pk,
+        review,
         tasks.SUCCEEDED,
         record=record,
         tier=record["tier"],
@@ -300,30 +297,31 @@ def _explanation(title: str, body: str) -> str:
 
 def run_review(review_id: int) -> None:
     """Runs one queued review to its end. Does nothing for one that is not queued."""
-    if not tasks.claim(AgenticReview, review_id):
+    review = tasks.claim(AgenticReview, review_id, "pull__repository")
+    if review is None:
         return
-    review = AgenticReview.objects.select_related("pull__repository").get(pk=review_id)
-    trace = tasks.RowTrace(review)
-    try:
-        _session(review, trace)
-    except ReviewError as error:
-        trace.add({"kind": "error", "text": str(error)})
-        tasks.finish(
-            AgenticReview, review_id, tasks.FAILED, error=str(error)[:500], usage=error.usage
-        )
-        return
-    except Exception as error:
-        # the type only: a message may carry the pull request's content
-        logger.exception("agentic review %s failed: %s", review_id, type(error).__name__)
-        tasks.finish(
-            AgenticReview,
-            review_id,
-            tasks.FAILED,
-            error=f"Something went wrong ({type(error).__name__}). See the log.",
-        )
-        return
-    review.refresh_from_db()
-    if review.post_comment:
-        from . import comment
+    with tasks.holding(review):
+        trace = tasks.RowTrace(review)
+        try:
+            _session(review, trace)
+        except tasks.Lost:
+            raise
+        except ReviewError as error:
+            trace.add({"kind": "error", "text": str(error)})
+            tasks.finish(review, tasks.FAILED, error=str(error)[:500], usage=error.usage)
+            return
+        except Exception as error:
+            # the type only: a message may carry the pull request's content
+            logger.exception("agentic review %s failed: %s", review_id, type(error).__name__)
+            tasks.finish(
+                review,
+                tasks.FAILED,
+                error=f"Something went wrong ({type(error).__name__}). See the log.",
+            )
+            return
+        # Only the session whose result was saved comes this far, so a retry cannot post it again
+        review.refresh_from_db()
+        if review.post_comment:
+            from . import comment
 
-        comment.post(review, review.page_url)
+            comment.post(review, review.page_url)

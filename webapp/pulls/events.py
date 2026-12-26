@@ -7,22 +7,23 @@ reviews, sizes) when a check moved on one of their head commits, as the sync doe
 - One push sends a burst of events, and every read of the facts costs GraphQL points. So the
   thread waits SETTLE_SECONDS for the rest of a burst, and reads one repository at most every
   settings.PULLS_EVENT_SECONDS; events that come sooner wait, and share the next read.
-- The events are rows, so workers share them: marking them handled is what gives a repository's
-  events to one worker, and what the others count the seconds from.
+- The events are rows, so workers share them: taking them (`taken_until`) is what gives a
+  repository's events to one worker. They are marked handled once the read is done, so one that
+  failed is tried again, and one that a restart cut off is read by the next worker to start.
 - The sync's timers (pulls.background) go on as before. They are what catches an event that was
-  never delivered, or whose read failed or was cut off by a restart, and the repositories the App
-  is not installed on.
+  never delivered, and the repositories the App is not installed on, and by the time they have
+  read everything a failing event is given up on.
 """
 
 import logging
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
 from django.db import connections
-from django.db.models import Max
+from django.db.models import Max, Q
 
 from osaid_review import timing
 
@@ -39,6 +40,7 @@ WANTED = LISTS | CHECKS
 SAVED, REPEATED, IGNORED = "saved", "repeated", "ignored"
 
 SETTLE_SECONDS = 3  # also lets GitHub's own lists catch up with the event
+TAKEN_SECONDS = 120  # a read that died holding its events frees them after this
 KEPT_DAYS = 7  # longer than GitHub can deliver one again, so a repeat is recognised
 
 _wake = threading.Event()
@@ -115,8 +117,9 @@ def _run_forever() -> None:
         wait = None
         try:
             wait = run_once()
-        except Exception:  # never let the thread die: the timers read what this did not
+        except Exception:  # never let the thread die: it looks again once they are free
             logger.exception("reading what GitHub's events changed failed")
+            wait = TAKEN_SECONDS
         finally:
             connections.close_all()  # this thread's connection back to the pool until next time
         _wake.wait(wait)
@@ -143,9 +146,17 @@ def run_once() -> float | None:
     waits: list[float] = []
     for pk, events in waiting.items():
         row = events[0].repository
-        rows = GitHubEvent.objects.filter(pk__in=[event.pk for event in events], handled_at=None)
+        rows = GitHubEvent.objects.filter(
+            Q(taken_until=None) | Q(taken_until__lte=now),
+            pk__in=[event.pk for event in events],
+            handled_at=None,
+        )
         if row.full_name.lower() not in listed:
             rows.delete()
+            continue
+        busy = max((event.taken_until for event in events if event.taken_until), default=now)
+        if busy > now:  # being read, or the read failed a moment ago
+            waits.append(min((busy - now).total_seconds(), settings.PULLS_EVENT_SECONDS))
             continue
         if last_read[pk] is not None:
             left = timedelta(seconds=settings.PULLS_EVENT_SECONDS) - (now - last_read[pk])
@@ -164,7 +175,7 @@ def run_once() -> float | None:
         if not checked and all(event.event in CHECKS for event in events):
             rows.delete()
             continue
-        taken = rows.update(handled_at=now)
+        taken = rows.update(taken_until=now + timedelta(seconds=TAKEN_SECONDS))
         if not taken:  # another worker has them
             continue
         handled += taken
@@ -172,10 +183,28 @@ def run_once() -> float | None:
         if checked:
             facts.add(pk)
     if due:
+        taken_for = [row.pk for row in due]  # a read can find a row is another, and delete it
         with timing.work("pull_events") as stats:
             stats.note(events=handled, repositories=len(due))
-            sync.refresh_changed(due, facts)
+            unread = sync.refresh_changed(due, facts)
+            stats.note(unread=len(unread))
+        for pk in taken_for:
+            if _done([event.pk for event in waiting[pk]], now, failed=pk in unread):
+                waits.append(settings.PULLS_EVENT_SECONDS)
     return min(waits) if waits else None
+
+
+def _done(events: list[int], read_at: datetime, *, failed: bool) -> int:
+    """Mark events handled after their read. Returns how many stay, to be tried again: a failed
+    read's, until the timers have been round."""
+    rows = GitHubEvent.objects.filter(pk__in=events, handled_at=None)
+    if not failed:
+        rows.update(handled_at=read_at, taken_until=None)
+        return 0
+    given_up = read_at - timedelta(seconds=settings.PULLS_SYNC_SECONDS)
+    rows.filter(received_at__lte=given_up).update(handled_at=read_at, taken_until=None)
+    again = clock.now() + timedelta(seconds=settings.PULLS_EVENT_SECONDS)
+    return rows.update(taken_until=again)
 
 
 def prune() -> int:

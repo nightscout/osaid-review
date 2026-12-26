@@ -204,6 +204,9 @@ class ClaudeBackend:
                     for entry in reader.feed(line):
                         trace.add(entry)
                 code = process.wait()
+            except Exception:  # the row was given to another session (tasks.runner.Lost), say
+                _stop(process, stopped)
+                raise
             finally:
                 timer.cancel()
         if stopped.is_set():

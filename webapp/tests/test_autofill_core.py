@@ -17,7 +17,7 @@ from django.core.management.base import CommandError
 from django.utils import timezone
 
 from autofill import answer, backends, context, runner, stream
-from autofill.models import FAILED, QUEUED, RUNNING, SUCCEEDED, Autofill
+from autofill.models import FAILED, RUNNING, SUCCEEDED, Autofill
 from github import GitHubUnavailable, NotFound
 from github.client import DownloadTooLarge
 from osaid_review.localmode import LIVE_READ, OFFLINE
@@ -769,18 +769,18 @@ def test_a_process_that_cannot_start_fails_the_autofill_at_once(monkeypatch):
     assert (autofill.status, autofill.error) == (FAILED, "It could not be started on this server.")
 
 
-def test_a_pending_autofill_whose_process_is_gone_or_ran_too_long_fails(monkeypatch):
+def test_a_pending_autofill_whose_process_is_gone_twice_or_ran_too_long_fails(monkeypatch):
     import socket
 
     monkeypatch.setattr(runner, "_alive", lambda pid: pid != 99)
-    gone = make_autofill(status=RUNNING, pid=99, host=socket.gethostname())
+    gone = make_autofill(status=RUNNING, pid=99, host=socket.gethostname(), attempts=2)
     runner.expire_if_stale(gone)
     assert (gone.status, gone.error) == (FAILED, "It stopped before it finished.")
     # a process on another computer is not this one's to judge
     elsewhere = make_autofill(status=RUNNING, pid=99, host="another-computer")
     runner.expire_if_stale(elsewhere)
     assert elsewhere.status == RUNNING
-    old = make_autofill(status=QUEUED, pid=100, host=socket.gethostname())
+    old = make_autofill(status=RUNNING, pid=100, host=socket.gethostname())
     Autofill.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(minutes=13))
     old.refresh_from_db()
     runner.expire_if_stale(old)

@@ -12,6 +12,7 @@ that is always pending here: the app never signs one off.
 from django.conf import settings
 from django.db import models
 
+from tasks import runner as tasks
 from tasks.runner import FAILED, PENDING, QUEUED, RUNNING, SUCCEEDED
 
 SKIPPED = "skipped"
@@ -45,6 +46,10 @@ class AgenticReview(models.Model):
     # The process that runs it, and where
     pid = models.PositiveIntegerField(null=True, blank=True)
     host = models.CharField(max_length=200, blank=True, default="")
+    # The queue's (tasks.runner): the times it was started, and until when its session holds it.
+    # Empty while queued: it waits for a worker
+    attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    lease_until = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
@@ -81,6 +86,10 @@ class AgenticReview(models.Model):
     @property
     def is_pending(self) -> bool:
         return self.status in PENDING
+
+    @property
+    def is_waiting(self) -> bool:
+        return tasks.is_waiting(self)
 
     @property
     def short_sha(self) -> str:

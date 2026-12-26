@@ -11,6 +11,11 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
+from autofill.models import Autofill
+from reviews.models import AgenticReview
+from tests.autofill_helpers import person
+from tests.follow_helpers import make_pull
+
 # Every test here changes the schema, which SQLite cannot do inside the transaction a test
 # usually runs in
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -251,3 +256,27 @@ def test_the_first_administrator_may_already_be_a_user(settings):
         get_user_model().objects.create(username="JWoglom")
     user = get_user_model().objects.get()
     assert (user.username, user.is_staff, user.is_superuser) == ("JWoglom", True, True)
+
+
+def test_the_release_before_the_queue_can_still_add_sessions():
+    """A deploy migrates before it switches the image, and a rollback switches only the image."""
+    before = (("autofill", "0001_initial"), ("reviews", "0001_agentic_review"))
+    with at(*before) as db:
+        old = db.apps
+        db.to(("autofill", "0002_queue"), ("reviews", "0002_queue"))
+        shared = {
+            "pull_id": make_pull().pk,
+            "repo": "nightscout/Trio",
+            "number": 9001,
+            "head_sha": "a" * 40,
+            "project_key": "trio",
+            "requested_by_id": person().pk,
+            "requested_login": "example-dev",
+        }
+        old.get_model("autofill", "Autofill").objects.create(
+            **shared, strategy_key="simulator", role="root", form_repo="nightscout/Trio"
+        )
+        old.get_model("reviews", "AgenticReview").objects.create(**shared)
+    for model in (Autofill, AgenticReview):
+        row = model.objects.get()
+        assert (row.attempts, row.lease_until, row.is_waiting) == (0, None, True)

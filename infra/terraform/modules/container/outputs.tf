@@ -2,6 +2,10 @@ output "container_id" {
   value = scaleway_container.this.id
 }
 
+output "namespace_id" {
+  value = scaleway_container_namespace.main.id
+}
+
 output "domain_name" {
   value = trimprefix(scaleway_container.this.public_endpoint, "https://")
 }

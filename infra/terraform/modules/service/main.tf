@@ -1,5 +1,5 @@
 # One environment of osaid-review: identities, report bucket, database, secrets, the web
-# container and the job that migrates. environments/prod calls this module.
+# container, the worker containers and the job that migrates. environments/prod calls this module.
 
 data "scaleway_account_project" "this" {
   project_id = var.project_id
@@ -120,19 +120,44 @@ locals {
     GITHUB_APP_CLIENT_ID                  = var.github_app_client_id
     GITHUB_APP_SLUG                       = var.github_app_slug
     ACCESS_PERMISSION_VIA_USER_TOKEN      = tostring(var.access_permission_via_user_token)
-    # auto: the claude command when CLAUDE_CODE_OAUTH_TOKEN is set, else no Autofill button
-    AUTOFILL_BACKEND = var.autofill_backend
+    # auto would look for the claude token, which only the worker has
+    AUTOFILL_BACKEND = var.autofill_backend == "auto" ? (nonsensitive(var.claude_code_oauth_token != "") ? "claude" : "off") : var.autofill_backend
   } : name => value if value != "" }
 
-  web_environment_variables = merge(local.app_environment_variables, {
-    WEB_CONCURRENCY  = tostring(var.web_concurrency)
-    GUNICORN_THREADS = tostring(var.gunicorn_threads)
-    GUNICORN_TIMEOUT = tostring(var.request_timeout)
-    }, var.metrics_enabled ? {
+  metrics_environment_variables = var.metrics_enabled ? {
     # Each gunicorn worker pushes its Prometheus metrics here (osaid_review.metrics)
     COCKPIT_METRICS_PUSH_URL = scaleway_cockpit_source.metrics[0].push_url
     METRICS_PUSH_SECONDS     = tostring(var.metrics_push_seconds)
-  } : {})
+  } : {}
+
+  # Where a message starts a worker (webapp/tasks/wake.py)
+  wake_environment_variables = {
+    TASKS_WAKE_QUEUE_URL        = module.task_worker.queue_url
+    TASKS_WAKE_SQS_ENDPOINT_URL = module.task_worker.sqs_endpoint
+    TASKS_WAKE_REGION           = var.region
+  }
+
+  web_environment_variables = merge(
+    local.app_environment_variables,
+    local.metrics_environment_variables,
+    local.wake_environment_variables,
+    {
+      WEB_CONCURRENCY  = tostring(var.web_concurrency)
+      GUNICORN_THREADS = tostring(var.gunicorn_threads)
+      GUNICORN_TIMEOUT = tostring(var.request_timeout)
+    },
+  )
+
+  worker_environment_variables = merge(
+    local.app_environment_variables,
+    local.metrics_environment_variables,
+    local.wake_environment_variables,
+    {
+      WEB_CONCURRENCY      = "1"
+      GUNICORN_TIMEOUT     = tostring(var.worker_timeout)
+      TASK_TIMEOUT_SECONDS = tostring(var.worker_timeout)
+    },
+  )
 
   # Set once the GitHub Apps exist (docs/deployment.md), or optional. Left out while empty, since
   # Secret Manager stores no empty versions. The app does not start without the App ones.
@@ -150,25 +175,31 @@ locals {
   # Names are listed separately: for_each keys may not be sensitive
   secret_names = concat(
     ["SECRET_KEY", "SESSION_TOKEN_KEY", "DATABASE_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
+    ["TASKS_WAKE_ACCESS_KEY_ID", "TASKS_WAKE_SECRET_ACCESS_KEY"],
     [for name, value in local.optional_secret_values : name if nonsensitive(value != "")],
     var.metrics_enabled ? ["COCKPIT_METRICS_TOKEN"] : [],
   )
 
   secret_values = merge(
     {
-      SECRET_KEY           = random_password.django_secret_key.result
-      SESSION_TOKEN_KEY    = local.session_token_key
-      DATABASE_URL         = module.database.database_url
-      S3_ACCESS_KEY_ID     = module.runtime_iam.access_key
-      S3_SECRET_ACCESS_KEY = module.runtime_iam.secret_key
+      SECRET_KEY                   = random_password.django_secret_key.result
+      SESSION_TOKEN_KEY            = local.session_token_key
+      DATABASE_URL                 = module.database.database_url
+      S3_ACCESS_KEY_ID             = module.runtime_iam.access_key
+      S3_SECRET_ACCESS_KEY         = module.runtime_iam.secret_key
+      TASKS_WAKE_ACCESS_KEY_ID     = module.task_worker.publish_access_key
+      TASKS_WAKE_SECRET_ACCESS_KEY = module.task_worker.publish_secret_key
     },
     { for name, value in local.optional_secret_values : name => value if nonsensitive(value != "") },
     var.metrics_enabled ? { COCKPIT_METRICS_TOKEN = scaleway_cockpit_token.metrics_push[0].secret_key } : {},
   )
 
-  # The secrets the manage job does not get: no command it runs needs the claude token, it
-  # pushes no metrics, and GitHub's webhook calls the container
-  web_only_secrets = ["CLAUDE_CODE_OAUTH_TOKEN", "COCKPIT_METRICS_TOKEN", "GITHUB_WEBHOOK_SECRET"]
+  # The secrets the jobs do not get: no command they run needs the claude token or starts a
+  # worker, they push no metrics, and GitHub's webhook calls the web container
+  container_only_secrets = [
+    "CLAUDE_CODE_OAUTH_TOKEN", "COCKPIT_METRICS_TOKEN", "GITHUB_WEBHOOK_SECRET",
+    "TASKS_WAKE_ACCESS_KEY_ID", "TASKS_WAKE_SECRET_ACCESS_KEY",
+  ]
 }
 
 # --- Metrics -----------------------------------------------------------------
@@ -221,8 +252,29 @@ module "container" {
   max_concurrency     = var.web_concurrency * var.gunicorn_threads
   custom_domain       = var.bind_custom_domain ? var.domain : ""
 
-  environment_variables        = local.web_environment_variables
-  secret_environment_variables = local.secret_values
+  environment_variables = local.web_environment_variables
+  # The claude command runs only on the workers
+  secret_environment_variables = { for name, value in local.secret_values : name => value if name != "CLAUDE_CODE_OAUTH_TOKEN" }
+}
+
+# Autofills and agentic reviews: none runs while nothing waits, and each waiting one starts a
+# container (webapp/tasks).
+module "task_worker" {
+  source              = "../task_worker"
+  name                = "${var.name}-worker"
+  project_id          = var.project_id
+  region              = var.region
+  namespace_id        = module.container.namespace_id
+  memory_limit        = var.worker_memory_limit
+  cpu_limit           = var.worker_cpu_limit
+  local_storage_limit = var.worker_local_storage_limit
+  max_scale           = var.worker_max_scale
+  timeout             = var.worker_timeout
+  # As the housekeeping job's below: the deploy that this applies after has pushed it
+  image = "${module.container.registry_endpoint}/osaid-review:latest"
+
+  environment_variables        = local.worker_environment_variables
+  secret_environment_variables = { for name, value in local.secret_values : name => value if name != "GITHUB_WEBHOOK_SECRET" }
 }
 
 # Migrations, before each deploy switches the image, and any management command by hand. Not
@@ -235,7 +287,7 @@ module "manage_job" {
   region                = var.region
   command               = ["/app/deploy/entrypoint.sh", "migrate"]
   environment_variables = local.app_environment_variables
-  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.web_only_secrets, name) }
+  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.container_only_secrets, name) }
 }
 
 # manage.py housekeeping every 6 hours: where the GitHub Apps are installed, each project's
@@ -254,5 +306,5 @@ module "housekeeping_job" {
   # so the schedule never runs a placeholder; deploy.yml moves it to each new image after.
   bootstrap_image       = "${module.container.registry_endpoint}/osaid-review:latest"
   environment_variables = local.app_environment_variables
-  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.web_only_secrets, name) }
+  secret_ids            = { for name, id in module.secrets.secret_ids : name => id if !contains(local.container_only_secrets, name) }
 }

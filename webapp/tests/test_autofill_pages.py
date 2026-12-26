@@ -563,7 +563,7 @@ def test_only_the_person_who_asked_sees_it(local_client):
 
 
 def test_one_whose_process_is_gone_fails_when_its_page_is_viewed(local_client, monkeypatch):
-    autofill = filled(local_client, status=RUNNING, pid=99, host=socket.gethostname())
+    autofill = filled(local_client, status=RUNNING, pid=99, host=socket.gethostname(), attempts=2)
     monkeypatch.setattr(runner, "_alive", lambda pid: False)
     html = body(local_client.get(autofill.path))
     assert "<strong>Autofill failed.</strong> It stopped before it finished." in html
@@ -572,11 +572,20 @@ def test_one_whose_process_is_gone_fails_when_its_page_is_viewed(local_client, m
 
 
 def test_one_past_its_time_fails_when_viewed(local_client):
-    autofill = filled(local_client, status=QUEUED)
+    autofill = filled(local_client, status=RUNNING)
     Autofill.objects.filter(pk=autofill.pk).update(
         created_at=timezone.now() - timedelta(minutes=15)
     )
     assert "It stopped before it finished." in body(local_client.get(autofill.path))
+
+
+def test_one_that_waits_for_a_worker_says_so(local_client):
+    autofill = filled(local_client, status=QUEUED)
+    assert "Waiting to start" in body(local_client.get(autofill.path))
+    Autofill.objects.filter(pk=autofill.pk).update(
+        lease_until=timezone.now() + timedelta(seconds=90)
+    )
+    assert "Starting…" in body(local_client.get(autofill.path))
 
 
 # ---------------------------------------------------------------- offline, end to end
