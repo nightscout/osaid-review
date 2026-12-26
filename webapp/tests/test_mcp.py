@@ -651,9 +651,16 @@ def test_the_tools_cover_the_api_and_say_which_only_read(connected):
         "preview_test_run",
     ):
         assert by_name[name]["annotations"]["readOnlyHint"] is True, name
-    for name in ("start_test_run", "cancel_test_run", "start_autofill", "refresh_pull_requests"):
+    for name in (
+        "start_test_run",
+        "cancel_test_run",
+        "start_autofill",
+        "refresh_pull_requests",
+        "change_assignees",
+    ):
         assert by_name[name]["annotations"]["readOnlyHint"] is False, name
-    assert by_name["cancel_test_run"]["annotations"]["destructiveHint"] is True
+    for name in ("cancel_test_run", "change_assignees"):
+        assert by_name[name]["annotations"]["destructiveHint"] is True, name
     assert by_name["start_test_run"]["inputSchema"]["required"][-1] == "confirm_token"
 
 
@@ -749,6 +756,8 @@ def test_a_read_only_connection_gets_a_403_naming_the_scope_for_writes(browser, 
     assert response.status_code == 403
     challenge = response["WWW-Authenticate"]
     assert 'error="insufficient_scope"' in challenge and "osaid:write" in challenge
+    call = {"name": "change_assignees", "arguments": {"id": 1, "add": ["@me"]}}
+    assert mcp.send("tools/call", call).status_code == 403
 
 
 @pytest.fixture

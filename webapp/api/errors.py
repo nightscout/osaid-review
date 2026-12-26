@@ -17,6 +17,7 @@ def handle(exc, context):
         response.data = {"detail": INVALID, "code": "invalid", "errors": errors}
         return response
     if isinstance(response.data, dict) and "code" not in response.data:
-        codes = exc.get_codes() if hasattr(exc, "get_codes") else ""
+        missing = "not_found" if response.status_code == 404 else ""  # Django's own Http404
+        codes = exc.get_codes() if hasattr(exc, "get_codes") else missing
         response.data["code"] = codes if isinstance(codes, str) else "error"
     return response

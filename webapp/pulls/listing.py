@@ -69,6 +69,15 @@ def matches_search(pr: PullRequest, query: str) -> bool:
     return all(word in haystack for word in words)
 
 
+def assigned(assignees: list[str], wanted: str, login: str) -> bool:
+    """Whether a pull request assigned to `assignees` is what `assignee=` asked for: a login,
+    ASSIGNED_TO_ME (`login`) or ASSIGNED_TO_NOBODY."""
+    if wanted == ASSIGNED_TO_NOBODY:
+        return not assignees
+    wanted = login if wanted == ASSIGNED_TO_ME else wanted
+    return wanted.lower() in (name.lower() for name in assignees)
+
+
 def in_branches(entry: RepoEntry, pr: PullRequest) -> bool:
     """Whether a pull request is into a branch its project follows the repository on: any, for
     a repository that follows none (the root, an extra repository, a submodule with no
@@ -177,15 +186,9 @@ class Filters:
             return False
         if self.mine and pr.author_login.lower() != login.lower():
             return False
-        if self.assignee and not self._assigned(pr, login):
+        if self.assignee and not assigned(pr.assignees, self.assignee, login):
             return False
         return matches_search(pr, self.q)
-
-    def _assigned(self, pr: PullRequest, login: str) -> bool:
-        if self.assignee == ASSIGNED_TO_NOBODY:
-            return not pr.assignees
-        wanted = login if self.assignee == ASSIGNED_TO_ME else self.assignee
-        return wanted.lower() in (name.lower() for name in pr.assignees)
 
 
 @dataclass(frozen=True)

@@ -1,7 +1,8 @@
 """What the API does, as the pages' buttons do it: ask for an autofill, look before starting a test
-(the confirm step), start one, stop one, and refresh a list. Each goes through the same function
-as its page (autofill.ask, runs.flow, pulls.sync.press_refresh), so the API can do nothing the
-page would refuse that person.
+(the confirm step), start one, stop one, refresh a list, and change who a pull request is assigned
+to. Each goes through the same function as its page (autofill.ask, runs.flow,
+pulls.sync.press_refresh, pulls.assign), so the API can do nothing the page would refuse that
+person.
 
 Each action is a function of the request and its checked body that answers (status, data): the
 API's endpoints (the DRF wrappers at the end) and the MCP server's tools (mcp.tools) both call
@@ -15,8 +16,10 @@ them. A refusal is the page's own sentence as `detail`, with the page's status a
     403 sign_in_again      a browser session has to sign in with GitHub again to confirm that
     409 duplicate          the same test with the same options is already active (`duplicate`)
     409 ended / cannot_cancel
+    409 not_available      the bot App is not installed on the repository, so it cannot assign there
     429 limit              the person's limit (`active_runs` when tests are already running)
     502 not_sent           the backend would not take the request to stop
+    502 not_assigned       GitHub did not take all of it (`assignees` says who is assigned now)
     503 github_unavailable GitHub could not be asked, so nothing was done
 """
 
@@ -29,7 +32,9 @@ from autofill import ask
 from github import GitHubUnavailable, get_gateway
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
+from pulls.assign import MOST, change
 from pulls.membership import listings_for
+from pulls.models import PullRequest
 from registry import get_registry
 from registry.describe import minutes_words
 from runs import execution, flow
@@ -46,6 +51,7 @@ CONFIRM_REQUIRED = (
 )
 ENDED = "This run has already ended."
 REPO = r"^[\w.-]+/[\w.-]+$"
+LOGIN = r"^(@me|[A-Za-z0-9][A-Za-z0-9_-]*)$"
 
 Answer = tuple[int, dict]
 
@@ -94,6 +100,24 @@ class RefreshBody(serializers.Serializer):
     project = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     scope = serializers.ChoiceField(("all", "yours"), required=False, default="all")
     repo = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class AssignBody(serializers.Serializer):
+    """Who to add and who to remove; anyone else assigned stays."""
+
+    add = serializers.ListField(
+        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=MOST
+    )
+    remove = serializers.ListField(
+        child=serializers.RegexField(LOGIN, max_length=100), default=list, max_length=MOST
+    )
+
+    def validate(self, body):
+        if not body["add"] and not body["remove"]:
+            raise serializers.ValidationError("Say who to add or remove.")
+        if {n.lower() for n in body["add"]} & {n.lower() for n in body["remove"]}:
+            raise serializers.ValidationError("The same person cannot be added and removed.")
+        return body
 
 
 def checked(shape, data) -> dict:
@@ -272,6 +296,27 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
     }
 
 
+# ---------------------------------------------------------------- assignees
+
+
+def do_assign(request: HttpRequest, pr: PullRequest, body: dict) -> Answer:
+    """The Assignees form's Save: 200 with the pull request as it is assigned now. "@me" is the
+    person themself."""
+    me = request.user.get_username()
+    people = {
+        key: [me if name == pull_listing.ASSIGNED_TO_ME else name for name in body[key]]
+        for key in ("add", "remove")
+    }
+    outcome = change(request, pr, **people)
+    if not outcome.problem:
+        return 200, shapes.PullSerializer(pr).data
+    if outcome.status == 502:
+        return refusal(outcome.problem, "not_assigned", 502, assignees=pr.assignees)
+    code = "not_available" if outcome.status == 409 else CODES[outcome.status]
+    code = SIGN_IN_AGAIN if outcome.sign_in else code
+    return refusal(outcome.problem, code, outcome.status)
+
+
 # ---------------------------------------------------------------- the API's endpoints
 
 
@@ -306,3 +351,7 @@ def autofill(request: Request) -> Response:
 
 def refresh(request: Request, decisions: dict) -> Response:
     return _respond(do_refresh(_django(request), checked(RefreshBody, request.data), decisions))
+
+
+def assign(request: Request, pr: PullRequest) -> Response:
+    return _respond(do_assign(_django(request), pr, checked(AssignBody, request.data)))
