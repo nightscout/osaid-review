@@ -249,9 +249,7 @@ def test_the_assignee_is_changed_on_github_and_here(two, spy):
 
 
 def test_someone_assigned_since_the_form_was_drawn_stays(two, spy):
-    PullRequest.objects.filter(number=9020).update(
-        assignees=["sample-contributor", "another-example"]
-    )
+    github_assigns(spy, 9020, "sample-contributor", "another-example")
     sent = {"was": ["sample-contributor"], "assignees": ["sample-contributor"]}
     assert post(two, FORM, **sent).status_code == 302
     assert writes(spy) == []
@@ -259,7 +257,7 @@ def test_someone_assigned_since_the_form_was_drawn_stays(two, spy):
 
 
 def test_someone_taken_off_since_the_form_was_drawn_is_not_put_back(two, spy):
-    PullRequest.objects.filter(number=9020).update(assignees=[])
+    github_assigns(spy, 9020)
     sent = {"was": ["sample-contributor"], "assignees": ["sample-contributor"]}
     assert post(two, FORM, **sent).status_code == 302
     assert writes(spy) == []
@@ -435,7 +433,8 @@ def test_the_persons_own_token_answers_where_only_it_can(member, bot, monkeypatc
 
     bot(FakeApp())
     asked = []
-    monkeypatch.setattr("pulls.assign.user_token", lambda request: "their-token")
+    monkeypatch.setattr("pulls.assign.user_token", lambda request, renew: "their-token")
+    monkeypatch.setattr(get_gateway(), "answers_permission", lambda repo: False)
     monkeypatch.setattr(
         get_gateway(),
         "repo_permission",
@@ -443,3 +442,27 @@ def test_the_persons_own_token_answers_where_only_it_can(member, bot, monkeypatc
     )
     assert member.post(f"/pr/{TRIO}/9001/assignees/", {"me": "1"}).status_code == 403
     assert asked[-1] == (TRIO, "someone", "their-token")
+
+
+def test_a_sign_in_github_no_longer_takes_is_asked_for_again(member, bot, monkeypatch):
+    from github import get_gateway
+
+    app = bot(FakeApp())
+    gateway = get_gateway()
+    monkeypatch.setattr(gateway, "answers_permission", lambda repo: False)
+    monkeypatch.setattr(gateway, "repo_permission", lambda repo, login, token: "none")
+    path = f"/pr/{TRIO}/9001/assignees/"
+    response = member.post(path, {"me": "1"})
+    assert response.status_code == 403
+    assert "Sign in with GitHub again to change assignees" in body(response)
+    assert app.sent == []
+
+
+def test_when_the_pull_request_cannot_be_read_nothing_changes(two, spy, monkeypatch):
+    def down(*args):
+        raise GitHubUnavailable("down")
+
+    monkeypatch.setattr(spy.inner, "get_pull", down)
+    response = post(two, FORM, was=["sample-contributor"])
+    assert response.status_code == 503
+    assert writes(spy) == [] and saved() == ["sample-contributor"]

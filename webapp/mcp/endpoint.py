@@ -39,7 +39,8 @@ INSTRUCTIONS = (
     "requests (Trio, Loop, Nocturne). Everything here is done as the signed-in person, with "
     "exactly their access. To start a test: preview_test_run, show the person what it says "
     "(including any warning), and only if they agree, start_test_run with its confirm_token. "
-    "Starting a test runs the pull request's code on real machines."
+    "Starting a test runs the pull request's code on real machines. change_assignees changes the "
+    "pull request on GitHub, which notifies the people added: only when the person asked for it."
 )
 CAPABILITIES = {"tools": {"listChanged": False}}
 

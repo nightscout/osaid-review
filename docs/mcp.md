@@ -20,7 +20,7 @@ sentence and the API's `code`.
 
 | Tool | Reads or writes | What |
 | --- | --- | --- |
-| `list_pull_requests` | reads | Open pull requests, as `GET /api/v1/pulls/`, with its filters and pages |
+| `list_pull_requests` | reads | Open pull requests, as `GET /api/v1/pulls/`, with who each is assigned to, its filters (`assignee` among them) and pages |
 | `get_pull_request` | reads | One, with its description |
 | `list_runs`, `get_run` | reads | Test runs, as the Runs page |
 | `list_autofills`, `get_autofill` | reads | Your own autofills |
@@ -31,6 +31,7 @@ sentence and the API's `code`.
 | `cancel_test_run` | writes (destructive) | Stops one of your own active runs |
 | `start_autofill` | writes | Has an agent fill in a strategy's form |
 | `refresh_pull_requests` | writes | A list's Refresh |
+| `change_assignees` | writes (destructive) | Assigns a pull request on GitHub to more people, or takes people off it, as [`POST /api/v1/pulls/<id>/assignees/`](api.md#changing-assignees) |
 
 Tools are annotated (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) so a
 client can ask before calling one that writes, but annotations are hints: the server's checks do
@@ -102,7 +103,7 @@ GitHub is how the person signs in.
 - **The endpoint.** POST only, JSON responses, no sessions and no server-sent events; an `Origin`
   header that is not this site's is refused.
 - **Audit.** Connecting and disconnecting a client are on record, and so is every start, cancel,
-  refusal and autofill a connection asks for, with the token (never its secret).
+  change of assignees, refusal and autofill a connection asks for, with the token (never its secret).
 
 ### What GitHub sign-in asks for
 
