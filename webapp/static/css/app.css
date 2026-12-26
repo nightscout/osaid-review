@@ -523,7 +523,9 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .facts > *::before { content: ""; align-self: center; width: 1px; height: 14px; margin: 0 6px 0 12px; background: var(--line-strong); }
 .facts .mono { color: var(--ink); font-size: 13.5px; }
 /* When the page's reads were synced from GitHub, and the check of GitHub after the page (pulls.pagerefresh) */
-.pr-sync-check { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; color: var(--run); }
+.pr-sync { font-size: 12.5px; }
+.pr-sync-check { display: inline-flex; align-items: center; gap: 5px; color: var(--run); }
+[data-sync-text]:not([hidden]) + .pr-sync-check { margin-left: 8px; }
 .pr-sync-check.is-done { color: var(--ok); }
 .pr-sync-check.is-failed { color: var(--bad); }
 .pr-sync-spin { width: 11px; height: 11px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 0.9s linear infinite; }

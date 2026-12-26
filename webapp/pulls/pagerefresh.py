@@ -7,7 +7,7 @@ unchanged one costs little) and saved, and the pull request's row records when t
 and whether it found anything different (PullRequest.page_check_at, page_checked_at,
 page_check_failed, page_changed_at). The heading says when the page was synced and that GitHub is
 being checked; the page asks `state` every few seconds (pr_views.sync_state, static/js/app.js) and
-loads itself again when the check found something new, or says it is up to date.
+loads itself again when the check found something new, or says when it was synced.
 
 settings.PULLS_PAGE_REFRESH says how:
 
@@ -31,7 +31,7 @@ from django.db import connections
 from github import get_gateway
 from osaid_review import timing
 
-from . import clock
+from . import clock, text
 from .models import KeptRead, PullRequest
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ _deferred: list[tuple[int, list[Key], datetime]] = []
 
 @dataclass(frozen=True)
 class State:
-    """What the page asks while it shows "Checking GitHub" (pr_views.sync_state)."""
+    """What the page asks while it shows "Syncing" (pr_views.sync_state)."""
 
     checking: bool  # a check is under way
     changed: bool  # a check found something new since the page was drawn (`since`)
@@ -107,15 +107,7 @@ def state(pr: PullRequest, since: datetime | None) -> State:
 
 
 def synced_words(synced_at: datetime | None, now: datetime | None = None) -> str:
-    """ "just now", "1 minute ago", "12 minutes ago", "3 hours ago", "2 days ago"."""
-    if synced_at is None:
-        return ""
-    seconds = max(0, int(((now or clock.now()) - synced_at).total_seconds()))
-    for size, word in ((86400, "day"), (3600, "hour"), (60, "minute")):
-        if seconds >= size:
-            count = seconds // size
-            return f"{count} {word}{'' if count == 1 else 's'} ago"
-    return "just now"
+    return "" if synced_at is None else text.short_ago(synced_at, now)
 
 
 # ---- the check
