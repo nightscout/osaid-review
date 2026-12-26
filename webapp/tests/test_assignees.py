@@ -29,7 +29,7 @@ PAGE = f"/pr/{NOCTURNE}/9020/"
 FORM = f"{PAGE}assignees/"
 ASSIGNED = {
     9001: ["another-example"],
-    9002: ["example-dev", "Sample-Contributor"],
+    9002: ["example-dev", "sample-contributor"],
     9020: ["sample-contributor"],
 }
 
@@ -87,7 +87,7 @@ def writes(spy) -> list[tuple]:
 
 def test_a_row_says_who_it_is_assigned_to(local_client, spy):
     html = page(local_client, "/all/")
-    assert "assigned to example-dev, Sample-Contributor</span>" in html
+    assert "assigned to example-dev, sample-contributor</span>" in html
     assert html.count("prrow-assigned") == 3
 
 
@@ -95,7 +95,7 @@ def test_a_row_says_who_it_is_assigned_to(local_client, spy):
     ("asked", "found"),
     [
         ("example-dev", {9002}),
-        ("sample-contributor", {9002, 9020}),  # without regard to case
+        ("Sample-Contributor", {9002, 9020}),  # without regard to case
         ("@me", {9002}),  # signed in as example-dev
         ("someone-else", set()),
     ],
