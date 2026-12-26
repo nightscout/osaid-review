@@ -14,6 +14,7 @@ survives from one request to the next in a running development server.
 
 import hashlib
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -227,6 +228,7 @@ class FixtureGateway(FixturePullReads):
             base_ref=row.get("base_ref", self._repo(repo).info.default_branch),
             labels=tuple(row.get("labels", [])),
             requested_reviewers=tuple(row.get("requested_reviewers", [])),
+            assignees=tuple(row.get("assignees", [])),
             updated_at=updated,
             created_at=_created(row, updated, now),
             html_url=f"https://github.com/{repo}/pull/{number}",
@@ -307,7 +309,7 @@ class FixtureGateway(FixturePullReads):
             reverse=True,
         )
         # GitHub's ETag changes with the body, which names the repository
-        listed = [(p.number, p.title, p.head_sha, p.draft, p.labels) for p in pulls]
+        listed = [(p.number, p.title, p.head_sha, p.draft, p.labels, p.assignees) for p in pulls]
         digest = hashlib.sha256(repr((repo.info.full_name, listed)).encode()).hexdigest()
         new_etag = f'"{digest[:16]}"'
         return PullPage(None if etag == new_etag else pulls, new_etag)
@@ -318,6 +320,34 @@ class FixtureGateway(FixturePullReads):
         for pull in self.pulls:
             if pull.repo == repo.info.full_name and pull.number == number:
                 return pull
+        raise NotFound(f"{full_name}#{number}")
+
+    def assignable(self, full_name: str) -> list[str]:
+        self._down()
+        repo = self._visible(full_name).info.full_name
+        return [
+            login
+            for login in self.identities
+            if at_least(self.repo_permission(repo, login, None), "triage")
+        ]
+
+    def assign(
+        self, full_name: str, number: int, add: Iterable[str], remove: Iterable[str]
+    ) -> tuple[str, ...]:
+        """What github.assigner asks of GitHub, done to the invented data for as long as this
+        process runs. As on GitHub, someone who cannot be assigned is left out, unsaid."""
+        self._down()
+        repo = self._visible(full_name).info.full_name
+        gone = {login.lower() for login in remove}
+        can = {login.lower() for login in self.assignable(repo)}
+        for index, pull in enumerate(self.pulls):
+            if (pull.repo, pull.number) != (repo, number):
+                continue
+            kept = [login for login in pull.assignees if login.lower() not in gone]
+            had = {login.lower() for login in kept}
+            kept += [login for login in add if login.lower() in can - had]
+            self.pulls[index] = replace(pull, assignees=tuple(kept))
+            return self.pulls[index].assignees
         raise NotFound(f"{full_name}#{number}")
 
     def user_forks(self, login: str, user_token: str | None) -> list[RepoInfo]:

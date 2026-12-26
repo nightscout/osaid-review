@@ -202,7 +202,17 @@ def _turned(request: HttpRequest) -> str:
     """The address of this list in the other direction, from its first page: what the toolbar's
     form would send, and nothing else the address came with."""
     query = QueryDict(mutable=True)
-    for key in ("q", "repo", "needs", "mine", "hide_drafts", "branches", "group", "sort"):
+    for key in (
+        "q",
+        "repo",
+        "assignee",
+        "needs",
+        "mine",
+        "hide_drafts",
+        "branches",
+        "group",
+        "sort",
+    ):
         if request.GET.get(key):
             query[key] = request.GET[key]
     ascending = Filters.from_query(request.GET).ascending
@@ -224,6 +234,7 @@ def _list_context(request: HttpRequest, current: str) -> dict:
         "groups": listing.GROUPS,
         "dir_url": _turned(request),
         "repo_options": [],
+        "assignee_options": [],
         "clear_url": request.path,
     }
 
@@ -264,13 +275,14 @@ def _list_page(
         sync.refresh(shown, gateway=gateway)
 
     everything = listing.shown_repos(tested, listings, Filters(), only)
+    pulls = listing.open_pulls(shown)
     rows = listing.build_rows(
         projects,
         listings,
         filters,
         project_decisions(request),
         _login(request),
-        listing.open_pulls(shown),
+        pulls,
         only,
     )
     if only_tested:
@@ -295,6 +307,7 @@ def _list_page(
             "sections": sections,
             "page_query": rest.urlencode(),
             "repo_options": sorted(everything, key=str.lower),
+            "assignee_options": listing.assignee_names(pulls, filters),
             "notice": _notice(shown),
             "updated": _refreshed_note(request) or _updated(shown),
             "empty": empty,

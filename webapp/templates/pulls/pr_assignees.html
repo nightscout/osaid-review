@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% load run_tags %}
+{% block title %}Assignees: {{ pr.title }}{% endblock %}
+{% block content %}
+{% runs_of pr as runs %}
+{% include "pulls/_pr_head.html" %}
+  <section class="rail-box assign-page" aria-labelledby="assignees-title">
+    <h2 class="rail-h" id="assignees-title">Assignees</h2>
+{% include "pulls/_assign_form.html" %}
+  </section>
+{% endblock %}

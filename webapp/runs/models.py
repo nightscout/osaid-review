@@ -253,9 +253,10 @@ class TestRun(models.Model):
 
 class AuditEvent(models.Model):
     """Every start, refused start, cancel and refused cancel, every autofill asked for, every
-    agentic review asked for, refused or posted, every run comment posted or refused, and every
-    API token made or revoked: who, when, where, and exactly what. `via_token` is the API token
-    the request came with (never its secret), empty for a browser session's."""
+    agentic review asked for, refused or posted, every run comment posted or refused, every
+    change of a pull request's assignees made or refused, and every API token made or revoked:
+    who, when, where, and exactly what. `via_token` is the API token the request came
+    with (never its secret), empty for a browser session's."""
 
     START = "start"
     START_REFUSED = "start_refused"
@@ -273,6 +274,9 @@ class AuditEvent(models.Model):
     # a finished run's comment posted on its pull request by the bot, or refused (runs/comment.py)
     RUN_COMMENT = "run_comment"
     RUN_COMMENT_REFUSED = "comment_refused"
+    # who a pull request is assigned to, changed on GitHub by the bot, or refused (pulls/assign.py)
+    ASSIGN = "assign"
+    ASSIGN_REFUSED = "assign_refused"
 
     action = models.CharField(max_length=16)
     login = models.CharField(max_length=200)

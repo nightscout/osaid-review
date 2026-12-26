@@ -152,6 +152,10 @@ class PullRequest(models.Model):
     # Logins GitHub lists as asked to review (a team is not a login: its members are the access
     # rule's business)
     requested_reviewers = models.JSONField(default=list, blank=True)
+    # Logins it is assigned to on GitHub, changed here through github.assigner
+    assignees = models.JSONField(
+        default=list, db_default=models.Value([], models.JSONField()), blank=True
+    )
     updated_at = models.DateTimeField()
     # When it was opened. Empty for one saved before this was kept, until its list is next read
     created_at = models.DateTimeField(null=True, blank=True)

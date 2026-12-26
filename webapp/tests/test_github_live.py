@@ -76,6 +76,37 @@ def pull_json(number=7, **extra):
     return row
 
 
+# ---- who a pull request is assigned to
+
+
+def test_a_pull_request_says_who_it_is_assigned_to(gw, mocked):
+    people = [{"login": "example-dev"}, {"login": "another-example"}, None, {"login": None}]
+    mocked.get(f"{API}/repos/nightscout/Trio/pulls/9", json=pull_json(9, assignees=people))
+    assert gw.get_pull("nightscout/Trio", 9).assignees == ("example-dev", "another-example")
+    mocked.get(f"{API}/repos/nightscout/Trio/pulls/8", json=pull_json(8))
+    assert gw.get_pull("nightscout/Trio", 8).assignees == ()
+
+
+def test_the_people_a_repository_can_assign_come_from_every_page(gw, mocked):
+    path = f"{API}/repos/nightscout/Trio/assignees"
+    mocked.get(
+        path,
+        json=[{"login": "example-dev"}],
+        headers={"Link": f'<{path}?per_page=100&page=2>; rel="next"'},
+    )
+    mocked.get(path, json=[{"login": "another-example"}, {"login": "example-dev"}])
+    assert gw.assignable("nightscout/Trio") == ["example-dev", "another-example"]
+
+
+def test_the_people_a_repository_can_assign_when_github_will_not_say(gw, mocked):
+    mocked.get(f"{API}/repos/a/b/assignees", status=404)
+    with pytest.raises(NotFound):
+        gw.assignable("a/b")
+    mocked.get(f"{API}/repos/a/c/assignees", json={"message": "no"})
+    with pytest.raises(GitHubUnavailable):
+        gw.assignable("a/c")
+
+
 # ---- get_repo
 
 

@@ -16,7 +16,8 @@ description = "Optional: what this connection is for"
 
 [connections.runner]    # a connection a strategy names to start its runs through
 
-[connections.bot]       # optional: the bot App that posts comments on pull requests
+[connections.bot]       # optional: the bot App that posts comments on pull requests and
+                        # changes their assignees (github/assigner.py)
 comments = true         # at most one; never the default and never a strategy's connection.
                         # Installed in several places and looked up per repository; without
                         # its keys nothing is posted (github/commenter.py)

@@ -1,12 +1,22 @@
-{# The side rail, the same on the Overview, Agentic review and Agentic tests tabs: the reviews people left, the agentic review of the head (with a button to start one, except on its own tab, which has the button), its CI checks and the agentic tests (with a button for the first one while there are none, except on their own tab). Takes base_context's `head_checks`, `tab_urls`, `tab_states`, `agentic_review`, `tab`, the template's `runs`, and pr_views.rail_context's `rail`, `reviews`, `review_offer` and `rail_test`. #}
+{# The side rail, the same on the Overview, Agentic review and Agentic tests tabs: the reviews people left, who it is assigned to, the agentic review of the head (with a button to start one, except on its own tab, which has the button), its CI checks and the agentic tests (with a button for the first one while there are none, except on their own tab). Takes base_context's `head_checks`, `tab_urls`, `tab_states`, `agentic_review`, `tab`, the template's `runs`, and pr_views.rail_context's `rail`, `reviews`, `assign_url`, `review_offer` and `rail_test`. #}
 {% load run_tags repo_tags %}
-    <aside class="pr-rail stack" aria-label="Reviews, agentic reviews, CI checks and agentic tests">
+    <aside class="pr-rail stack" aria-label="Reviews, assignees, agentic reviews, CI checks and agentic tests">
 {% if reviews %}
       <section class="rail-box" aria-labelledby="reviews-title">
         <h2 class="rail-h" id="reviews-title">Reviews</h2>
 {% include "pulls/_reviews.html" %}
       </section>
 {% endif %}
+      <section class="rail-box" aria-labelledby="assignees-title" data-assignees>
+        <h2 class="rail-h" id="assignees-title">Assignees {% if assign_url %}<a class="rail-h-act" href="{{ assign_url }}" data-assignees-edit="{{ assign_url }}&amp;part=1">Change</a>{% else %}<a class="rail-h-act" href="{{ pr.github_url }}" target="_blank" rel="noopener noreferrer">Change on GitHub ↗</a>{% endif %}</h2>
+{% if pr.assignees %}
+        <ul class="who" data-assignees-now>
+{% for login in pr.assignees %}          <li>{{ login }}</li>
+{% endfor %}        </ul>
+{% else %}
+        <p class="muted" data-assignees-now>Not assigned.</p>
+{% endif %}
+      </section>
 {% with review=agentic_review state=tab_states.review ask=review_offer %}
       <section class="rail-box{% if review.record %} rv-tier-{{ review.record.tier }}{% endif %}" aria-labelledby="agentic-reviews-title">
         <h2 class="rail-h" id="agentic-reviews-title"><a href="{{ tab_urls.review }}">Agentic review</a> {% commit_link pr.head_sha pr cls="sha muted" %}</h2>

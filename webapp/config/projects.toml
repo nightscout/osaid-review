@@ -17,9 +17,10 @@ description = "Starts runs on the test harness repository"
 description = "Starts runs on Nocturne's test harness repository"
 
 [connections.osaid-review-bot]      # App C: posts agentic reviews and test comments on pull
-comments = true                     # requests, as osaid-review-bot[bot]; looked up per repository.
-                                    # Until its credentials are set, nothing is posted.
-description = "Posts comments on pull requests"
+comments = true                     # requests, and changes their assignees, as osaid-review-bot[bot];
+                                    # looked up per repository. Until its credentials are set, it
+                                    # does nothing.
+description = "Posts comments on pull requests and changes their assignees"
 
 # ------------------------------------------------------------------ Trio
 [projects.trio]

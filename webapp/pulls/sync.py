@@ -124,6 +124,7 @@ def _values(info: PullInfo) -> dict:
         "base_ref": info.base_ref,
         "labels": list(info.labels),
         "requested_reviewers": list(info.requested_reviewers),
+        "assignees": list(info.assignees),
         "updated_at": info.updated_at,
         "html_url": info.html_url,
         "state": info.state,

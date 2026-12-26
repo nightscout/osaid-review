@@ -31,13 +31,21 @@ DEFAULT_SORT = "updated"
 GROUPS = {
     "project": "Project",
     "repo": "Repository",
+    "assignee": "Assignee",
+    "author": "Author",
     "status": "Status",
 }
 # How many rows of a group a grouped list shows before its "Show all" (the rest are folded)
 GROUP_SHOWN = 10
 # The headings of a list grouped by status, in the order they come
 STATUSES = (*(words for words, _ in DECISIONS.values()), NO_REVIEW[0])
+# The heading of the pull requests assigned to nobody, last in a list grouped by assignee
+UNASSIGNED = "Not assigned"
+# `assignee=` takes a login or one of these, which no login can be
+ASSIGNED_TO_ME = "@me"
+ASSIGNED_TO_NOBODY = "@none"
 MAX_SEARCH_LENGTH = 200
+MAX_LOGIN_LENGTH = 100
 
 
 def matches_search(pr: PullRequest, query: str) -> bool:
@@ -115,6 +123,7 @@ class Filters:
     """What the list is narrowed to and how it is ordered. All of it lives in the query string."""
 
     repo: str = ""
+    assignee: str = ""  # a login, ASSIGNED_TO_ME or ASSIGNED_TO_NOBODY
     mine: bool = False
     needs: bool = False
     hide_drafts: bool = False
@@ -136,6 +145,7 @@ class Filters:
             group=group if group in GROUPS else "",
             q=" ".join(query.get("q", "").split())[:MAX_SEARCH_LENGTH],
             repo=query.get("repo", "").strip(),
+            assignee=query.get("assignee", "").strip()[:MAX_LOGIN_LENGTH],
             mine=query.get("mine") == "1",
             needs=query.get("needs") == "1",
             hide_drafts=query.get("hide_drafts") == "1",
@@ -147,7 +157,13 @@ class Filters:
     def active(self) -> bool:
         """Whether anything narrows the list (the order does not)."""
         return bool(
-            self.q or self.repo or self.mine or self.needs or self.hide_drafts or self.all_branches
+            self.q
+            or self.repo
+            or self.assignee
+            or self.mine
+            or self.needs
+            or self.hide_drafts
+            or self.all_branches
         )
 
     @property
@@ -161,7 +177,15 @@ class Filters:
             return False
         if self.mine and pr.author_login.lower() != login.lower():
             return False
+        if self.assignee and not self._assigned(pr, login):
+            return False
         return matches_search(pr, self.q)
+
+    def _assigned(self, pr: PullRequest, login: str) -> bool:
+        if self.assignee == ASSIGNED_TO_NOBODY:
+            return not pr.assignees
+        wanted = login if self.assignee == ASSIGNED_TO_ME else self.assignee
+        return wanted.lower() in (name.lower() for name in pr.assignees)
 
 
 @dataclass(frozen=True)
@@ -241,6 +265,16 @@ def open_pulls(repos: list[str]) -> dict[str, list[PullRequest]]:
     for pr in queryset:
         found.setdefault(pr.repository_id, []).append(pr)
     return {key: found[row.pk] for key, row in rows.items() if row.pk in found}
+
+
+def assignee_names(pulls: Mapping[str, list[PullRequest]], filters: Filters) -> list[str]:
+    """The people the Assignee menu offers: everyone one of `pulls` is assigned to, and the one
+    the list is narrowed to, by name."""
+    names = {name.lower(): name for prs in pulls.values() for pr in prs for name in pr.assignees}
+    chosen = filters.assignee
+    if chosen and not chosen.startswith("@"):
+        names.setdefault(chosen.lower(), chosen)
+    return [names[key] for key in sorted(names)]
 
 
 def make_row(
@@ -374,6 +408,13 @@ def _status(row: Row) -> str:
     return reviews.decision if reviews else NO_REVIEW[0]
 
 
+def _people(row: Row, group: str) -> list[str]:
+    """The headings a row comes under in a list grouped by "author" or "assignee"."""
+    if group == "author":
+        return [row.pr.author_login]
+    return row.pr.assignees or [UNASSIGNED]
+
+
 def _under(rows: Iterable[Row], heading: str) -> list[Row]:
     rows = list(rows)
     return [replace(row, group=heading, group_size=len(rows)) for row in rows]
@@ -386,9 +427,11 @@ def grouped(
     heading they keep the order they came in. With no `group`, the rows as they are.
 
     "status": GitHub's review decision, in the order of STATUSES. "repo": the repository, by
-    name. "project": the page's projects in their order (those with a test, when `tested_only`);
-    a pull request of a repository several of them list is under each, and each of those rows is
-    about that project alone (its page for the pull request, its test)."""
+    name. "author" and "assignee": the person, by name; a pull request assigned to several is
+    under each, and those assigned to nobody come last. "project": the page's projects in their
+    order (those with a test, when `tested_only`); a pull request of a repository several of them
+    list is under each, and each of those rows is about that project alone (its page for the pull
+    request, its test)."""
     if group == "status":
         return [
             row
@@ -399,6 +442,13 @@ def grouped(
         names = sorted({row.pr.repo for row in rows}, key=str.lower)
         return [
             row for name in names for row in _under((r for r in rows if r.pr.repo == name), name)
+        ]
+    if group in ("author", "assignee"):
+        people = {name for row in rows for name in _people(row, group)}
+        return [
+            row
+            for name in sorted(people, key=lambda name: (name == UNASSIGNED, name.lower()))
+            for row in _under((r for r in rows if name in _people(r, group)), name)
         ]
     if group == "project":
         found: list[Row] = []

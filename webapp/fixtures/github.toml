@@ -424,6 +424,7 @@ author = "sample-contributor"
 association = "FIRST_TIME_CONTRIBUTOR"
 head_repo = "sample-contributor/nocturne"
 head_ref = "reports-keep-date-range"
+assignees = ["sample-contributor"]
 base_ref = "main"
 labels = ["reports"]
 updated_hours_ago = 8

@@ -375,6 +375,12 @@ details.passed > .run-steps { margin-top: 10px; }
 .rail-h .mono { font-weight: 400; font-size: 13px; }
 .rail-h a { color: var(--ink); text-decoration: none; }
 .rail-h a:hover, .rail-h a:focus-visible { color: var(--accent); text-decoration: underline; }
+.rail-h .rail-h-act { color: var(--accent); font: 400 13px/1.3 var(--sans); }
+/* Changing the assignees, in the rail's card or on a page of its own (pulls.assign) */
+.assign form { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.assign label { font-size: 13px; font-weight: 600; }
+.assign select[multiple], .assign .mcombo-input { width: 100%; }
+.assign-page { max-width: 420px; }
 .rail-banner { font-size: 13.5px; }
 
 /* CI: a glyph and a word. Not a pill (run state) and not a stamp (verdict). */
@@ -805,6 +811,7 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .prrow-title a { color: var(--ink); text-decoration: none; }
 .prrow-title a:hover, .prrow-title a:focus-visible { color: var(--accent); text-decoration: underline; }
 .prrow-facts { font-size: 13px; line-height: 18px; }
+.prrow-facts .prrow-assigned { white-space: normal; }
 .prrow-facts .mono { font-size: 12.5px; color: var(--muted); }
 .prrow-facts { --fd: 22px; }
 .prrow-facts > *::before { height: 12px; margin: 0 5px 0 10px; }
@@ -1083,8 +1090,9 @@ body:has(.list-search) .app-search-key { display: none; }
 .tool-select.has-combo { padding-right: 0; cursor: text; }
 .combo { display: inline-flex; height: 100%; } /* the list hangs from the whole control (.tool-select) */
 /* .tool-select in front: the page-wide input[type="text"] rule is more specific than .combo-input alone */
-.tool-select .combo-input { width: 220px; height: 100%; padding: 0 30px 0 6px; border: 0; background: transparent; color: var(--ink); font: 600 13.5px/1 var(--sans); text-overflow: ellipsis; }
+.tool-select .combo-input { width: 180px; height: 100%; padding: 0 30px 0 6px; border: 0; background: transparent; color: var(--ink); font: 600 13.5px/1 var(--sans); text-overflow: ellipsis; }
 .tool-select .combo-input:focus { outline: none; }
+.tool-assignee .combo-input { width: 104px; }
 .tool-select .combo-input::placeholder { color: var(--muted); font-weight: 400; }
 .combo-popup { position: absolute; z-index: 30; top: calc(100% + 6px); right: -1px; text-align: left; width: max(100%, 320px); max-width: calc(100vw - 32px); border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); overflow: hidden; }
 .combo-list { max-height: min(360px, 60vh); margin: 0; padding: 4px; overflow-y: auto; list-style: none; overscroll-behavior: contain; }
@@ -1097,7 +1105,7 @@ body:has(.list-search) .app-search-key { display: none; }
 .combo-option mark { background: transparent; color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 .combo-empty { margin: 0; padding: 12px 14px; color: var(--muted); font-size: 13.5px; }
 @media (max-width: 640px) {
-  .tool-select .combo-input { width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
+  .tool-select .combo-input, .tool-assignee .combo-input { width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
   .tool-select.has-combo { flex: 1 1 100%; }
   .combo { flex: 1; }
   .combo-popup { left: -1px; right: -1px; width: auto; }
@@ -1172,7 +1180,7 @@ a.tab-row-name:hover { text-decoration: underline; }
 .mcombo-text { min-width: 0; }
 .mcombo-meta { color: var(--muted); font-size: 12px; }
 @media (max-width: 640px) {
-  .tab-repos .mcombo-input { font-size: 16px; } /* iOS zooms into anything smaller */
+  .tab-repos .mcombo-input, .assign .mcombo-input { font-size: 16px; } /* iOS zooms into anything smaller */
 }
 .tab-groups { list-style: none; display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; }
 .tab-groups summary { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; list-style: none; }

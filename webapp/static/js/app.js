@@ -467,6 +467,29 @@ clampBoxes();
   }
 })();
 
+// "Change" on a pull request's Assignees card opens the form in the card. Without JavaScript, or
+// when the form cannot be fetched, the link opens it on a page of its own.
+document.addEventListener("click", async (event) => {
+  const link = event.target instanceof Element && event.target.closest("a[data-assignees-edit]");
+  if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (link.dataset.busy) return;
+  link.dataset.busy = "1";
+  try {
+    const response = await fetch(link.dataset.assigneesEdit, { credentials: "same-origin" });
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const form = page.querySelector("[data-assignees-now]");
+    if (!response.ok || !form) throw new Error("no form");
+    const card = link.closest("[data-assignees]");
+    card.querySelector("[data-assignees-now]").replaceWith(document.adoptNode(form));
+    link.remove();
+    multiCombos(card);
+    card.querySelector(".mcombo-input")?.focus();
+  } catch (error) {
+    window.location.assign(link.href);
+  }
+});
+
 // A pull request's page pins the nav band and its own heading while scrolling. The rail and
 // in-page links sit below both, so their heights are kept in --head-h and --pin-h; the heading
 // gets a shadow once it is pinned.

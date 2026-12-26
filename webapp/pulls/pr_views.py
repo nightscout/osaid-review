@@ -30,7 +30,7 @@ from accounts.access import project_decisions
 from autofill import offer as autofill_offer
 from autofill.models import FAILED as AUTOFILL_FAILED
 from autofill.models import Autofill
-from github import GitHubUnavailable, get_gateway
+from github import GitHubUnavailable, assigner, get_gateway
 from github.gateway import FileList
 from osaid_review import timing
 from registry import get_registry
@@ -211,7 +211,8 @@ def rail_context(
     request: HttpRequest, pr: PullRequest, data: PullData, context: dict[str, Any]
 ) -> dict[str, Any]:
     """What the side rail needs on the Overview, Agentic review and Agentic tests tabs (the same
-    rail on each): the head's CI checks, the reviews people left, and whether the Agentic review
+    rail on each): the head's CI checks, the reviews people left, where its assignees are changed
+    ("" where the bot cannot change them: pulls.assign), and whether the Agentic review
     card offers to start one (reviews.offer.for_rail). The head's agentic review and the tests
     come from base_context and the template's runs_of. `rail_test` is the button for the first test
     (None on the Agentic tests tab, whose picker has it, and where the view found tests)."""
@@ -227,6 +228,11 @@ def rail_context(
             pr, "rail-checks/", {"project": context["context_project"]}
         ),
         "reviews": reviews.for_page(pr, data.timeline()),
+        "assign_url": _fragment_url(
+            pr, "assignees/", {"tab": context["tab"], "project": context["context_project"]}
+        )
+        if assigner.available(pr.repo)
+        else "",
         "review_offer": offer.for_rail(
             request,
             pr,

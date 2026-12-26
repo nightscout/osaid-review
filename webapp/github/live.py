@@ -30,6 +30,7 @@ from .client import (  # noqa: F401  (re-exported: other modules import these fr
     _name,
     _split,
     github_id,
+    logins,
     split_repo,
     valid_name,
 )
@@ -48,6 +49,7 @@ from .gateway import (
 from .live_pulls import PullReadsMixin
 
 FORK_LIMIT = 100
+MAX_ASSIGNABLE_PAGES = 5
 
 _LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -260,11 +262,8 @@ class LiveGateway(PullReadsMixin):
                 head_repo=head_repo,
                 base_ref=data["base"]["ref"],
                 labels=tuple(label["name"] for label in data.get("labels") or []),
-                requested_reviewers=tuple(
-                    login
-                    for who in data.get("requested_reviewers") or []
-                    if isinstance(who, dict) and isinstance(login := who.get("login"), str)
-                ),
+                requested_reviewers=logins(data.get("requested_reviewers")),
+                assignees=logins(data.get("assignees")),
                 updated_at=_when(data["updated_at"]),
                 created_at=_when(data["created_at"]) if data.get("created_at") else None,
                 html_url=data["html_url"],
@@ -312,6 +311,25 @@ class LiveGateway(PullReadsMixin):
             return base64.b64decode(data.get("content") or "").decode("utf-8", errors="replace")
         except (binascii.Error, ValueError):
             raise GitHubUnavailable("GitHub sent a file that could not be decoded") from None
+
+    def assignable(self, full_name: str) -> list[str]:
+        """Up to MAX_ASSIGNABLE_PAGES pages of 100."""
+        owner, repo = _split(full_name)
+        pages, _ = self._get_pages(
+            f"/repos/{owner}/{repo}/assignees",
+            self._read_token(full_name),
+            params={"per_page": PULLS_PER_PAGE},
+            max_pages=MAX_ASSIGNABLE_PAGES,
+        )
+        if pages[0].status_code != 200:
+            raise NotFound(full_name)
+        found: dict[str, None] = {}
+        for page in pages:
+            rows = self._json(page)
+            if not isinstance(rows, list):
+                raise GitHubUnavailable("GitHub sent assignees in an unexpected shape")
+            found.update(dict.fromkeys(logins(rows)))
+        return list(found)
 
     def list_owner_repos(self, owner: str) -> list[RepoInfo]:
         """Every repository of the organisation (or, when there is no such organisation, the

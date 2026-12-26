@@ -37,6 +37,16 @@
 {% endfor %}
           </select>
         </label>
+        <label class="tool-select tool-assignee"><span>Assignee</span>
+          <select name="assignee" data-combobox data-combobox-placeholder="Type a name">
+            <option value="">Anyone</option>
+            <option value="@me"{% if filters.assignee == "@me" %} selected{% endif %}>Me</option>
+            <option value="@none"{% if filters.assignee == "@none" %} selected{% endif %}>Nobody</option>
+{% for login in assignee_options %}
+            <option value="{{ login }}"{% if login|lower == filters.assignee|lower %} selected{% endif %}>{{ login }}</option>
+{% endfor %}
+          </select>
+        </label>
         <label class="tool-select"><span>Group by</span>
           <select name="group">
             <option value="">None</option>
