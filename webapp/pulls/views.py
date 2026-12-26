@@ -49,7 +49,7 @@ def _notice(repos: list[str]) -> str:
 
 def _updated(repos: list[str]) -> str:
     as_of = sync.status(repos).as_of
-    return f"Updated {text.ago(as_of)}" if as_of else ""
+    return f"Updated {text.short_ago(as_of)}" if as_of else ""
 
 
 def _refreshed(moment: datetime) -> str:

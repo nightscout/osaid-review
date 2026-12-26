@@ -526,7 +526,7 @@ def test_the_page_reads_only_the_repositories_it_shows_and_only_when_stale(
 def test_the_age_of_the_list_is_shown(local_client, spy, clock):
     assert "Updated just now · " in page(local_client)
     clock.advance(150)
-    assert "Updated 2 minutes ago · " in page(local_client)
+    assert "Updated 2m ago · " in page(local_client)
     clock.advance(100)  # now older than three minutes: read again
     assert "Updated just now · " in page(local_client)
 

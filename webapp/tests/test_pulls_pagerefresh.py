@@ -199,13 +199,13 @@ def test_a_page_with_old_reads_says_it_is_checking_and_the_page_can_ask(
     use_registry(DEPLOYED)
     client.force_login(django_user_model.objects.create(username="someone"))
     first = body(client.get(PAGE))
-    assert "Synced from GitHub just now" in first
-    assert "Checking GitHub for changes" not in first
+    assert "<span data-sync-text>Synced just now</span>" in first
+    assert "Syncing…" not in first
     assert gw is not None
     clock.advance(10 * 60)
     page = body(client.get(PAGE))
-    assert "Synced from GitHub 10 minutes ago" in page
-    assert "Checking GitHub for changes" in page
+    assert "<span data-sync-text hidden>Synced 10m ago</span>" in page
+    assert "Syncing…" in page
     since = page.split(f"/pr/{REPO}/{NUMBER}/sync/?since=", 1)[1].split('"', 1)[0]
     asked = json.loads(client.get(f"{PAGE}sync/?since={since}").content)
     assert asked["checking"] is True and asked["changed"] is False
@@ -260,10 +260,10 @@ def test_synced_words():
     at = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
     words = pagerefresh.synced_words
     assert words(at, at + timedelta(seconds=59)) == "just now"
-    assert words(at, at + timedelta(minutes=1)) == "1 minute ago"
-    assert words(at, at + timedelta(minutes=12)) == "12 minutes ago"
-    assert words(at, at + timedelta(hours=3)) == "3 hours ago"
-    assert words(at, at + timedelta(days=2)) == "2 days ago"
+    assert words(at, at + timedelta(minutes=1)) == "1m ago"
+    assert words(at, at + timedelta(minutes=12)) == "12m ago"
+    assert words(at, at + timedelta(hours=3)) == "3h ago"
+    assert words(at, at + timedelta(days=2)) == "2d ago"
     assert words(None) == ""
 
 

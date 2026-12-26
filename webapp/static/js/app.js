@@ -348,11 +348,11 @@ clampBoxes();
 })();
 
 // A pull request's page is drawn from what was last read from GitHub, and its heading says when
-// ("Synced from GitHub 12 minutes ago", counted on here). When some of it was old, the heading also
-// says "Checking GitHub for changes" while the server reads it again (pulls.pagerefresh). This asks
-// the server every two seconds, for at most a minute, whether that check is done. When it found
-// something new the page loads again, unless the person is typing in a form or it loaded again
-// moments ago: then the heading offers a link that does. Otherwise the heading says it is up to date.
+// ("Synced 12m ago", counted on here). When some of it was old, the heading says "Syncing…" instead
+// while the server reads it again (pulls.pagerefresh). This asks the server every two seconds, for
+// at most a minute, whether that check is done. When it found something new the page loads again,
+// unless the person is typing in a form or it loaded again moments ago: then the heading offers a
+// link that does. Otherwise the heading says when it was synced.
 (function followPageSync() {
   const box = document.querySelector("[data-pr-sync]");
   if (!box) return;
@@ -362,14 +362,13 @@ clampBoxes();
 
   const ago = () => {
     const seconds = Math.max(0, Math.round((Date.now() - syncedAt) / 1000));
-    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"} ago`;
     if (seconds < 60) return "just now";
-    if (seconds < 3600) return plural(Math.floor(seconds / 60), "minute");
-    if (seconds < 86400) return plural(Math.floor(seconds / 3600), "hour");
-    return plural(Math.floor(seconds / 86400), "day");
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+    return `${Math.floor(seconds / 86400)}d ago`;
   };
   const draw = () => {
-    if (text) text.textContent = `Synced from GitHub ${ago()}`;
+    if (text) text.textContent = `Synced ${ago()}`;
   };
   window.setInterval(draw, 30000);
   if (!check) return;
@@ -379,7 +378,12 @@ clampBoxes();
   const began = Date.now();
   const key = `pr-sync-reloaded:${window.location.pathname}`;
 
+  const showAge = () => {
+    draw();
+    if (text) text.hidden = false;
+  };
   const finish = (message, kind) => {
+    showAge();
     check.replaceChildren(message);
     check.classList.add(kind);
   };
@@ -407,8 +411,7 @@ clampBoxes();
     const link = document.createElement("a");
     link.href = window.location.href;
     link.textContent = "GitHub has changes: show them";
-    check.replaceChildren(link);
-    check.classList.add("is-done");
+    finish(link, "is-done");
   };
   const poll = async () => {
     try {
@@ -424,8 +427,8 @@ clampBoxes();
           if (typeof data.synced_seconds_ago === "number") {
             syncedAt = Date.now() - data.synced_seconds_ago * 1000;
           }
-          draw();
-          return finish("Up to date", "is-done");
+          showAge();
+          return check.remove();
         }
       }
     } catch (error) {

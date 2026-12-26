@@ -581,14 +581,14 @@ Pages read the projects' pull requests from the database; they do not wait for G
   `webapp/pulls/pagerefresh.py`): what each tab reads first (the pull request, its conversation,
   review threads, commits, files and checks) is saved in `pulls_keptread` when it is read, and
   the page is drawn from those rows, so only a page never opened before waits for GitHub. Its
-  heading says when they were synced ("Synced from GitHub 12 minutes ago"). When one it shows is
+  heading says when they were synced ("Synced 12m ago"). When one it shows is
   older than its time (a minute for the pull request itself, 30 seconds for the conversation and
-  the checks, 10 minutes for the commits and files of a head), the heading also says "Checking
-  GitHub for changes", and a thread pool in the worker (2 threads) reads those again with their
+  the checks, 10 minutes for the commits and files of a head), the heading says "Syncing…"
+  instead, and a thread pool in the worker (2 threads) reads those again with their
   ETags after the page is sent. The page asks `/pr/<owner>/<name>/<number>/sync/` every 2 seconds
-  for up to a minute; when the check found something new it loads again, otherwise it says it is
-  up to date (or that GitHub could not be reached). `PULLS_PAGE_REFRESH=inline` reads old rows
-  again while the page is drawn instead, as the tests do.
+  for up to a minute; when the check found something new it loads again, otherwise it says when
+  it was synced (and, if so, that GitHub could not be reached). `PULLS_PAGE_REFRESH=inline`
+  reads old rows again while the page is drawn instead, as the tests do.
 - **Only a first sign-in waits for GitHub** (`webapp/accounts/recheck.py`). It asks about every
   project's access rules and every private repository, and saves the answers. Later sign-ins go by
   the saved answers and ask the same again after the person is in, one person at a time and 3 calls

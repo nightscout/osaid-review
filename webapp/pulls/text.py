@@ -25,6 +25,16 @@ def seconds_ago(moment: datetime) -> str:
     return ago(moment)
 
 
+def short_ago(moment: datetime, now: datetime | None = None) -> str:
+    """ "just now", "1m ago", "3h ago", "2d ago"; followPageSync in app.js counts on in the same
+    words."""
+    seconds = max(0, int(((now or clock.now()) - moment).total_seconds()))
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if seconds >= size:
+            return f"{seconds // size}{unit} ago"
+    return "just now"
+
+
 def clock_time(moment: datetime) -> str:
     """ "14:02" (UTC, as every time here is)."""
     return moment.strftime("%H:%M")
