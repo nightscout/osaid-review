@@ -13,8 +13,15 @@ from django.views.decorators.http import require_http_methods, require_safe
 from accounts import repo_access
 from accounts.access import project_decisions
 from github import GitHubUnavailable, NotFound, get_gateway
-from hometabs.layout import ALL, MINE, group_id
-from hometabs.store import layout_for, visible_registry, yours_choices
+from hometabs.layout import ALL, EXCLUDE, MINE, ONLY, group_id
+from hometabs.store import (
+    group_choices,
+    layout_for,
+    repo_rules,
+    visible_registry,
+    yours_choices,
+)
+from hometabs.views import REPOS_NOTICE_KEY
 from registry import describe, get_registry, repo_names
 
 from . import background, listing, lookup, repositories, sync, text
@@ -144,6 +151,7 @@ def _project(request: HttpRequest, key: str, current: str) -> HttpResponse:
         current=current,
         only_tested=False,
         empty="No open pull requests.",
+        tab=key,
     )
 
 
@@ -160,6 +168,7 @@ def _group(request: HttpRequest, group, current: str) -> HttpResponse:
         only_tested=False,
         empty="No open pull requests in this group.",
         repos=group.repos,
+        tab=current,
         nothing_left="This group has no projects or repositories left: edit it from the tab menu.",
     )
 
@@ -214,6 +223,7 @@ def _yours(request: HttpRequest) -> HttpResponse:
         current=MINE,
         only_tested=False,
         empty=empty,
+        per_project=True,
         extra={
             "yours_menu": menu,
             "yours_count": sum(entry["listed"] for entry in menu),
@@ -273,12 +283,16 @@ def _list_page(
     empty: str,
     repos: tuple[str, ...] = (),
     nothing_left: str = "",
+    tab: str = "",
+    per_project: bool = False,
     extra: dict | None = None,
 ) -> HttpResponse:
     """A list of open pull requests over `projects` and, for a group, the single repositories
-    `repos` of any other project, filtered, sorted and cut into pages of PULLS_PAGE_SIZE rows
-    (`?page=`, kept with the filters in the page links), or, grouped, all of them on one page
-    under their headings. Where the background sync runs, it reads only the database."""
+    `repos` of any other project, as the person changed them (the Repos choice of `tab`, a
+    project's or group's; with `per_project`, that of each project's tab), filtered, sorted
+    and cut into pages of PULLS_PAGE_SIZE rows (`?page=`, kept with the filters in the page
+    links), or, grouped, all of them on one page under their headings. Where the background sync
+    runs, it reads only the database."""
     gateway = get_gateway()
     registry = get_registry()
     listings = listings_for(request, registry, gateway)
@@ -291,6 +305,19 @@ def _list_page(
         tested = projects
     if not projects and nothing_left:
         empty = nothing_left
+    usual = listing.shown_repos(projects, listings, Filters(), only) if tab else []
+    rules = repo_rules(request.user) if tab or per_project else {}
+    rule = rules.get(tab)
+    if per_project:
+        projects, only = listing.adjusted_each(projects, listings, rules)
+        tested = projects
+    elif rule:
+        projects, only = listing.adjusted(projects, listings, only, rule)
+        tested = projects
+        if not projects and rule.mode == EXCLUDE:
+            empty = "Every repository of this tab is left out: change that under Repos, above."
+        elif not projects:
+            empty = "None of the repositories chosen for this tab is listed any more: see Repos."
     filters = Filters.from_query(request.GET)
     shown = listing.shown_repos(projects, listings, filters, only)
     if request.method == "POST":
@@ -336,9 +363,47 @@ def _list_page(
             "notice": _notice(shown),
             "updated": _refreshed_note(request) or _updated(shown),
             "empty": empty,
+            "repos_menu": _repos_menu(request, tab, rule, usual, everything) if tab else None,
             **(extra or {}),
         },
     )
+
+
+def _repos_menu(request: HttpRequest, tab: str, rule, usual: list, listed: list) -> dict | None:
+    """The Repos menu of a project's or group's page (hometabs/_repos.html)."""
+    found = layout_for(request).tab(tab)
+    if found is None:
+        return None
+    notice = request.session.pop(REPOS_NOTICE_KEY, None)
+    named = {name.lower() for name in rule.repos} if rule else set()
+    mode = rule.mode if rule else "default"
+    offered = group_choices(request).repos
+    if mode == ONLY:
+        count = f"{len(listed)} chosen"
+    elif mode == EXCLUDE:
+        count = f"{len(listed)} of {len(usual)}"
+    else:
+        count = str(len(usual))
+    return {
+        "tab": tab,
+        "name": found.label,
+        "project": found.kind == "project",
+        "mode": mode,
+        "count": count,
+        "notice": notice[1] if notice and notice[0] == tab else "",
+        "usual": [
+            {"name": name, "out": mode == EXCLUDE and name.lower() in named}
+            for name in sorted(usual, key=str.lower)
+        ],
+        "offered": [
+            {
+                "name": repo.name,
+                "projects": repo.projects,
+                "chosen": mode == ONLY and repo.name.lower() in named,
+            }
+            for repo in offered
+        ],
+    }
 
 
 # ---------------------------------------------------------------- opening a pull request by link

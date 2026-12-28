@@ -1,5 +1,6 @@
 """Changing one's tabs: every button and drag of the tab bar posts here (`/tabs/`). What is in
-one's Your projects is chosen on that page and posted to `/tabs/yours/`.
+one's Your projects is chosen on that page and posted to `/tabs/yours/`, and which repositories
+a project's or a group's tab lists on that tab's page, posted to `/tabs/repos/`.
 
 A form post (no JavaScript, or a button in the caret panel) is answered with a redirect back to
 the page it came from (`next`, which must be an address on this site), or to a new group's page.
@@ -13,9 +14,10 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import store
-from .layout import HOME_PATH, Editor, TabChangeError, group_path
+from .layout import HOME_PATH, ONLY, Editor, TabChangeError, group_path, repo_rule
 
 NOTICE_KEY = "tabs_notice"
+REPOS_NOTICE_KEY = "tab_repos_notice"  # [tab id, the words], for that tab's page
 FETCH_HEADER = "fetch"
 GROUP_OPS = ("group_new", "group_edit")
 # What the Your projects form sends for each project
@@ -120,4 +122,28 @@ def choose_yours(request: HttpRequest) -> HttpResponse:
                 if wanted in YOURS:
                     choices[key] = YOURS[wanted]
             store.save_yours_choices(request.user, choices)
+    return HttpResponseRedirect(_next(request))
+
+
+@require_POST
+def choose_repos(request: HttpRequest) -> HttpResponse:
+    """Save which repositories one project's or group's tab lists for the person (`tab`, `mode` =
+    default, exclude with `exclude`, or only with `repos`). Only tabs they have are taken, and
+    only repositories of projects they may see."""
+    if request.user.is_authenticated:
+        tab = store.layout_for(request).tab(request.POST.get("tab", ""))
+        if tab is not None and tab.kind != "builtin":
+            mode = request.POST.get("mode", "")
+            picked = request.POST.getlist("repos" if mode == ONLY else "exclude")
+            offered = (
+                store.group_choices(request).repo_names
+                if mode == ONLY
+                else store.usual_repos(request, tab)
+            )
+            try:
+                rule = repo_rule(mode, picked, offered, store.repo_rules(request.user).get(tab.id))
+            except TabChangeError as error:
+                request.session[REPOS_NOTICE_KEY] = [tab.id, str(error)]
+            else:
+                store.save_repo_rule(request.user, tab.id, rule)
     return HttpResponseRedirect(_next(request))

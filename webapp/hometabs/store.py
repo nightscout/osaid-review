@@ -11,8 +11,8 @@ from github import GitHubUnavailable
 from osaid_review import timing
 from registry import get_registry
 
-from .layout import Layout, resolve
-from .models import ProjectChoiceForYours, TabSettings
+from .layout import GROUP_PREFIX, Layout, RepoRule, Tab, group_id, resolve
+from .models import ProjectChoiceForYours, TabRepos, TabSettings
 
 CACHE_ATTRIBUTE = "_tab_layout"
 CHOICES_ATTRIBUTE = "_tab_repo_choices"
@@ -90,6 +90,9 @@ def save(request: HttpRequest, data: dict) -> None:
     if person is None:
         return
     TabSettings.objects.update_or_create(user=person, defaults={"layout": data})
+    # a deleted group takes its choice of repositories with it
+    kept = [group_id(g["number"]) for g in data.get("groups", [])]
+    _group_rules(person).exclude(tab__in=kept).delete()
     if hasattr(request, CACHE_ATTRIBUTE):
         delattr(request, CACHE_ATTRIBUTE)
 
@@ -99,8 +102,48 @@ def reset(request: HttpRequest) -> None:
     person = _person(request)
     if person is not None:
         TabSettings.objects.filter(user=person).delete()
+        _group_rules(person).delete()  # group numbers start again from 1
     if hasattr(request, CACHE_ATTRIBUTE):
         delattr(request, CACHE_ATTRIBUTE)
+
+
+def _group_rules(user):
+    return TabRepos.objects.filter(user=user, tab__startswith=GROUP_PREFIX)
+
+
+def repo_rules(user) -> dict[str, RepoRule]:
+    """The person's changes to the repositories of their tabs: project key or "g:<number>" to
+    RepoRule. A tab not named lists its usual ones."""
+    if user is None or not user.is_authenticated:
+        return {}
+    rows = TabRepos.objects.filter(user=user).values_list("tab", "mode", "repos")
+    read = {tab: RepoRule.read(mode, repos) for tab, mode, repos in rows}
+    return {tab: rule for tab, rule in read.items() if rule}
+
+
+def save_repo_rule(user, tab: str, rule: RepoRule | None) -> None:
+    """Keep the person's choice for one tab (None: back to its usual repositories)."""
+    if rule is None:
+        TabRepos.objects.filter(user=user, tab=tab).delete()
+    else:
+        TabRepos.objects.update_or_create(
+            user=user, tab=tab, defaults={"mode": rule.mode, "repos": list(rule.repos)}
+        )
+
+
+def usual_repos(request: HttpRequest, tab: Tab) -> list[str]:
+    """The repositories a project's or a group's tab lists for the person before any change of
+    their own, by their names now."""
+    from pulls import listing
+    from pulls.membership import listings_for
+
+    listings = listings_for(request, get_registry())
+    keys = tab.group.projects if tab.group else (tab.id,)
+    projects = [p for p in listings.registry.projects if p.key in keys]
+    only = None
+    if tab.group and tab.group.repos:
+        projects, only = listing.with_repos(projects, listings, tab.group.repos)
+    return listing.shown_repos(projects, listings, listing.Filters(), only)
 
 
 def yours_choices(user) -> dict[str, bool]:

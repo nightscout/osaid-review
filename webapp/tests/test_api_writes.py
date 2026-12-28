@@ -11,7 +11,8 @@ from autofill.models import FAILED, QUEUED, SUCCEEDED, Autofill
 from drivers import get_driver
 from github import GitHubUnavailable
 from github.fixtures import simulate_outage
-from hometabs.store import save_yours_choices
+from hometabs.layout import RepoRule
+from hometabs.store import save_repo_rule, save_yours_choices
 from runs.flow import (
     CANCEL_CANNOT,
     CANCEL_NO_ACCESS,
@@ -531,6 +532,14 @@ def test_refresh_reads_the_lists_repositories_now_then_holds_back(api, reads):
     again = ok(api.post("pulls/refresh/", {"project": "trio"}))
     assert again["held_back_since"] is not None  # pressed a moment ago: not read again
     assert reads.count("list_open_pulls") == 0
+
+
+def test_refresh_covers_what_your_tabs_list(api, reads):
+    ok(api.get("me/"))
+    user = User.objects.get(username="example-dev")
+    save_repo_rule(user, "trio", RepoRule("only", ("LoopKit/Loop",)))
+    for asked in ({"project": "trio"}, {"scope": "yours"}):
+        assert ok(api.post("pulls/refresh/", asked))["repos"] == ["LoopKit/Loop"]
 
 
 def test_refresh_of_your_projects_or_one_repository(api, reads):

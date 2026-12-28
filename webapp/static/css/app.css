@@ -1227,6 +1227,31 @@ a.tab-row-name:hover { text-decoration: underline; }
   .yours-row { flex-direction: column; align-items: stretch; gap: 2px; }
   .yours-row select { width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
 }
+/* The Repos menu of a project's or group's tab (hometabs/_repos.html): how its repositories are
+   chosen, then the part that goes with that choice */
+/* It sits beside the selected tab, inside the row of tabs, which scrolls sideways: the panel is
+   placed against the whole bar so that the row does not clip it (app.js moves it under its
+   button) */
+.tabbar:has(.repos-pop) { position: relative; }
+.pr-tabbar .pr-tabs:has(.repos-pop) { position: static; }
+.repos-pop { position: static; align-self: center; margin-left: -16px; }
+.repos-pop .tab-panel { top: calc(100% + 1px); right: auto; left: 0; width: 340px; white-space: normal; text-align: left; }
+.repos-btn { font: 500 13px/1 var(--sans); white-space: nowrap; }
+.repos-count { color: var(--muted); font-size: 11px; }
+@media (max-width: 960px) { .repos-pop { margin-left: -6px; } }
+.repos-changed { color: var(--accent); }
+.repos-form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 0; }
+.repos-form > .btn { align-self: flex-start; }
+.repos-form fieldset { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: 14px; }
+.repos-form fieldset label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.repos-form fieldset input { flex: none; margin: 3px 0 0; }
+.repos-form fieldset label > span { min-width: 0; overflow-wrap: anywhere; }
+.repos-modes .tab-hint { display: block; }
+.repos-out legend { margin-bottom: 4px; padding: 0; font-size: 13px; font-weight: 600; }
+/* A long list scrolls in a framed box, cut through a row so that it is seen to go on */
+.repos-list { display: flex; flex-direction: column; gap: 6px; max-height: 214px; overflow-y: auto; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; }
+.repos-form:not(:has(input[value="exclude"]:checked)) .repos-out { display: none; }
+.repos-form:not(:has(input[value="only"]:checked)) .repos-only { display: none; }
 /* Dragging: the tab being moved fades, a line shows where it would land, its name follows the pointer */
 .tab-dragging { opacity: .4; }
 .tab-mark { flex: none; border-radius: 2px; background: var(--accent); list-style: none; }

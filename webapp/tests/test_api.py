@@ -7,7 +7,8 @@ from django.contrib.auth.models import User
 from accounts import middleware
 from drivers.base import Status
 from github import GitHubUnavailable
-from hometabs.store import save_yours_choices
+from hometabs.layout import RepoRule
+from hometabs.store import save_repo_rule, save_yours_choices
 from pulls import background
 from pulls.models import PullRequest
 from runs.models import COMPLETED, QUEUED
@@ -174,6 +175,21 @@ def test_scope_yours_follows_the_projects_you_chose(api):
     rows = get(api, "pulls/", scope="yours", page_size=200)["results"]
     repos = {row["repo"] for row in rows}
     assert "LoopKit/Loop" in repos and "nightscout/Trio" not in repos
+
+
+def test_project_and_scope_yours_list_what_your_tabs_do(api):
+    def repos(**params):
+        return {row["repo"] for row in get(api, "pulls/", page_size=200, **params)["results"]}
+
+    every = repos()
+    user = User.objects.get(username="example-dev")
+    save_repo_rule(user, "trio", RepoRule("exclude", ("jwoglom/TandemKit",)))
+    for params in ({"project": "trio"}, {"scope": "yours"}):
+        assert "nightscout/Trio" in repos(**params)
+        assert "jwoglom/TandemKit" not in repos(**params)
+    assert repos() == every
+    save_repo_rule(user, "trio", RepoRule("only", ("LoopKit/Loop",)))
+    assert repos(project="trio") == repos(scope="yours") == {"LoopKit/Loop"}
 
 
 def test_one_pull_request_has_its_description(api):

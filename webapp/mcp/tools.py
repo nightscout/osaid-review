@@ -279,7 +279,9 @@ TOOLS: tuple[Tool, ...] = (
         "Open pull requests of the projects' repositories, newest update first, with their "
         "assignees, checks, reviews and size. scope=yours keeps the projects you are part of "
         "(write access to the root, one of its teams, or asked to review), with those you chose "
-        "to add to or leave out of Your projects on the website. A submodule that a "
+        "to add to or leave out of Your projects on the website. project and scope=yours list the "
+        "repositories the website's tabs list for you (the Repos choice of a project's tab). "
+        "A submodule that a "
         "project follows on a branch lists only the pull requests into it, unless all_branches is "
         "true. merged is null for a closed one whose merge has not been read from GitHub yet: not "
         "known.",
@@ -437,7 +439,8 @@ TOOLS: tuple[Tool, ...] = (
         "Refresh pull requests",
         "Reads a list's pull requests from GitHub now, as a list's Refresh button does: a "
         "project's, yours, or all, optionally one repository. Within the cooldown it reads "
-        "nothing again and says when it last did.",
+        "nothing again and says when it last did. A project's and yours are as your tabs list them "
+        "(their Repos choices).",
         {
             "project": {"type": "string"},
             "scope": {"type": "string", "enum": ["all", "yours"]},

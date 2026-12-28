@@ -1518,6 +1518,14 @@ multiCombos(document);
     if (menu) bar.querySelector('nav > [data-tab="mine"], nav > [data-visiting]')?.after(menu);
   }
 
+  // The selected tab's Repos control (hometabs/_repos.html) is only in the page's own bar, not in
+  // the bar a save answers with: it is carried over, beside the tab it belongs to
+  function keepRepos(bar, fresh) {
+    const repos = bar.querySelector("[data-repos-menu]");
+    const here = fresh.querySelector('nav[data-tab-zone="shown"] > .here');
+    if (repos && here) here.after(repos);
+  }
+
   async function save(bar, ids) {
     const menu = bar.querySelector("[data-tab-menu]");
     const body = new FormData();
@@ -1541,6 +1549,7 @@ multiCombos(document);
       if (freshMenu && menu) freshMenu.open = menu.open;
       // the answer does not list your projects, so the menu moves over from the old bar
       keepYours(fresh, bar.querySelector("[data-yours-menu]"));
+      keepRepos(bar, fresh);
       bar.replaceWith(document.adoptNode(fresh));
       multiCombos(fresh);
     } catch {
@@ -1643,4 +1652,29 @@ multiCombos(document);
   document.addEventListener("toggle", place, true); // toggle does not bubble
   document.addEventListener("scroll", place, true); // the tab row scrolls sideways
   window.addEventListener("resize", place);
+})();
+
+// The Repos panel of the selected tab is placed against the whole tab bar (the row of tabs would
+// clip it): when it opens it is moved under its button, as far as the window allows. The tab is
+// also scrolled into the row's view, with its button. Without JavaScript the panel opens at the
+// bar's left edge.
+(() => {
+  const place = (menu) => {
+    const panel = menu.querySelector(".tab-panel");
+    const bar = menu.closest("[data-tabbar]").getBoundingClientRect();
+    const button = menu.querySelector("summary").getBoundingClientRect();
+    const room = document.documentElement.clientWidth - 12 - panel.offsetWidth;
+    const left = Math.max(12, Math.min(button.left, room));
+    panel.style.left = `${left - bar.left}px`;
+  };
+  document.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (menu instanceof HTMLElement && menu.matches("[data-repos-menu]") && menu.open) place(menu);
+  }, true);
+  const menu = document.querySelector("[data-repos-menu]");
+  if (!menu) return;
+  const row = menu.closest("nav");
+  const past = menu.getBoundingClientRect().right - row.getBoundingClientRect().right;
+  if (past > 0) row.scrollLeft += past;
+  if (menu.open) place(menu);
 })();

@@ -21,10 +21,10 @@ from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
-from hometabs.store import yours_choices
+from hometabs.store import repo_rules, yours_choices
 from pulls import discovery
 from pulls import listing as pull_listing
-from pulls.membership import Listings
+from pulls.membership import Listings, listings_for
 from pulls.models import PullRequest
 from registry import get_registry
 from runs import listing
@@ -69,14 +69,16 @@ def project_repos(projects) -> set[str]:
     return {entry.repo.lower() for p in projects for entry in discovery.project_repos(p)}
 
 
-def project_scope(projects, all_branches: bool) -> Q:
+def project_scope(projects, all_branches: bool, only=None, listings=None) -> Q:
     """The saved pull requests the projects show: those of their repositories, and for a
     repository a project follows on a branch (a submodule's `branch =`), only into that branch
-    unless `all_branches`."""
-    listings = Listings.load(get_registry())
+    unless `all_branches`. `only` narrows projects to some repositories (pulls.listing.Only)."""
+    listings = listings or Listings.load(get_registry())
     scope = Q(pk__in=[])
     for project in projects:
         for entry in pull_listing.repos_of(project, listings):
+            if only and project.key in only and entry.repo.lower() not in only[project.key]:
+                continue
             part = Q(repo_lower=entry.repo.lower())
             if entry.branches and not all_branches:
                 part &= Q(base_ref__in=entry.branches)
@@ -105,7 +107,8 @@ def visible_pulls() -> QuerySet[PullRequest]:
 def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullRequest]:
     """Filters: `project`, `scope` (all or yours), `repo`, `number`, `state` (open, the
     default; closed; all), `author`, `assignee` (a login, @me or @none), `draft`, `all_branches`.
-    Newest update first. A project's submodule that follows a branch shows only the pull requests
+    Newest update first. `project` and `scope=yours` list the repositories the person's tabs do
+    (their Repos choices). A project's submodule that follows a branch shows only the pull requests
     into it, unless `all_branches` (as the lists' "Show all branches"; it matters only with
     `project` or `scope=yours`)."""
     found = visible_pulls()
@@ -119,7 +122,10 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
             project = registry.project(key)
         except KeyError:
             raise ValidationError({"project": "No such project."}) from None
-        found = found.filter(project_scope([project], all_branches))
+        listings = listings_for(request, registry)
+        rule = repo_rules(getattr(request, "user", None)).get(key)
+        shown, only = pull_listing.adjusted([project], listings, None, rule)
+        found = found.filter(project_scope(shown, all_branches, only, listings))
     scope = params.get("scope", "all") or "all"
     if scope == "yours":
         hidden = repo_access.for_request(request).hidden_projects()
@@ -133,7 +139,9 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
             )
             if p.key not in hidden
         ]
-        found = found.filter(project_scope(yours, all_branches))
+        listings = listings_for(request, registry)
+        yours, only = pull_listing.adjusted_each(yours, listings, repo_rules(request.user))
+        found = found.filter(project_scope(yours, all_branches, only, listings))
     elif scope != "all":
         raise ValidationError({"scope": "all or yours."})
     if params.get("repo"):

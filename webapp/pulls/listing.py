@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from django.utils.text import slugify
 
 from accounts.access import Decision
+from hometabs.layout import EXCLUDE, RepoRule
 from osaid_review import timing
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
@@ -375,6 +376,59 @@ def with_repos(
         if (p.key in whole or p.key in only) and p.key not in listings.hidden_projects
     ]
     return kept, only
+
+
+def _repo_sets(
+    projects: list[Project], listings: Listings, only: Only | None, rule: RepoRule | None
+) -> dict[str, set[str]]:
+    """Project key -> the repositories (lower-cased) a tab of `projects` shows of it, once the
+    person's `rule` for that tab has had its say."""
+    own = {p.key: {e.repo.lower() for e in _entries(p, listings, only)} for p in projects}
+    if rule is None:
+        return own
+    named = {listings.current(name).lower() for name in rule.repos}
+    if rule.mode == EXCLUDE:
+        return {key: repos - named for key, repos in own.items()}
+    everyone = {
+        p.key: {e.repo.lower() for e in repos_of(p, listings)} for p in listings.registry.projects
+    }
+    found: dict[str, set[str]] = {}
+    for repo in named:
+        # the tab's own projects that list it; else every project that does
+        listers = [key for key, repos in everyone.items() if repo in repos]
+        for key in [key for key in listers if key in own] or listers:
+            found.setdefault(key, set()).add(repo)
+    return found
+
+
+def _narrowed(
+    found: dict[str, set[str]], listings: Listings
+) -> tuple[list[Project], dict[str, frozenset[str]]]:
+    kept = [p for p in listings.registry.projects if found.get(p.key)]
+    return kept, {p.key: frozenset(found[p.key]) for p in kept}
+
+
+def adjusted(
+    projects: list[Project], listings: Listings, only: Only | None, rule: RepoRule | None
+) -> tuple[list[Project], Only | None]:
+    """A tab's projects (and which of their repositories, `only`) as the person changed them:
+    `rule` leaves some out, or names the only ones there are (hometabs.layout.RepoRule)."""
+    if rule is None:
+        return projects, only
+    return _narrowed(_repo_sets(projects, listings, only, rule), listings)
+
+
+def adjusted_each(
+    projects: list[Project], listings: Listings, rules: Mapping[str, RepoRule]
+) -> tuple[list[Project], Only | None]:
+    """Your projects: each project lists what its own tab does (`rules`, by project key)."""
+    if not any(p.key in rules for p in projects):
+        return projects, None
+    found: dict[str, set[str]] = {}
+    for project in projects:
+        for key, repos in _repo_sets([project], listings, None, rules.get(project.key)).items():
+            found.setdefault(key, set()).update(repos)
+    return _narrowed(found, listings)
 
 
 def _chosen(filters: Filters, listings: Listings) -> str:

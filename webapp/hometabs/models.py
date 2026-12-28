@@ -35,3 +35,24 @@ class ProjectChoiceForYours(models.Model):
 
     def __str__(self) -> str:
         return f"{self.project} {'in' if self.included else 'out of'} {self.user}'s projects"
+
+
+class TabRepos(models.Model):
+    """One person's change to the repositories a project's or a group's tab lists for them: the
+    usual ones but those named (`exclude`), or those named and no others (`only`). No row means
+    the usual ones. A project's row also narrows that project in their Your projects. It only
+    says what is listed for them, never what they may see or start."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tab_repos"
+    )
+    tab = models.CharField(max_length=100)  # a registry project's key or "g:<number>"
+    mode = models.CharField(max_length=10)  # hometabs.layout.EXCLUDE or ONLY
+    repos = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "tab"], name="one_tab_repos")]
+
+    def __str__(self) -> str:
+        return f"Repositories of {self.tab} for {self.user}"

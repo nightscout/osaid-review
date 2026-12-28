@@ -30,6 +30,11 @@ HOME_PATH = "/"
 MAX_GROUPS = 20
 MAX_GROUP_NAME = 40
 MAX_GROUP_REPOS = 50
+MAX_TAB_REPOS = 200  # how many repositories a tab's own choice may name
+# What a tab's choice of repositories does with the ones it names (RepoRule): no choice is the
+# tab's usual repositories
+EXCLUDE = "exclude"  # the usual ones but these, so ones added later still appear
+ONLY = "only"  # these and no others
 VERSION = 1
 
 
@@ -127,6 +132,50 @@ class Layout:
             }
             for at, t in enumerate(tabs)
         ]
+
+
+# ---------------------------------------------------------------- a tab's repositories
+
+
+@dataclass(frozen=True)
+class RepoRule:
+    """One person's change to the repositories a project's or a group's tab lists for them."""
+
+    mode: str  # EXCLUDE or ONLY
+    repos: tuple[str, ...]  # "owner/name"
+
+    @classmethod
+    def read(cls, mode: Any, repos: Any) -> "RepoRule | None":
+        """A saved row, read leniently: None (the usual repositories) when it makes no sense."""
+        names = _repo_names(_strings(repos))[:MAX_TAB_REPOS]
+        return cls(mode, names) if mode in (EXCLUDE, ONLY) and names else None
+
+
+def repo_rule(
+    mode: str, picked: Iterable[str], offered: Iterable[str], before: RepoRule | None = None
+) -> RepoRule | None:
+    """The choice the Repos form asks for (None: the usual repositories). `offered` is what
+    could be picked: the tab's usual repositories to leave out, or every project's to choose
+    from. One no longer offered is dropped if it was chosen already, and refused if it is new."""
+    if mode not in (EXCLUDE, ONLY):
+        if mode == "default":
+            return None
+        raise TabChangeError("Nothing was changed.")
+    known = {name.lower(): name for name in offered}
+    had = {name.lower() for name in before.repos} if before else set()
+    kept = []
+    for name in _repo_names(picked):
+        if name.lower() in known:
+            kept.append(known[name.lower()])
+        elif name.lower() not in had:
+            raise TabChangeError(f"{name} is not a repository this tab can list.")
+    if len(kept) > MAX_TAB_REPOS:
+        raise TabChangeError(f"Pick up to {MAX_TAB_REPOS} repositories.")
+    if kept:
+        return RepoRule(mode, tuple(kept))
+    if mode == ONLY:
+        raise TabChangeError("Pick at least one repository, or go back to the usual ones.")
+    return None
 
 
 # ---------------------------------------------------------------- reading what was saved
