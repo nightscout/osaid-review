@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ title }}{% endblock %} · osaid-review</title>
+{% include "partials/icons.html" %}
   <link rel="preload" href="{% static 'fonts/AtkinsonHyperlegibleNext-wght.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
 {% block extra_head %}{% endblock %}
@@ -14,7 +15,7 @@
   <div class="strip strip-{{ local_mode }}" role="status">{{ local_mode_label }}</div>
 {% endif %}
   <header class="app-head">
-    <a class="app-name" href="{% url 'pulls' %}">osaid-review</a>
+    <a class="app-name" href="{% url 'pulls' %}"><img class="app-logo" src="{% static 'img/logo-dark-64.png' %}" srcset="{% static 'img/logo-dark-64.png' %} 2x, {% static 'img/logo-dark-128.png' %} 3x" width="30" height="30" alt="">osaid-review</a>
 {% block nav %}
     <nav class="app-nav" aria-label="Main">
       {% with section=request.resolver_match.url_name %}
@@ -44,7 +45,7 @@
 {% endif %}
   </header>
   <main class="page{% block page_class %}{% endblock %}">
-{% block content %}{% endblock %}
+{% block main %}{% block content %}{% endblock %}{% endblock %}
   </main>
   <footer class="app-foot">
 {% if user.is_authenticated and not local_gh_identity %}

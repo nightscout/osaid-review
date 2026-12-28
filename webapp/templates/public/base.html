@@ -8,6 +8,7 @@
   <meta name="referrer" content="no-referrer">
 {% block refresh %}{% endblock %}
   <title>{{ name }} of {{ pr.repo }} #{{ pr.number }}</title>
+{% include "partials/icons.html" %}
   <link rel="preload" href="{% static 'fonts/AtkinsonHyperlegibleNext-wght.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
 </head>

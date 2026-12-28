@@ -1,6 +1,7 @@
 from django.contrib.auth import logout
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import render
+from django.templatetags.static import static
 from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
@@ -9,6 +10,13 @@ from django.views.decorators.http import require_POST, require_safe
 
 def safe_next(request: HttpRequest, value: str) -> str:
     return value if url_has_allowed_host_and_scheme(value, {request.get_host()}) else "/"
+
+
+@require_safe
+def favicon(request: HttpRequest) -> HttpResponse:
+    """For what asks for /favicon.ico rather than reading a page's icon link: reports, JSON and
+    error pages."""
+    return HttpResponseRedirect(static("img/logo-32.png"))
 
 
 @require_safe

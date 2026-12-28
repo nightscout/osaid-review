@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% comment %}allauth's own sign-in pages (confirm, cancelled, failed), in the app's frame rather than allauth's bare one. Their content goes in `content`, their title in `head_title`.{% endcomment %}
+{% block title %}{% block head_title %}{% endblock %}{% endblock %}
+{% block nav %}{% endblock %}
+{% block main %}
+{% include "accounts/_logo.html" %}
+  <section class="notice">
+{% block content %}{% endblock %}
+  </section>
+{% endblock %}

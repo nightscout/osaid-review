@@ -5,6 +5,9 @@
 
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/admin.css' %}">{% endblock %}
 
+{% block extrahead %}{{ block.super }}
+{% include "partials/icons.html" %}{% endblock %}
+
 {% block header %}
 {% if local_strip %}
 <div class="local-strip" role="status">{{ local_mode_label }}</div>

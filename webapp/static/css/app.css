@@ -94,6 +94,8 @@ ul.plain { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-di
 .app-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 0 max(16px, env(safe-area-inset-left));
   min-height: 52px; background: var(--night); color: var(--night-ink); }
 .app-name { font: 700 17px/1 var(--sans); letter-spacing: -0.01em; color: var(--night-ink); text-decoration: none; padding: 16px 0; }
+/* The logo takes no height of its own (negative margins), so the band stays as tall as the words make it */
+.app-logo { display: inline-block; vertical-align: middle; width: 30px; height: 30px; margin: -8px 4px -7px -3px; position: relative; top: -2px; }
 .app-nav { display: flex; flex-wrap: wrap; gap: 0 22px; align-self: stretch; font-weight: 500; }
 .app-nav a { display: flex; align-items: center; color: var(--night-muted); text-decoration: none; border-bottom: 3px solid transparent; padding-top: 3px; }
 .app-nav a:hover { color: var(--night-ink); }
@@ -165,6 +167,8 @@ label { font-weight: 600; }
 .banner.stack-s { align-items: flex-start; }
 .notice { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; max-width: 520px; margin: 48px auto 0; padding: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .reason { max-width: 72ch; }
+.sign-logo { display: block; width: 112px; height: 112px; margin: 16px auto -36px; }
+.sign-logo img { display: block; }
 
 /* Project bar */
 .proj-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; }
@@ -765,7 +769,8 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 /* The nav band's search: titles, authors, a #number, or a pasted pull request link */
 .app-search { position: relative; margin-left: auto; display: flex; align-items: center; }
 .app-search + .app-user { margin-left: 0; }
-.app-search input { width: 280px; padding: 5px 30px 5px 10px; border: 1px solid rgb(163 176 191 / 0.35); border-radius: 6px;
+/* The box gives up width first, so the band stays one line at 1024px */
+.app-search input { width: clamp(220px, calc(100vw - 800px), 280px); padding: 5px 30px 5px 10px; border: 1px solid rgb(163 176 191 / 0.35); border-radius: 6px;
   background: rgb(255 255 255 / 0.07); color: var(--night-ink); font: 400 14px/1.4 var(--sans); }
 .app-search input::placeholder { color: var(--night-muted); }
 .app-search input:focus { outline: 2px solid var(--night-accent); outline-offset: 1px; background: rgb(255 255 255 / 0.12); }
@@ -788,7 +793,13 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
   .app-search-key { display: none; }
 }
 /* The narrowest phones: the login gives way (the footer says who is signed in) */
-@media (max-width: 420px) { .app-user > span { display: none; } }
+@media (max-width: 460px) { .app-user > span { display: none; } }
+@media (max-width: 359px) {
+  .app-head { column-gap: 8px; padding-left: 10px; padding-right: 10px; }
+  .app-name { font-size: 15px; }
+  .app-head .app-user { gap: 8px; }
+  .app-logo { width: 24px; height: 24px; margin-right: 0; }
+}
 
 /* Home: a worklist of pull requests, one row each */
 .worklist { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
