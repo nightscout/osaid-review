@@ -9,7 +9,8 @@
 {% if retired %}      <span class="tag">retired</span>
 {% endif %}      <span class="run-links">
         <a class="run-log" href="{{ run.pull.github_url }}" target="_blank" rel="noopener noreferrer">Pull request on GitHub ↗</a>
-{% if run.safe_external_url %}        <a class="run-log" href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log on GitHub ↗</a>
+{% if public %}        <a class="run-log" href="{{ run.public_path }}" target="_blank">Public page ↗</a>
+{% endif %}{% if run.safe_external_url %}        <a class="run-log" href="{{ run.safe_external_url }}" target="_blank" rel="noopener noreferrer">Full log on GitHub ↗</a>
 {% endif %}      </span>
     </div>
     <div class="facts">

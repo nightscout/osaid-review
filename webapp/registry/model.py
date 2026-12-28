@@ -264,6 +264,17 @@ class RunCommentSettings:
 
 
 @dataclass(frozen=True)
+class StatusCommentSettings:
+    """The bot's comment on a pull request when a test or an agentic review ends
+    (publicruns/autocomment.py). `post` has it comment. `report` puts a test's report and log on its
+    public page too: only where the repository the test runs in is public, as they are then
+    already. Without a [projects.<key>.status_comments] table: neither."""
+
+    post: bool = False
+    report: bool = False
+
+
+@dataclass(frozen=True)
 class Project:
     key: str
     name: str
@@ -278,6 +289,7 @@ class Project:
     test_paths: tuple[str, ...] = ()
     review: ReviewSettings = ReviewSettings()
     run_comments: RunCommentSettings = RunCommentSettings()
+    status_comments: StatusCommentSettings = StatusCommentSettings()
 
     @property
     def test_patterns(self) -> tuple[str, ...]:

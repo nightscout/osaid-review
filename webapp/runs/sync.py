@@ -34,6 +34,20 @@ logger = logging.getLogger(__name__)
 # to ask.
 FOLLOWED = (QUEUED, IN_PROGRESS)
 
+# What a check may change. Asking GitHub takes a while, and what else was saved meanwhile (that the
+# bot's comment is posted, a cancel) stays as it is
+SYNCED = (
+    "state",
+    "conclusion",
+    "steps",
+    "started_at",
+    "completed_at",
+    "external_id",
+    "external_url",
+    "synced_at",
+    "driver_state",
+)
+
 # How long a failed check is not repeated, so a page that is polled while GitHub is down does not
 # ask again on every request
 FAILED_CHECK_SECONDS = 10
@@ -79,7 +93,7 @@ def sync_run(run: TestRun) -> TestRun:
     the rest. Errors from the driver propagate."""
     status = driver_for(run).sync(run)
     apply_status(run, status)
-    run.save()
+    run.save(update_fields=SYNCED)
     caching.delete(_failed_key(run))
     results.collect_if_due(run)
     return run

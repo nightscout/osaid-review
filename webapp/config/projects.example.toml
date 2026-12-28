@@ -80,6 +80,18 @@ comment = false
 post = false
 inline_images = []
 
+# The bot's comment on a pull request when a test or an agentic review ends, and the page it links
+# that anyone can open (docs/public-runs.md). Optional; without it: no comment by itself, and no
+# report on that page. A run of a private repository has neither, whatever is set here.
+#   post    comment on each test and agentic review that a person started, when it ends: its result,
+#           and its findings or its own comment (needs a connection with comments = true). A review
+#           then has no box to tick for one
+#   report  put a test's report and a link to its log on its public page: only where the repository
+#           the test runs in is public
+[projects.example-project.status_comments]
+post = false
+report = false
+
 # A project may have no strategies. Its pull requests are listed and tests cannot be started.
 # A strategy is a test: what it is, which pull requests it applies to, the inputs it takes, and how
 # its result is read. How it is run is its runners' business (below).

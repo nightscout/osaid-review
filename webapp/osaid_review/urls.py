@@ -16,6 +16,7 @@ urlpatterns = [
     path("api/v1/", include("api.urls")),
     path("tokens/", include("tokens.urls")),
     path("", include("mcp.urls")),
+    path("", include("publicruns.urls")),
     path("", include("runs.urls")),
     path("", include("autofill.urls")),
     path("", include("reviews.urls")),

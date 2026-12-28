@@ -7,6 +7,7 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 
 from github import commenter
+from publicruns import layout
 from registry import get_registry
 from registry.loader import load_text
 from registry.model import RunCommentSettings
@@ -195,26 +196,26 @@ def test_a_missing_bot_key_is_no_bot(settings, monkeypatch):
 @pytest.mark.django_db
 def test_elsewhere_the_screenshots_are_left_out_and_mentions_ping_nobody(me):
     run = finished(me)
-    text = comment.body(run, PAGE, "someone")
+    text = comment.body(run, PAGE)
     assert "user-attachments" not in text and "<sub>Row: shown</sub>" in text
     assert "The screenshots are left out here" in text and PAGE in text
     assert "@maintainer" not in text and "@​maintainer" in text
-    assert f"Posted by osaid-review for someone, from [test run {run.pk}]({PAGE})" in text
-    assert text.endswith(f"<!-- osaid-review run {run.pk} -->\n")
+    assert f"An automated test of {run.head_sha_at_request}, not an approval." in text
+    assert text.startswith(f"<!-- osaid-review-status-update-comment:{run.run_uuid} -->\n")
 
 
 @pytest.mark.django_db
 def test_on_a_listed_owners_pull_request_the_screenshots_stay(me):
     run = finished(me, pull=make_pull(repo="jwoglom/TandemKit", number=9004))
-    text = comment.body(run, PAGE, "someone")
+    text = comment.body(run, PAGE)
     assert "user-attachments/assets/a.png" in text and "left out here" not in text
 
 
 @pytest.mark.django_db
 def test_a_long_comment_is_cut_with_a_link_to_the_whole(me):
     run = finished(me, comment="word " * 20_000)
-    text = comment.body(run, PAGE, "someone")
-    assert len(text) <= comment.BODY_MAX and "The comment is cut here" in text
+    text = comment.body(run, PAGE)
+    assert len(text) <= layout.BODY_MAX and "The comment is cut here" in text
 
 
 # ---------------------------------------------------------------- the button

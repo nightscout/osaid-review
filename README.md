@@ -195,6 +195,9 @@ and SwiftLint on Linux) are pinned in `deploy/tools/install.py`, which the image
 `webapp/config/projects.toml` lists the projects, who may start tests in each, and their test strategies.
 `webapp/config/projects.example.toml` documents every key. Check a change with
 `.venv/bin/python manage.py check_config [path]`; CI runs it too, and a bad file stops start-up.
+The line the bot posts when a test or a review starts, and the page it links:
+[docs/public-runs.md](docs/public-runs.md).
+
 To add one: [a project](docs/adding-a-project.md), [a strategy](docs/adding-a-strategy.md) (read
 its risk review first), and the [result contract](docs/result-contract.md) a strategy's run
 should follow.

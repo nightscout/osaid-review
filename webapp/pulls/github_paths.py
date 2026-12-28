@@ -59,6 +59,7 @@ RESERVED = frozenset(
         "oauth",
         "p",
         "pr",
+        "public",
         "robots.txt",
         "runs",
         "search",
