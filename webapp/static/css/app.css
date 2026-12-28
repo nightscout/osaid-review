@@ -528,6 +528,8 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .facts > * { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .facts > *::before { content: ""; align-self: center; width: 1px; height: 14px; margin: 0 6px 0 12px; background: var(--line-strong); }
 .facts .mono { color: var(--ink); font-size: 13.5px; }
+/* A branch name longer than the line wraps within it (the phone layout scrolls the line instead) */
+@media (min-width: 761px) { .pr-branches { min-width: 0; max-width: 100%; } .pr-branches > .mono:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; } .pr-branches > .mono:last-child { flex: none; } }
 /* When the page's reads were synced from GitHub, and the check of GitHub after the page (pulls.pagerefresh) */
 .pr-sync { font-size: 12.5px; }
 .pr-sync-check { display: inline-flex; align-items: center; gap: 5px; color: var(--run); }
@@ -544,9 +546,9 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
   border: 1px solid transparent; border-radius: 999px; background: var(--gh-open); color: #ffffff; font: 600 15px/1 var(--sans); white-space: nowrap; }
 .pr-state .ico { fill: currentColor; }
 .pr-state-merged { background: var(--gh-merged); } .pr-state-closed { background: var(--gh-closed); } .pr-state-draft { background: var(--gh-draft); }
-.pr-tabbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-top: 6px; border-bottom: 1px solid var(--line); }
+.pr-tabbar { display: flex; align-items: center; gap: 0 24px; margin-top: 6px; border-bottom: 1px solid var(--line); }
 .pr-tabs { display: flex; gap: 0 24px; font-weight: 600; }
-.pr-github { margin-left: auto; font-size: 14px; }
+.pr-github { font-size: 14px; }
 .pr-tabs a { display: flex; align-items: center; gap: 7px; padding: 8px 0 9px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
 .pr-tabs a:hover { color: var(--ink); }
 .pr-tabs .here { color: var(--ink); border-bottom-color: var(--accent); }
@@ -583,16 +585,17 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 .tab-sep { width: 1px; height: 18px; align-self: center; background: var(--line-strong); }
 .tab-ci::before { margin-right: 0; }
 .pr-tabs .tab-ci { display: inline-flex; align-items: center; }
-.pr-diffstat { margin-left: auto; font: 600 13px/1 var(--mono); }
-.pr-diffstat + .pr-github { margin-left: 0; }
+.pr-diffstat { flex: none; margin-left: auto; font: 600 13px/1 var(--mono); }
 .pr-diffstat .add, .file-counts .add { color: var(--ok); } .pr-diffstat .del, .file-counts .del { color: var(--bad); }
-@media (max-width: 760px) {
-  .pr-tabbar { flex-wrap: nowrap; }
-  /* position: relative so the tab icons' screen-reader text (absolutely positioned) scrolls
-     with the row instead of widening the page */
-  .pr-tabs { position: relative; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
-  .pr-diffstat, .pr-github { display: none; }
-}
+/* The tab row is always one line: tabs that don't fit scroll sideways. The row itself overlaps the
+   divider, not each tab, so the scroll box doesn't clip the current tab's underline.
+   position: relative so the tab icons' screen-reader text (absolutely positioned) scrolls with the
+   row instead of widening the page. */
+.pr-tabbar .pr-tabs { position: relative; min-width: 0; margin-bottom: -1px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.pr-tabbar .pr-tabs a { flex: none; margin-bottom: 0; }
+.pr-tabbar .pr-tabs a:focus-visible { outline-offset: -2px; }
+@media (max-width: 960px) { .pr-tabbar .pr-tabs { column-gap: 12px; } }
+@media (max-width: 880px) { .pr-diffstat { display: none; } }
 
 /* Commits tab */
 .day-h { font: 600 var(--t-meta)/1.4 var(--sans); color: var(--muted); }
