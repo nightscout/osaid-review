@@ -184,7 +184,7 @@ def test_urls_forms_and_searches_are_untouched(local_client):
     assert short.status_code == 302 and short["Location"] == "/pr/jwoglom/TandemKit/9004/"
     link = local_client.get("/search/?q=https://github.com/jwoglom/TandemKit/pull/9004")
     assert link.status_code == 302 and link["Location"] == "/pr/jwoglom/TandemKit/9004/"
-    assert 'placeholder="Search: owner/repo#PR or GitHub link"' in home
+    assert 'placeholder="owner/repo#PR or GitHub link"' in home
 
 
 def test_the_confirm_form_posts_to_the_same_addresses(local_client):
