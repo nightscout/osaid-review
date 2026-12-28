@@ -124,6 +124,7 @@ PULL_FILTERS = (
     "number",
     "state",
     "author",
+    "assignee",
     "draft",
     "all_branches",
 )
@@ -240,10 +241,18 @@ def refresh_pull_requests(request, args) -> Answer:
     return writes.do_refresh(request, body, queries.decisions(request))
 
 
+def change_assignees(request, args) -> Answer:
+    pr = queries.pull(_id(args))
+    body = writes.checked(writes.AssignBody, {k: args[k] for k in ASSIGN_KEYS if k in args})
+    return writes.do_assign(request, pr, body)
+
+
+ASSIGN_KEYS = ("add", "remove")
 TEST_KEYS = ("repo", "number", "project", "strategy", "runner", "values")
 AUTOFILL_KEYS = ("repo", "number", "project", "strategy")
 REFRESH_KEYS = ("project", "scope", "repo")
 
+PEOPLE = {"type": "array", "items": {"type": "string"}, "maxItems": 10}
 TARGET = {
     "repo": {"type": "string", "description": "The pull request's repository: owner/name."},
     "number": {"type": "integer", "minimum": 1, "description": "The pull request's number."},
@@ -268,10 +277,11 @@ TOOLS: tuple[Tool, ...] = (
         "list_pull_requests",
         "List pull requests",
         "Open pull requests of the projects' repositories, newest update first, with their "
-        "checks, reviews and size. scope=yours keeps the projects you are part of (write access "
-        "to the root, one of its teams, or asked to review). A submodule that a project follows "
-        "on a branch lists only the pull requests into it, unless all_branches is true. merged "
-        "is null for a closed one whose merge has not been read from GitHub yet: not known.",
+        "assignees, checks, reviews and size. scope=yours keeps the projects you are part of "
+        "(write access to the root, one of its teams, or asked to review). A submodule that a "
+        "project follows on a branch lists only the pull requests into it, unless all_branches is "
+        "true. merged is null for a closed one whose merge has not been read from GitHub yet: not "
+        "known.",
         {
             "project": {"type": "string"},
             "scope": {"type": "string", "enum": ["all", "yours"]},
@@ -279,6 +289,10 @@ TOOLS: tuple[Tool, ...] = (
             "number": {"type": "integer"},
             "state": {"type": "string", "enum": ["open", "closed", "all"]},
             "author": {"type": "string"},
+            "assignee": {
+                "type": "string",
+                "description": "A GitHub login, @me (you) or @none (assigned to nobody).",
+            },
             "draft": {"type": "boolean"},
             "all_branches": {"type": "boolean"},
             **PAGING,
@@ -431,6 +445,28 @@ TOOLS: tuple[Tool, ...] = (
         refresh_pull_requests,
         writes=True,
         hints={"idempotentHint": True, "openWorldHint": True},
+    ),
+    Tool(
+        "change_assignees",
+        "Change a pull request's assignees",
+        "Assigns a pull request on GitHub to more people, takes people off it, or both; anyone "
+        "else assigned stays. Takes effect at once, and GitHub notifies the people added, so do "
+        "it only when the person asked for these people on this pull request. Needs triage "
+        "access or more to its repository, asked of GitHub now. Answers with the pull request "
+        "as it is assigned now.",
+        {
+            "id": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The pull request's id, from list_pull_requests.",
+            },
+            "add": {**PEOPLE, "description": "GitHub logins to assign; @me for yourself."},
+            "remove": {**PEOPLE, "description": "GitHub logins to take off; @me for yourself."},
+        },
+        change_assignees,
+        required=("id",),
+        writes=True,
+        hints={"destructiveHint": True, "idempotentHint": True, "openWorldHint": True},
     ),
 )
 

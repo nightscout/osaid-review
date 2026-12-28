@@ -21,6 +21,7 @@
     </div>
   </form>
 {% else %}
-  <div class="rail-rv-actions"><a href="{{ pr.github_url }}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a> <a href="{{ assign_back }}">Back</a></div>
+{% if sign_in %}{% include "accounts/_sign_in_button.html" with next=form_url %}
+{% endif %}  <div class="rail-rv-actions"><a href="{{ pr.github_url }}" target="_blank" rel="noopener noreferrer">Open on GitHub ↗</a> <a href="{{ assign_back }}">Back</a></div>
 {% endif %}
 </div>

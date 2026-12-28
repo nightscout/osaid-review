@@ -103,9 +103,10 @@ def visible_pulls() -> QuerySet[PullRequest]:
 
 def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullRequest]:
     """Filters: `project`, `scope` (all or yours), `repo`, `number`, `state` (open, the
-    default; closed; all), `author`, `draft`, `all_branches`. Newest update first. A project's
-    submodule that follows a branch shows only the pull requests into it, unless `all_branches`
-    (as the lists' "Show all branches"; it matters only with `project` or `scope=yours`)."""
+    default; closed; all), `author`, `assignee` (a login, @me or @none), `draft`, `all_branches`.
+    Newest update first. A project's submodule that follows a branch shows only the pull requests
+    into it, unless `all_branches` (as the lists' "Show all branches"; it matters only with
+    `project` or `scope=yours`)."""
     found = visible_pulls()
     registry = get_registry()
     all_branches = bool(flag(params, "all_branches"))
@@ -143,6 +144,16 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
         raise ValidationError({"state": "open, closed or all."})
     if params.get("author"):
         found = found.filter(author_login__iexact=params["author"])
+    assignee = str(params.get("assignee") or "").strip()
+    if assignee:
+        login = request.user.get_username()
+        found = found.filter(
+            pk__in=[
+                pk
+                for pk, names in found.values_list("pk", "assignees")
+                if pull_listing.assigned(names, assignee, login)
+            ]
+        )
     draft = flag(params, "draft")
     if draft is not None:
         found = found.filter(draft=draft)

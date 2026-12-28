@@ -89,15 +89,17 @@ Every error is `{"detail": "...", "code": "..."}`, with the page's own sentence 
 | --- | --- | --- |
 | 400 | `invalid` | The body or a filter is not what the endpoint takes (`errors` says which field) |
 | 400 | `invalid_values` | The values do not fit the strategy's form (`errors`, by input) |
-| 400 | `refused` | It cannot start anything: a closed pull request, no such strategy, a runner that only gives a command, ... |
+| 400 | `refused` | It cannot start anything: a closed pull request, no such strategy, a runner that only gives a command, more than 10 assignees, ... |
 | 400 | `confirm_required` | A start without `"confirm": true` |
-| 403 | `forbidden` | The person may not do this: their access (asked of GitHub at the moment of a start or a cancel), someone else's run, autofill off |
+| 403 | `forbidden` | The person may not do this: their access (asked of GitHub at the moment of a start, a cancel or a change of assignees), someone else's run, autofill off |
 | 404 | `not_found` | No such object, or a pull request no project lists |
 | 405 | `method_not_allowed` | Nothing is ever edited or deleted |
 | 409 | `duplicate` | The same test with the same options is already active (`duplicate` links it) |
 | 409 | `ended`, `cannot_cancel` | A cancel of a run that has ended, or whose strategy cannot stop |
+| 409 | `not_available` | osaid-review's bot is not installed on the repository, so its assignees are changed on GitHub |
 | 429 | `limit` | The person's limit (`active_runs` when tests are already running) |
 | 502 | `not_sent` | The backend would not take the request to stop a run |
+| 502 | `not_assigned` | GitHub did not take the change, or not all of it; `assignees` says who is assigned now |
 | 503 | `github_unavailable` | GitHub could not be asked, so nothing was done |
 
 ## Reading
@@ -136,10 +138,11 @@ Lists come in pages of `PULLS_PAGE_SIZE` (50) unless `?page_size=` asks for anot
 `/pulls/`: `project` (a key), `scope` (`all`, the default, or `yours`: the projects you are part of,
 as in Your projects: you have write access to the root repository or are in an access team, or
 GitHub has asked you to review one of their pull requests), `repo` (`owner/name`, any case),
-`number`, `state` (`open`, the default, `closed` or `all`), `author`, `draft` (`true` or `false`),
-`all_branches` (`true` or `false`). With `project` or `scope=yours`, a submodule a project follows
-on a branch (`branch =` in the root's `.gitmodules`) lists only the pull requests into that
-branch, unless `all_branches` is `true`.
+`number`, `state` (`open`, the default, `closed` or `all`), `author`, `assignee` (a GitHub login,
+any case, `@me` or `@none`: assigned to nobody), `draft` (`true` or `false`), `all_branches` (`true`
+or `false`). With `project` or `scope=yours`, a submodule a project follows on a branch (`branch =`
+in the root's `.gitmodules`) lists only the pull requests into that branch, unless `all_branches` is
+`true`.
 
 A pull request's `merged` is `true` or `false` as GitHub says, or `null` for a closed one whose merge
 has not been read yet: it left the open list since housekeeping's `closed_pulls` step last ran, and
@@ -160,6 +163,7 @@ the default, `active`, `finished`, `failed` or `cancelled`), `pull` (an `id` fro
 | `POST /api/v1/runs/<id>/cancel/` | The run page's "Stop" |
 | `POST /api/v1/autofills/` | A test's "Autofill" |
 | `POST /api/v1/pulls/refresh/` | A list's "Refresh" |
+| `POST /api/v1/pulls/<id>/assignees/` | The Assignees card's "Change" |
 
 ### Starting a test: the confirm step
 
@@ -229,6 +233,24 @@ that one too). Then read it with `GET /api/v1/autofills/<id>/` until `pending` i
 and optionally `repo`: the list it refreshes, as `/p/<key>/`, `/all/` or `/` with its repository
 filter. It reads those repositories from GitHub now, except one refreshed by anyone within the
 cooldown: then `held_back_since` says when. 200 with `repos`, the repositories it covered.
+
+### Changing assignees
+
+Every pull request has its `assignees`, as GitHub logins. `POST /api/v1/pulls/<id>/assignees/`
+changes them on GitHub, which notifies the people added:
+
+```json
+{"add": ["example-dev", "@me"], "remove": ["sample-contributor"]}
+```
+
+Give `add`, `remove` or both, at most 10 logins each; `@me` is you, and anyone else assigned stays.
+You need triage access or more to the repository, asked of GitHub now, and osaid-review's bot has to
+be installed on it ([deployment.md](deployment.md#assignees)). Who is assigned is read from GitHub
+first, and only the difference is sent. 200 with the pull request as it is assigned now. The audit
+log says who asked, and with which token.
+
+GitHub leaves out anyone who cannot be assigned: that is a 502 `not_assigned` naming them, and the
+rest of the change stands.
 
 ## Not in the API
 

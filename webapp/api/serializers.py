@@ -54,6 +54,7 @@ class PullSerializer(serializers.ModelSerializer):
             "state",
             "merged",
             "labels",
+            "assignees",
             "head_ref",
             "head_sha",
             "head_repo",

@@ -53,7 +53,8 @@ class Actions(viewsets.GenericViewSet):
 
 class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     """Pull requests as saved (api.queries.pulls for the filters), newest update first. POST
-    /pulls/refresh/ is a list's Refresh button (api.writes)."""
+    /pulls/refresh/ is a list's Refresh button, and POST /pulls/<id>/assignees/ its page's
+    Assignees form (api.writes)."""
 
     def get_serializer_class(self):
         if self.action == "retrieve":
@@ -68,6 +69,10 @@ class PullViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, Actions):
     @action(detail=False, methods=["post"])
     def refresh(self, request: Request) -> Response:
         return writes.refresh(request, _decisions(request))
+
+    @action(detail=True, methods=["post"])
+    def assignees(self, request: Request, pk=None) -> Response:
+        return writes.assign(request, self.get_object())
 
 
 # ---------------------------------------------------------------- runs
