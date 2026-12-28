@@ -32,14 +32,14 @@ def fake_pair():
 # ---------------------------------------------------------------- the limits
 
 
-def test_a_run_page_asks_the_driver_only_when_the_saved_answer_is_older_than_20_seconds(
+def test_a_run_page_asks_the_driver_only_when_the_saved_answer_is_older_than_4_seconds(
     client, me, fake_pair
 ):
     driver, _ = fake_pair
-    run = synced(make_run(me, state="queued"), 5)
+    run = synced(make_run(me, state="queued"), 2)
     client.get(run.path)
     assert driver.count("sync") == 0
-    synced(run, 25)
+    synced(run, 5)
     client.get(run.path)
     assert driver.count("sync") == 1
     client.get(run.path)  # the answer was just saved
@@ -254,7 +254,8 @@ def test_status_json_has_what_the_page_needs(client, me, fake_pair):
     assert driver.count("sync") == 1
     client.get(f"/runs/{run.pk}/status.json")
     assert driver.count("sync") == 1
-    synced(run, 21)
+    # the page asks every 5 seconds, and each of those asks finds the saved answer old enough
+    synced(run, 4.5)
     client.get(f"/runs/{run.pk}/status.json")
     assert driver.count("sync") == 2
 

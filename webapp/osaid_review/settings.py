@@ -372,8 +372,11 @@ LOCAL_RUNS_DIR = Path(env.str("LOCAL_RUNS_DIR", default=str(DATA_DIR / "local-ru
 # Following a run: how old a run's saved state may be before a page asks its driver again. A run
 # page, its status.json, the API's /runs/<id>/ and the get_run tool use the first; a list of runs
 # (the pages', the API's and list_runs') uses the second, and checks at most RUN_LIST_SYNC_MAX
-# runs per request.
-RUN_SYNC_SECONDS = env.int("RUN_SYNC_SECONDS", default=20)
+# runs per request. An active run page asks every 5 seconds, so the first limit is a little under
+# that: a check's answer is saved after the driver has replied, and at 5 every other ask would find
+# it not yet old enough. A GitHub run being watched costs 2 API calls a check (1 while queued), at
+# most about 1,800 an hour however many people watch it.
+RUN_SYNC_SECONDS = env.int("RUN_SYNC_SECONDS", default=4)
 RUN_LIST_SYNC_SECONDS = env.int("RUN_LIST_SYNC_SECONDS", default=60)
 RUN_LIST_SYNC_MAX = env.int("RUN_LIST_SYNC_MAX", default=10)
 # A thread in each web worker asks the drivers of the active runs this often (runs.background), so

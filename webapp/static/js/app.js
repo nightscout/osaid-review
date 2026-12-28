@@ -201,15 +201,17 @@ function clampBoxes() {
 }
 clampBoxes();
 
-// While a run is active its page asks <status.json> every 20 seconds and rewrites the progress
+// While a run is active its page asks <status.json> every 5 seconds and rewrites the progress
 // region from the answer (as text, never markup). When the state changes or the run is over, it
 // fetches the page itself and swaps the main content in, so the result appears without a reload.
 // Each check can cost the server GitHub API calls, so nothing is asked while the page is hidden
 // (another tab, a minimised window). When it is shown again it checks at once if the last check
-// was more than 20 seconds ago, then carries on every 20 seconds.
+// was more than 5 seconds ago, then carries on every 5 seconds. One check at a time: a slow one is
+// not joined by the next.
 (function followRun() {
-  const INTERVAL = 20000;
+  const INTERVAL = 5000;
   let timer = null;
+  let asking = false;
   let lastPoll = Date.now(); // the page as served, or as last swapped in, is as fresh as a poll
 
   const hidden = () => document.visibilityState === "hidden";
@@ -302,11 +304,14 @@ clampBoxes();
   const poll = async () => {
     const root = region();
     if (!root) return stop();
+    if (asking) return;
+    asking = true;
     lastPoll = Date.now();
     try {
       const response = await fetch(root.dataset.runPoll, {
         credentials: "same-origin",
         headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(30000),
       });
       if (!response.ok) return;
       const data = await response.json();
@@ -318,6 +323,8 @@ clampBoxes();
       update(root, data);
     } catch (error) {
       // offline or the server restarted: keep what is shown and try again at the next tick
+    } finally {
+      asking = false;
     }
   };
 
