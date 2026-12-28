@@ -1,13 +1,32 @@
-{# What a group is made of, in the new group form and each group's edit form of the tab bar (_tabbar.html): whole projects, then single repositories of any project. Uses `tab_choices` (the hometabs context processor), `group` (the group being edited, or nothing) and `fid` (a word that keeps the ids of each form apart). Without JavaScript the repositories are a plain multiple select; app.js (select[data-multicombo]) makes it a box to type in, with the picked ones listed above it. #}
+{# What a group is made of, in the new group form and each group's edit form of the tab bar (_tabbar.html): whole projects, then single repositories of any project. Uses `tab_choices` (the hometabs context processor), `group` (the group being edited, or nothing), `rule` (that group's RepoRule, if any) and `fid` (a word that keeps the ids of each form apart). Without JavaScript the repositories are a plain multiple select; app.js (select[data-multicombo]) makes it a box to type in, with the picked ones listed above it. #}
+{% load hometabs_tags %}
+        <input type="hidden" name="exclusions" value="1">
         <fieldset class="tab-checks tab-projects" aria-describedby="tab-projects-hint-{{ fid }}"><legend>Projects</legend>
-          <p class="tab-hint" id="tab-projects-hint-{{ fid }}">A project brings in every one of its repositories, including any it gains later.</p>
+          <p class="tab-hint" id="tab-projects-hint-{{ fid }}">A project brings in every one of its repositories, including any it gains later. To leave some out, tick it and open "Leave some out" under it. Tick none to build the group only from single repositories, below.</p>
+{% if rule.mode == "only" %}
+          <p class="tab-hint">This tab now lists only the repositories chosen in its own menu (the arrow on the tab), so changes here do not alter what it lists.</p>
+{% endif %}
 {% for project in tab_choices.projects %}
-          <label title="All {{ project.repo_count }} repositor{{ project.repo_count|pluralize:"y,ies" }} of {{ project.name }}"><input type="checkbox" name="projects" value="{{ project.key }}"{% if group and project.key in group.projects %} checked{% endif %}><span class="tab-check-name">{{ project.name }}</span><span class="tab-repo-count">all {{ project.repo_count }} repo{{ project.repo_count|pluralize }}</span></label>
+          <div class="tab-project">
+            <label title="All {{ project.repo_count }} repositor{{ project.repo_count|pluralize:"y,ies" }} of {{ project.name }}"><input type="checkbox" name="projects" value="{{ project.key }}"{% if group and project.key in group.projects %} checked{% endif %}><span class="tab-check-name">{{ project.name }}</span><span class="tab-repo-count">all {{ project.repo_count }} repo{{ project.repo_count|pluralize }}</span></label>
+{% if rule.mode != "only" %}
+{% with out=project.repos|left_out:rule %}
+            <details class="tab-leave-out">
+              <summary>Leave some out<span class="sr-only"> of {{ project.name }}</span> <span data-left-out>{% if out %}({{ out }} left out){% endif %}</span></summary>
+              <div class="repos-list">
+{% for repo in project.repos %}
+                <label><input type="checkbox" name="exclude:{{ project.key }}" value="{{ repo }}"{% if repo|lower in rule.named %} checked{% endif %}><span>{{ repo }}</span></label>
+{% endfor %}
+              </div>
+            </details>
+{% endwith %}
+{% endif %}
+          </div>
 {% endfor %}
         </fieldset>
         <div class="tab-field tab-repos">
-          <label for="tab-repos-{{ fid }}">Repositories</label>
-          <p class="tab-hint" id="tab-repos-hint-{{ fid }}">Add single repositories from any project, alone or with the projects above.</p>
+          <label for="tab-repos-{{ fid }}">Single repositories</label>
+          <p class="tab-hint" id="tab-repos-hint-{{ fid }}">Pick them one by one from any project, on their own (starting from none) or added to the projects above.</p>
           <select id="tab-repos-{{ fid }}" name="repos" multiple size="6" aria-describedby="tab-repos-hint-{{ fid }}" data-multicombo data-combobox-placeholder="Type to find a repository">
 {% for repo in tab_choices.repos %}
             <option value="{{ repo.name }}" data-projects="{{ repo.projects }}"{% if group and repo.name in group.repos %} selected{% endif %}>{{ repo.name }}</option>

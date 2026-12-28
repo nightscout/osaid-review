@@ -21,7 +21,7 @@ from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
-from hometabs.store import repo_rules, yours_choices
+from hometabs.store import repo_rules, yours_choices, yours_repo_rules
 from pulls import discovery
 from pulls import listing as pull_listing
 from pulls.membership import Listings, listings_for
@@ -140,7 +140,7 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
             if p.key not in hidden
         ]
         listings = listings_for(request, registry)
-        yours, only = pull_listing.adjusted_each(yours, listings, repo_rules(request.user))
+        yours, only = pull_listing.adjusted_each(yours, listings, yours_repo_rules(request.user))
         found = found.filter(project_scope(yours, all_branches, only, listings))
     elif scope != "all":
         raise ValidationError({"scope": "all or yours."})

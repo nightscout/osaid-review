@@ -40,14 +40,17 @@ class ProjectChoiceForYours(models.Model):
 class TabRepos(models.Model):
     """One person's change to the repositories a project's or a group's tab lists for them: the
     usual ones but those named (`exclude`), or those named and no others (`only`). No row means
-    the usual ones. A project's row also narrows that project in their Your projects. It only
-    says what is listed for them, never what they may see or start."""
+    the usual ones. A project's row also narrows that project in their Your projects, unless a
+    "yours:<key>" row says otherwise for Your projects alone (there `usual` is the usual ones,
+    whatever the tab has). It only says what is
+    listed for them, never what they may see or start."""
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="tab_repos"
     )
-    tab = models.CharField(max_length=100)  # a registry project's key or "g:<number>"
-    mode = models.CharField(max_length=10)  # hometabs.layout.EXCLUDE or ONLY
+    # a registry project's key, "g:<number>", or "yours:<key>"
+    tab = models.CharField(max_length=110)
+    mode = models.CharField(max_length=10)  # hometabs.layout.EXCLUDE, ONLY or USUAL
     repos = models.JSONField(default=list)
     updated_at = models.DateTimeField(auto_now=True)
 

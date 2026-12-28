@@ -13,13 +13,16 @@ from django.views.decorators.http import require_http_methods, require_safe
 from accounts import repo_access
 from accounts.access import project_decisions
 from github import GitHubUnavailable, NotFound, get_gateway
-from hometabs.layout import ALL, EXCLUDE, MINE, ONLY, group_id
+from hometabs.layout import ALL, EXCLUDE, MINE, ONLY, USUAL, group_id
 from hometabs.store import (
     group_choices,
     layout_for,
     repo_rules,
+    usual_repos,
     visible_registry,
     yours_choices,
+    yours_repo_overrides,
+    yours_repo_rules,
 )
 from hometabs.views import REPOS_NOTICE_KEY
 from registry import describe, get_registry, repo_names
@@ -196,6 +199,9 @@ def _yours(request: HttpRequest) -> HttpResponse:
     choices = yours_choices(request.user)
     yours = [p for p in registry.projects if choices.get(p.key, p.key in automatic)]
     seen = visible_registry(request).projects
+    overrides = yours_repo_overrides(request.user)
+    tab_rules = repo_rules(request.user)
+    notice = request.session.pop(REPOS_NOTICE_KEY, None)
     menu = [
         {
             "key": p.key,
@@ -203,6 +209,7 @@ def _yours(request: HttpRequest) -> HttpResponse:
             "choice": {True: "in", False: "out", None: "auto"}[choices.get(p.key)],
             "automatic": p.key in automatic,
             "listed": choices.get(p.key, p.key in automatic),
+            "repos": _yours_repos(request, p.key, overrides.get(p.key), tab_rules.get(p.key)),
         }
         for p in seen
     ]
@@ -228,6 +235,8 @@ def _yours(request: HttpRequest) -> HttpResponse:
             "yours_menu": menu,
             "yours_count": sum(entry["listed"] for entry in menu),
             "yours_chosen": any(entry["choice"] != "auto" for entry in menu),
+            "yours_repos_chosen": any(entry["repos"]["mode"] != "tab" for entry in menu),
+            "yours_notice": notice[1] if notice and notice[0] == MINE else "",
         },
     )
 
@@ -306,7 +315,10 @@ def _list_page(
     if not projects and nothing_left:
         empty = nothing_left
     usual = listing.shown_repos(projects, listings, Filters(), only) if tab else []
-    rules = repo_rules(request.user) if tab or per_project else {}
+    if per_project:
+        rules = yours_repo_rules(request.user)
+    else:
+        rules = repo_rules(request.user) if tab else {}
     rule = rules.get(tab)
     if per_project:
         projects, only = listing.adjusted_each(projects, listings, rules)
@@ -369,15 +381,53 @@ def _list_page(
     )
 
 
+def _choice(request: HttpRequest, rule, mode: str, usual: list) -> dict:
+    """What the repository controls (hometabs/_repo_choice.html) show: `mode`, the usual
+    repositories with those `rule` leaves out ticked, and every project's to choose from."""
+    return {
+        "mode": mode,
+        "tab_summary": "",  # set in Your projects (_yours_repos)
+        "usual": [
+            {"name": name, "out": mode == EXCLUDE and name.lower() in rule.named}
+            for name in sorted(usual, key=str.lower)
+        ],
+        "offered": [
+            {
+                "name": repo.name,
+                "projects": repo.projects,
+                "chosen": mode == ONLY and repo.name.lower() in rule.named,
+            }
+            for repo in group_choices(request).repos
+        ],
+    }
+
+
+def _yours_repos(request: HttpRequest, key: str, rule, tab_rule) -> dict:
+    """One project's repository controls in the Your projects menu: `rule` is what was chosen
+    for Your projects alone (None: as the project's tab, which `tab_rule` narrows)."""
+    mode = "tab" if rule is None else "default" if rule.mode == USUAL else rule.mode
+    found = _choice(request, rule, mode, usual_repos(request, (key,)))
+    left_out = sum(repo["out"] for repo in found["usual"])
+    found["summary"] = {
+        "tab": "same as its tab",
+        "default": "the usual ones",
+        "exclude": f"the usual ones, {left_out} left out",
+        "only": f"only {sum(repo['chosen'] for repo in found['offered'])} chosen",
+    }[mode]
+    found["tab_summary"] = "the usual ones"
+    if tab_rule:
+        words = "left out" if tab_rule.mode == EXCLUDE else "chosen"
+        found["tab_summary"] = f"{len(tab_rule.repos)} {words}"
+    return found
+
+
 def _repos_menu(request: HttpRequest, tab: str, rule, usual: list, listed: list) -> dict | None:
     """The Repos menu of a project's or group's page (hometabs/_repos.html)."""
     found = layout_for(request).tab(tab)
     if found is None:
         return None
     notice = request.session.pop(REPOS_NOTICE_KEY, None)
-    named = {name.lower() for name in rule.repos} if rule else set()
     mode = rule.mode if rule else "default"
-    offered = group_choices(request).repos
     if mode == ONLY:
         count = f"{len(listed)} chosen"
     elif mode == EXCLUDE:
@@ -385,24 +435,12 @@ def _repos_menu(request: HttpRequest, tab: str, rule, usual: list, listed: list)
     else:
         count = str(len(usual))
     return {
+        **_choice(request, rule, mode, usual),
         "tab": tab,
         "name": found.label,
         "project": found.kind == "project",
-        "mode": mode,
         "count": count,
         "notice": notice[1] if notice and notice[0] == tab else "",
-        "usual": [
-            {"name": name, "out": mode == EXCLUDE and name.lower() in named}
-            for name in sorted(usual, key=str.lower)
-        ],
-        "offered": [
-            {
-                "name": repo.name,
-                "projects": repo.projects,
-                "chosen": mode == ONLY and repo.name.lower() in named,
-            }
-            for repo in offered
-        ],
     }
 
 

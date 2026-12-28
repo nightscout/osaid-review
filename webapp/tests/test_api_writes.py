@@ -542,6 +542,14 @@ def test_refresh_covers_what_your_tabs_list(api, reads):
         assert ok(api.post("pulls/refresh/", asked))["repos"] == ["LoopKit/Loop"]
 
 
+def test_refresh_of_your_projects_follows_their_own_choice(api, reads):
+    ok(api.get("me/"))
+    user = User.objects.get(username="example-dev")
+    save_repo_rule(user, "yours:trio", RepoRule("only", ("LoopKit/Loop",)))
+    assert ok(api.post("pulls/refresh/", {"scope": "yours"}))["repos"] == ["LoopKit/Loop"]
+    assert "nightscout/Trio" in ok(api.post("pulls/refresh/", {"project": "trio"}))["repos"]
+
+
 def test_refresh_of_your_projects_or_one_repository(api, reads):
     yours = ok(api.post("pulls/refresh/", {"scope": "yours"}))["repos"]
     assert "nightscout/Trio" in yours and "LoopKit/LoopWorkspace" not in yours

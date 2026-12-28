@@ -1,4 +1,5 @@
 {# The person's tabs over the pull request lists (hometabs). Uses `tabs` (the hometabs context processor), `project_bar_current` and `tabs_next` (the page to come back to). Every change is a form posted to /tabs/; app.js adds dragging, which posts the same form and swaps this block for the answer. #}
+{% load hometabs_tags %}
 <div class="tabbar" data-tabbar data-current="{{ project_bar_current }}" data-next="{{ tabs_next }}">
   <nav class="pr-tabs tab-list" aria-label="Projects" data-tab-zone="shown" data-axis="x">
 {% for entry in tabs.shown_entries %}
@@ -23,8 +24,8 @@
         <input type="hidden" name="next" value="{{ tabs_next }}">
         <input type="hidden" name="op" value="group_new">
         <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required></label>
-{% include "hometabs/_group_fields.html" with group=None fid="new" %}
-        <button type="submit" class="btn btn-s">Add tab</button>
+{% include "hometabs/_group_fields.html" with group=None rule=None fid="new" %}
+        <div class="tab-panel-foot"><button type="submit" class="btn btn-s">Add tab</button></div>
       </form>
     </div>
   </details>
@@ -93,8 +94,10 @@
               <input type="hidden" name="next" value="{{ tabs_next }}">
               <input type="hidden" name="group" value="{{ group.number }}">
               <label class="tab-field"><span>Group name</span><input type="text" name="name" maxlength="40" required value="{{ group.name }}"></label>
+{% with rule=tab_repo_rules|for_group:group.number %}
 {% include "hometabs/_group_fields.html" with fid=group.number %}
-              <button type="submit" name="op" value="group_edit" class="btn btn-s">Save</button>
+{% endwith %}
+              <div class="tab-panel-foot"><button type="submit" name="op" value="group_edit" class="btn btn-s">Save</button></div>
             </form>
             <form method="post" action="/tabs/" class="tab-group-delete" data-confirm="Delete the group {{ group.name }}? Its projects and repositories stay as they are.">
               {% csrf_token %}

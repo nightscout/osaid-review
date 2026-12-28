@@ -1653,3 +1653,31 @@ multiCombos(document);
   if (past > 0) row.scrollLeft += past;
   place(); // one that arrives open (with something to say)
 })();
+
+// A panel that would run past the bottom of the window is shortened to end inside it, so that it
+// scrolls and the Save at its foot stays in sight. In the group forms, a repository two projects
+// share has a "leave out" box under each: they are ticked together, and each summary counts its
+// own. Delegated, so both keep working after the tab bar is swapped.
+(() => {
+  document.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || !menu.classList.contains("tab-pop") || !menu.open) return;
+    const panel = menu.querySelector(".tab-panel");
+    panel.style.maxHeight = "";
+    const room = window.innerHeight - panel.getBoundingClientRect().top - 8;
+    if (room < panel.offsetHeight) panel.style.maxHeight = `${Math.max(260, room)}px`;
+  }, true);
+  document.addEventListener("change", (event) => {
+    const box = event.target;
+    if (!(box instanceof HTMLInputElement) || !box.name.startsWith("exclude:")) return;
+    const form = box.closest(".tab-group-form");
+    if (!form) return;
+    form.querySelectorAll('input[name^="exclude:"]').forEach((other) => {
+      if (other.value === box.value) other.checked = box.checked;
+    });
+    form.querySelectorAll(".tab-leave-out").forEach((list) => {
+      const out = list.querySelectorAll("input:checked").length;
+      list.querySelector("[data-left-out]").textContent = out ? `(${out} left out)` : "";
+    });
+  });
+})();

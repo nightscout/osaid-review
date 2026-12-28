@@ -6,33 +6,11 @@
     <p class="banner warn tab-notice" role="alert">{{ repos_menu.notice }}</p>
 {% endif %}
     <p class="tab-hint">What the {{ repos_menu.name }} tab lists for you{% if repos_menu.project %}, also in Your projects{% endif %}. This changes nothing about what you can see or test.</p>
-    <form method="post" action="{% url 'tab_repos' %}" class="repos-form">
+    <form method="post" action="{% url 'tab_repos' %}" class="repos-form repos-choice">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <input type="hidden" name="tab" value="{{ repos_menu.tab }}">
-      <fieldset class="repos-modes"><legend class="sr-only">Which repositories</legend>
-        <label><input type="radio" name="mode" value="default"{% if repos_menu.mode == "default" %} checked{% endif %}><span>The usual ones<span class="tab-hint">Including any added later</span></span></label>
-        <label><input type="radio" name="mode" value="exclude"{% if repos_menu.mode == "exclude" %} checked{% endif %}><span>The usual ones, except some<span class="tab-hint">Ones added later still appear</span></span></label>
-        <label><input type="radio" name="mode" value="only"{% if repos_menu.mode == "only" %} checked{% endif %}><span>Only the ones I choose<span class="tab-hint">Nothing is added later</span></span></label>
-      </fieldset>
-      <fieldset class="repos-out"><legend>Leave out (of {{ repos_menu.usual|length }})</legend>
-        <div class="repos-list">
-{% for repo in repos_menu.usual %}
-        <label><input type="checkbox" name="exclude" value="{{ repo.name }}"{% if repo.out %} checked{% endif %}><span>{{ repo.name }}</span></label>
-{% empty %}
-        <p class="tab-hint">This tab has no repositories to leave out.</p>
-{% endfor %}
-        </div>
-      </fieldset>
-      <div class="tab-field tab-repos repos-only">
-        <label for="tab-repos-view">Repositories to list</label>
-        <p class="tab-hint" id="tab-repos-view-hint">From any project.</p>
-        <select id="tab-repos-view" name="repos" multiple size="8" aria-describedby="tab-repos-view-hint" data-multicombo data-combobox-placeholder="Type to find a repository">
-{% for repo in repos_menu.offered %}
-          <option value="{{ repo.name }}" data-projects="{{ repo.projects }}"{% if repo.chosen %} selected{% endif %}>{{ repo.name }}</option>
-{% endfor %}
-        </select>
-      </div>
+{% include "hometabs/_repo_choice.html" with choice=repos_menu suffix="" fid="view" %}
       <button type="submit" class="btn btn-s">Save</button>
     </form>
 {% if repos_menu.mode != "default" %}

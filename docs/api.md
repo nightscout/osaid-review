@@ -147,8 +147,9 @@ in the root's `.gitmodules`) lists only the pull requests into that branch, unle
 
 `project` and `scope=yours` list the repositories your tabs on the website do. Where you changed
 a project's in the menu on its tab (some left out, or only the ones you chose, which may include
-other projects' repositories), these filters follow it. `scope=all` with no `project` does not, and
-neither does `GET /api/v1/projects/`, which describes the projects themselves.
+other projects' repositories), these filters follow it. `scope=yours` also follows the choices made
+for Your projects alone in its menu, which `project` does not. `scope=all` with no `project`
+follows none of them, and neither does `GET /api/v1/projects/`, which describes the projects themselves.
 
 A pull request's `merged` is `true` or `false` as GitHub says, or `null` for a closed one whose merge
 has not been read yet: it left the open list since housekeeping's `closed_pulls` step last ran, and

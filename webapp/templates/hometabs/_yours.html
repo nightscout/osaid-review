@@ -1,12 +1,16 @@
 {# What is in Your projects (pulls.views._yours, hometabs.views.choose_yours): a menu beside that tab, each project automatic, always in or left out. A plain details element and form, so it needs no JavaScript; app.js only lines the panel up under the tab. #}
-<details class="tab-pop tab-own yours-pop" name="list-menu" data-yours-menu>
+<details class="tab-pop tab-own yours-pop" name="list-menu" data-yours-menu{% if yours_notice %} open{% endif %}>
   <summary class="tab-btn tab-own-btn" title="Choose what is in Your projects ({{ yours_count }} project{{ yours_count|pluralize }} now)">{% include "hometabs/_chevron.html" %}<span class="sr-only">Choose what is in Your projects</span></summary>
   <div class="tab-panel tab-panel-wide">
-    <p class="tab-hint">What Your projects lists for you. Automatic follows your access teams, write access and review requests. Each lists the repositories chosen in the menu on its own tab. This changes nothing about what you can see or test.</p>
+{% if yours_notice %}
+    <p class="banner warn tab-notice" role="alert">{{ yours_notice }}</p>
+{% endif %}
+    <p class="tab-hint">What Your projects lists for you. Automatic follows your access teams, write access and review requests. Each lists the repositories its tab does, unless you choose others for Your projects under its name. This changes nothing about what you can see or test.</p>
     <form method="post" action="{% url 'yours_choose' %}" class="yours-form">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
 {% for entry in yours_menu %}
+      <div class="yours-project">
       <label class="yours-row">
         <span class="tab-row-name" title="{{ entry.name }}">{{ entry.name }}</span>
         <select name="project:{{ entry.key }}">
@@ -15,14 +19,28 @@
           <option value="out"{% if entry.choice == "out" %} selected{% endif %}>Leave out</option>
         </select>
       </label>
+      <details class="yours-repos" name="yours-repos">
+        <summary><span class="sr-only">{{ entry.name }} </span>Repositories: <span class="yours-repos-state">{{ entry.repos.summary }}</span></summary>
+        <div class="repos-choice">
+{% include "hometabs/_repo_choice.html" with choice=entry.repos suffix=":"|add:entry.key fid="yours-"|add:entry.key %}
+        </div>
+      </details>
+      </div>
 {% endfor %}
-      <button type="submit" name="op" value="save" class="btn btn-s">Save</button>
+      <div class="tab-panel-foot"><button type="submit" name="op" value="save" class="btn btn-s">Save</button></div>
     </form>
 {% if yours_chosen %}
     <form method="post" action="{% url 'yours_choose' %}" class="tab-reset">
       {% csrf_token %}
       <input type="hidden" name="next" value="{{ request.get_full_path }}">
       <button type="submit" name="op" value="reset" class="linkbtn">Set every project back to automatic</button>
+    </form>
+{% endif %}
+{% if yours_repos_chosen %}
+    <form method="post" action="{% url 'yours_choose' %}" class="tab-reset">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit" name="op" value="reset_repos" class="linkbtn">Set every project's repositories back to its tab's</button>
     </form>
 {% endif %}
   </div>

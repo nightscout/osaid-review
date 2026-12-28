@@ -11,9 +11,11 @@ from github import GitHubUnavailable
 from osaid_review import timing
 from registry import get_registry
 
-from .layout import GROUP_PREFIX, Layout, RepoRule, Tab, group_id, resolve
+from .layout import GROUP_PREFIX, Layout, RepoRule, group_id, resolve
 from .models import ProjectChoiceForYours, TabRepos, TabSettings
 
+# A TabRepos row for a project as Your projects alone lists it
+YOURS_PREFIX = "yours:"
 CACHE_ATTRIBUTE = "_tab_layout"
 CHOICES_ATTRIBUTE = "_tab_repo_choices"
 
@@ -28,7 +30,11 @@ class RepoChoice:
 class ProjectChoice:
     key: str
     name: str
-    repo_count: int  # how many repositories it brings into a group now
+    repos: tuple[str, ...]  # the repositories it brings into a group now
+
+    @property
+    def repo_count(self) -> int:
+        return len(self.repos)
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,23 @@ def repo_rules(user) -> dict[str, RepoRule]:
     return {tab: rule for tab, rule in read.items() if rule}
 
 
+def yours_repo_overrides(user) -> dict[str, RepoRule]:
+    """What the person chose for projects in Your projects alone: project key to RepoRule. A
+    project not named lists there what its tab does."""
+    rules = repo_rules(user).items()
+    return {tab[len(YOURS_PREFIX) :]: r for tab, r in rules if tab.startswith(YOURS_PREFIX)}
+
+
+def yours_repo_rules(user) -> dict[str, RepoRule]:
+    """What each project lists in the person's Your projects (pulls.listing.adjusted_each)."""
+    return {**repo_rules(user), **yours_repo_overrides(user)}
+
+
+def reset_yours_repos(user) -> None:
+    """Every project's repositories in Your projects back to what its tab lists."""
+    TabRepos.objects.filter(user=user, tab__startswith=YOURS_PREFIX).delete()
+
+
 def save_repo_rule(user, tab: str, rule: RepoRule | None) -> None:
     """Keep the person's choice for one tab (None: back to its usual repositories)."""
     if rule is None:
@@ -131,19 +154,20 @@ def save_repo_rule(user, tab: str, rule: RepoRule | None) -> None:
         )
 
 
-def usual_repos(request: HttpRequest, tab: Tab) -> list[str]:
-    """The repositories a project's or a group's tab lists for the person before any change of
-    their own, by their names now."""
+def usual_repos(
+    request: HttpRequest, projects: tuple[str, ...], repos: tuple[str, ...] = ()
+) -> list[str]:
+    """The repositories of the projects `projects` (keys) and the single ones `repos` as they
+    are listed to the person before any change of their own, by their names now."""
     from pulls import listing
     from pulls.membership import listings_for
 
     listings = listings_for(request, get_registry())
-    keys = tab.group.projects if tab.group else (tab.id,)
-    projects = [p for p in listings.registry.projects if p.key in keys]
+    found = [p for p in listings.registry.projects if p.key in projects]
     only = None
-    if tab.group and tab.group.repos:
-        projects, only = listing.with_repos(projects, listings, tab.group.repos)
-    return listing.shown_repos(projects, listings, listing.Filters(), only)
+    if repos:
+        found, only = listing.with_repos(found, listings, repos)
+    return listing.shown_repos(found, listings, listing.Filters(), only)
 
 
 def yours_choices(user) -> dict[str, bool]:
@@ -190,7 +214,8 @@ def group_choices(request: HttpRequest | None = None) -> GroupChoices:
     projects = []
     for project in registry.projects:
         entries = repos_of(project, listings)
-        projects.append(ProjectChoice(project.key, project.name, len(entries)))
+        repos = tuple(sorted((e.repo for e in entries), key=str.lower))
+        projects.append(ProjectChoice(project.key, project.name, repos))
         for entry in entries:
             key = entry.repo.lower()
             names.setdefault(key, entry.repo)

@@ -192,6 +192,17 @@ def test_project_and_scope_yours_list_what_your_tabs_do(api):
     assert repos(project="trio") == repos(scope="yours") == {"LoopKit/Loop"}
 
 
+def test_scope_yours_has_its_own_choice_of_repositories(api):
+    def repos(**params):
+        return {row["repo"] for row in get(api, "pulls/", page_size=200, **params)["results"]}
+
+    repos()
+    user = User.objects.get(username="example-dev")
+    save_repo_rule(user, "yours:trio", RepoRule("only", ("LoopKit/Loop",)))
+    assert repos(scope="yours") == {"LoopKit/Loop"}
+    assert "nightscout/Trio" in repos(project="trio")
+
+
 def test_one_pull_request_has_its_description(api):
     row = get(api, "pulls/")["results"][0]
     one = get(api, f"pulls/{row['id']}/")

@@ -1,0 +1,27 @@
+{# Which repositories to list, in the menu of a project's or group's tab (_repos.html) and for each project in the Your projects menu (_yours.html): `choice` (pulls.views._choice), `suffix` on each field's name and `fid` to keep ids apart. In Your projects a project can also be left as its tab has it (`choice.tab_summary`). The style sheet shows the part that goes with the picked radio, inside .repos-choice; app.js (select[data-multicombo]) makes the multiple select a box to type in. #}
+      <fieldset class="repos-modes"><legend class="sr-only">Which repositories</legend>
+{% if choice.tab_summary %}
+        <label><input type="radio" name="mode{{ suffix }}" value="tab"{% if choice.mode == "tab" %} checked{% endif %}><span>Same as its tab<span class="tab-hint">Now {{ choice.tab_summary }}</span></span></label>
+{% endif %}
+        <label><input type="radio" name="mode{{ suffix }}" value="default"{% if choice.mode == "default" %} checked{% endif %}><span>The usual ones<span class="tab-hint">Including any added later</span></span></label>
+        <label><input type="radio" name="mode{{ suffix }}" value="exclude"{% if choice.mode == "exclude" %} checked{% endif %}><span>The usual ones, except some<span class="tab-hint">Ones added later still appear</span></span></label>
+        <label><input type="radio" name="mode{{ suffix }}" value="only"{% if choice.mode == "only" %} checked{% endif %}><span>Only the ones I choose<span class="tab-hint">Start from none; nothing is added later</span></span></label>
+      </fieldset>
+      <fieldset class="repos-out"><legend>Leave out (of {{ choice.usual|length }})</legend>
+        <div class="repos-list">
+{% for repo in choice.usual %}
+        <label><input type="checkbox" name="exclude{{ suffix }}" value="{{ repo.name }}"{% if repo.out %} checked{% endif %}><span>{{ repo.name }}</span></label>
+{% empty %}
+        <p class="tab-hint">There are no repositories to leave out.</p>
+{% endfor %}
+        </div>
+      </fieldset>
+      <div class="tab-field tab-repos repos-only">
+        <label for="tab-repos-{{ fid }}">Repositories to list</label>
+        <p class="tab-hint" id="tab-repos-{{ fid }}-hint">From any project.</p>
+        <select id="tab-repos-{{ fid }}" name="repos{{ suffix }}" multiple size="8" aria-describedby="tab-repos-{{ fid }}-hint" data-multicombo data-combobox-placeholder="Type to find a repository">
+{% for repo in choice.offered %}
+          <option value="{{ repo.name }}" data-projects="{{ repo.projects }}"{% if repo.chosen %} selected{% endif %}>{{ repo.name }}</option>
+{% endfor %}
+        </select>
+      </div>

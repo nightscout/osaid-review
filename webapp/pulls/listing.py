@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from django.utils.text import slugify
 
 from accounts.access import Decision
-from hometabs.layout import EXCLUDE, RepoRule
+from hometabs.layout import EXCLUDE, USUAL, RepoRule
 from osaid_review import timing
 from registry.model import Project, Registry
 from runs.models import START_FAILED, TestRun
@@ -384,7 +384,7 @@ def _repo_sets(
     """Project key -> the repositories (lower-cased) a tab of `projects` shows of it, once the
     person's `rule` for that tab has had its say."""
     own = {p.key: {e.repo.lower() for e in _entries(p, listings, only)} for p in projects}
-    if rule is None:
+    if rule is None or rule.mode == USUAL:
         return own
     named = {listings.current(name).lower() for name in rule.repos}
     if rule.mode == EXCLUDE:

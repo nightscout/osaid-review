@@ -14,7 +14,19 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from . import store
-from .layout import HOME_PATH, ONLY, Editor, TabChangeError, group_path, repo_rule
+from .layout import (
+    EXCLUDE,
+    HOME_PATH,
+    MINE,
+    ONLY,
+    USUAL,
+    Editor,
+    RepoRule,
+    TabChangeError,
+    group_id,
+    group_path,
+    repo_rule,
+)
 
 NOTICE_KEY = "tabs_notice"
 REPOS_NOTICE_KEY = "tab_repos_notice"  # [tab id, the words], for that tab's page
@@ -77,6 +89,33 @@ def _apply(request: HttpRequest, editor: Editor) -> str | None:
     return None
 
 
+def _group_left_out(request: HttpRequest, editor: Editor) -> tuple[str, RepoRule | None] | None:
+    """The repositories the group form leaves out of the projects ticked in it (`exclude:<key>`),
+    as the new or edited group's choice of repositories: (tab id, rule), or None to leave the
+    choice as it is (the form did not offer it, or the tab lists only chosen ones)."""
+    form = request.POST
+    op = form.get("op", "")
+    if op not in GROUP_OPS or not form.get("exclusions"):
+        return None
+    number = editor.next_group - 1 if op == "group_new" else _number(form.get("group", ""))
+    group = next(g for g in editor.groups if g.number == number)
+    before = None
+    if op == "group_edit":
+        before = store.repo_rules(request.user).get(group_id(number))
+    if before and before.mode == ONLY:
+        return None
+    picked = [name for key in group.projects for name in form.getlist(f"exclude:{key}")]
+    if before:
+        # one left out in the tab's menu that only a single picked repository brings in has no
+        # box here: it stays out while the group keeps that repository
+        old = store.layout_for(request).group(number)
+        of_projects = {n.lower() for n in store.usual_repos(request, group.projects)}
+        kept = {n.lower() for n in group.repos} & {n.lower() for n in old.repos}
+        picked += [n for n in before.repos if n.lower() in kept - of_projects]
+    offered = store.usual_repos(request, group.projects, group.repos)
+    return group_id(number), repo_rule(EXCLUDE, picked, offered, before)
+
+
 @require_POST
 def edit(request: HttpRequest) -> HttpResponse:
     by_fetch = request.headers.get("X-Requested-With") == FETCH_HEADER
@@ -89,10 +128,13 @@ def edit(request: HttpRequest) -> HttpResponse:
         editor = Editor(store.visible_registry(request), store.layout_for(request), repos)
         try:
             elsewhere = _apply(request, editor)
+            left_out = _group_left_out(request, editor)
         except TabChangeError as error:
             request.session[NOTICE_KEY] = str(error)
         else:
             store.save(request, editor.saved())
+            if left_out:
+                store.save_repo_rule(request.user, *left_out)
             if elsewhere and not by_fetch:
                 go = elsewhere
     if by_fetch:
@@ -108,13 +150,57 @@ def edit(request: HttpRequest) -> HttpResponse:
     return HttpResponseRedirect(go)
 
 
+def _asked_rule(request: HttpRequest, tab, suffix: str, before: RepoRule | None):
+    """The RepoRule the fields `mode`, `exclude` and `repos` (each with `suffix`) ask for, for
+    the repositories of `tab` (hometabs.layout.Tab)."""
+    mode = request.POST.get(f"mode{suffix}", "")
+    picked = request.POST.getlist(f"{'repos' if mode == ONLY else 'exclude'}{suffix}")
+    if mode == ONLY:
+        offered = store.group_choices(request).repo_names
+    elif tab.group:
+        offered = store.usual_repos(request, tab.group.projects, tab.group.repos)
+    else:
+        offered = store.usual_repos(request, (tab.id,))
+    return repo_rule(mode, picked, offered, before)
+
+
+def _save_yours_repos(request: HttpRequest) -> None:
+    """Each project's repositories in Your projects. One that cannot be saved is said on that
+    page, and the others are saved."""
+    layout = store.layout_for(request)
+    before = store.yours_repo_overrides(request.user)
+    problems = []
+    for key in store.visible_registry(request).project_keys:
+        mode = request.POST.get(f"mode:{key}")
+        tab = layout.tab(key)
+        if mode is None or tab is None:
+            continue
+        if mode == "tab":
+            rule = None
+        else:
+            try:
+                rule = _asked_rule(request, tab, f":{key}", before.get(key))
+            except TabChangeError as error:
+                problems.append(f"{tab.label}: {error}")
+                continue
+            rule = rule or RepoRule(USUAL, ())  # not the tab's: the usual ones
+        store.save_repo_rule(request.user, store.YOURS_PREFIX + key, rule)
+    if problems:
+        request.session[REPOS_NOTICE_KEY] = [MINE, " ".join(problems)]
+
+
 @require_POST
 def choose_yours(request: HttpRequest) -> HttpResponse:
-    """Save which projects are in the person's Your projects (`project:<key>` = auto, in or out),
-    or put them all back to automatic (`op=reset`). Only projects the person may see are taken."""
+    """Save which projects are in the person's Your projects (`project:<key>` = auto, in or out)
+    and which repositories of each it lists (`mode:<key>` = tab, default, exclude with
+    `exclude:<key>`, or only with `repos:<key>`). `op=reset` puts every project back to
+    automatic, `op=reset_repos` every project's repositories back to what its tab lists. Only
+    projects the person may see are taken."""
     if request.user.is_authenticated:
         if request.POST.get("op") == "reset":
             store.reset_yours_choices(request.user)
+        elif request.POST.get("op") == "reset_repos":
+            store.reset_yours_repos(request.user)
         else:
             choices = {}
             for key in store.visible_registry(request).project_keys:
@@ -122,6 +208,7 @@ def choose_yours(request: HttpRequest) -> HttpResponse:
                 if wanted in YOURS:
                     choices[key] = YOURS[wanted]
             store.save_yours_choices(request.user, choices)
+            _save_yours_repos(request)
     return HttpResponseRedirect(_next(request))
 
 
@@ -133,15 +220,9 @@ def choose_repos(request: HttpRequest) -> HttpResponse:
     if request.user.is_authenticated:
         tab = store.layout_for(request).tab(request.POST.get("tab", ""))
         if tab is not None and tab.kind != "builtin":
-            mode = request.POST.get("mode", "")
-            picked = request.POST.getlist("repos" if mode == ONLY else "exclude")
-            offered = (
-                store.group_choices(request).repo_names
-                if mode == ONLY
-                else store.usual_repos(request, tab)
-            )
             try:
-                rule = repo_rule(mode, picked, offered, store.repo_rules(request.user).get(tab.id))
+                before = store.repo_rules(request.user).get(tab.id)
+                rule = _asked_rule(request, tab, "", before)
             except TabChangeError as error:
                 request.session[REPOS_NOTICE_KEY] = [tab.id, str(error)]
             else:

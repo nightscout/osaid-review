@@ -35,6 +35,8 @@ MAX_TAB_REPOS = 200  # how many repositories a tab's own choice may name
 # tab's usual repositories
 EXCLUDE = "exclude"  # the usual ones but these, so ones added later still appear
 ONLY = "only"  # these and no others
+# Only in Your projects, where no choice means "as the project's tab": the usual ones all the same
+USUAL = "usual"
 VERSION = 1
 
 
@@ -141,12 +143,18 @@ class Layout:
 class RepoRule:
     """One person's change to the repositories a project's or a group's tab lists for them."""
 
-    mode: str  # EXCLUDE or ONLY
-    repos: tuple[str, ...]  # "owner/name"
+    mode: str  # EXCLUDE, ONLY or USUAL
+    repos: tuple[str, ...]  # "owner/name"; none with USUAL
+
+    @property
+    def named(self) -> frozenset[str]:
+        return frozenset(name.lower() for name in self.repos)
 
     @classmethod
     def read(cls, mode: Any, repos: Any) -> "RepoRule | None":
         """A saved row, read leniently: None (the usual repositories) when it makes no sense."""
+        if mode == USUAL:
+            return cls(USUAL, ())
         names = _repo_names(_strings(repos))[:MAX_TAB_REPOS]
         return cls(mode, names) if mode in (EXCLUDE, ONLY) and names else None
 

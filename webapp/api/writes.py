@@ -30,7 +30,7 @@ from rest_framework.response import Response
 
 from autofill import ask
 from github import GitHubUnavailable, get_gateway
-from hometabs.store import repo_rules, yours_choices
+from hometabs.store import repo_rules, yours_choices, yours_repo_rules
 from publicruns import autocomment
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
@@ -276,7 +276,6 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
     # As the person may see them (accounts.repo_access): a project or repository they may not
     # see is neither read nor named
     listings = listings_for(request, registry, gateway)
-    rules = repo_rules(request.user)
     only = None
     if body["project"]:
         try:
@@ -285,7 +284,7 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
             projects = [registry.project(body["project"])]
         except KeyError:
             raise serializers.ValidationError({"project": "No such project."}) from None
-        rule = rules.get(body["project"])
+        rule = repo_rules(request.user).get(body["project"])
         projects, only = pull_listing.adjusted(projects, listings, None, rule)
     elif body["scope"] == "yours":
         projects = [
@@ -298,7 +297,9 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
             )
             if p.key not in listings.hidden_projects
         ]
-        projects, only = pull_listing.adjusted_each(projects, listings, rules)
+        projects, only = pull_listing.adjusted_each(
+            projects, listings, yours_repo_rules(request.user)
+        )
     else:
         projects = list(registry.projects)
     filters = pull_listing.Filters(repo=body["repo"].strip())
