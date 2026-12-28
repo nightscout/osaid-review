@@ -3,9 +3,11 @@
   <nav class="pr-tabs tab-list" aria-label="Projects" data-tab-zone="shown" data-axis="x">
 {% for entry in tabs.shown_entries %}
     <a data-tab="{{ entry.id }}" data-label="{{ entry.label }}"{% if entry.default %} data-default title="Opens first"{% endif %} href="{{ entry.path }}"{% if entry.id == project_bar_current %} class="here" aria-current="page"{% endif %}>{{ entry.label }}</a>
+{% if yours_menu and entry.id == "mine" %}{% include "hometabs/_yours.html" %}{% endif %}
 {% endfor %}
 {% for entry in tabs.hidden_entries %}{% if entry.id == project_bar_current %}
     <a data-visiting title="A hidden tab: show it from the tab menu" href="{{ entry.path }}" class="here" aria-current="page">{{ entry.label }}</a>
+{% if yours_menu and entry.id == "mine" %}{% include "hometabs/_yours.html" %}{% endif %}
 {% endif %}{% endfor %}
   </nav>
 {# The two share a name with the other menus of this row, so a browser opens only one at a time, with or without JavaScript #}

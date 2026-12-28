@@ -1,6 +1,6 @@
-{# Which projects are in Your projects (pulls.views._yours, hometabs.views.choose_yours): each is automatic, always in or left out. A plain details element and form, so it needs no JavaScript. #}
+{# What is in Your projects (pulls.views._yours, hometabs.views.choose_yours): a menu beside that tab, each project automatic, always in or left out. A plain details element and form, so it needs no JavaScript; app.js only lines the panel up under the tab. #}
 <details class="tab-pop yours-pop" name="list-menu" data-yours-menu>
-  <summary class="tab-btn yours-btn" title="Choose what is in Your projects">Projects <span class="yours-count">{{ yours_count }}</span></summary>
+  <summary class="tab-btn yours-btn" title="Choose what is in Your projects ({{ yours_count }} project{{ yours_count|pluralize }} now)"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Choose what is in Your projects</span></summary>
   <div class="tab-panel tab-panel-wide">
     <p class="tab-hint">What Your projects lists for you. Automatic follows your access teams, write access and review requests. This changes nothing about what you can see or test.</p>
     <form method="post" action="{% url 'yours_choose' %}" class="yours-form">

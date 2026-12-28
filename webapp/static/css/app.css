@@ -1203,11 +1203,17 @@ a.tab-row-name:hover { text-decoration: underline; }
 .tab-group-delete { margin: 6px 0 0; }
 .tab-danger { color: var(--bad); }
 .tab-reset { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
-/* The Projects menu of Your projects (hometabs/_yours.html): what it lists, one choice each */
-.yours-pop { margin-left: auto; }
-.yours-pop ~ .list-refresh { margin-left: 16px; }
-.yours-btn { font: 500 13px/1 var(--sans); white-space: nowrap; }
-.yours-count { color: var(--muted); font-size: 11px; }
+/* The menu of the Your projects tab (hometabs/_yours.html): what it lists, one choice each. Its
+   button sits against the tab's name and carries the tab's underline on. The panel hangs from the
+   whole tab bar, not from the tab list, which scrolls and would cut it off: so neither the list nor
+   the menu is positioned (app.js moves the panel under the tab when the tab is not the first). */
+.tabbar { position: relative; }
+.pr-tabbar .tabbar .tab-list { position: static; }
+.yours-pop { position: static; display: flex; align-items: center; margin-left: -24px; padding: 0 0 1px 3px; border-bottom: 3px solid var(--accent); }
+@media (max-width: 960px) { .yours-pop { margin-left: -12px; } }
+.yours-btn { position: relative; min-width: 22px; height: 24px; padding: 0 3px; }
+.yours-btn:focus-visible { outline-offset: -2px; }
+.yours-pop .tab-panel { left: 0; right: auto; white-space: normal; }
 .yours-form { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
 .yours-form > .btn { align-self: flex-start; margin-top: 4px; }
 .yours-row { display: flex; align-items: center; gap: 8px; }

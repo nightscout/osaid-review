@@ -1513,6 +1513,11 @@ multiCombos(document);
     return ids;
   }
 
+  // The menu of Your projects (hometabs/_yours.html) follows that tab about
+  function keepYours(bar, menu) {
+    if (menu) bar.querySelector('nav > [data-tab="mine"], nav > [data-visiting]')?.after(menu);
+  }
+
   async function save(bar, ids) {
     const menu = bar.querySelector("[data-tab-menu]");
     const body = new FormData();
@@ -1534,6 +1539,8 @@ multiCombos(document);
       if (!fresh) throw new Error("no tab bar in the answer");
       const freshMenu = fresh.querySelector("[data-tab-menu]");
       if (freshMenu && menu) freshMenu.open = menu.open;
+      // the answer does not list your projects, so the menu moves over from the old bar
+      keepYours(fresh, bar.querySelector("[data-yours-menu]"));
       bar.replaceWith(document.adoptNode(fresh));
       multiCombos(fresh);
     } catch {
@@ -1591,6 +1598,7 @@ multiCombos(document);
     const before = shownIds(bar);
     const ids = order();
     if (drag.zone === drag.item.parentElement) drag.zone.insertBefore(drag.item, drag.mark);
+    keepYours(bar, bar.querySelector("[data-yours-menu]"));
     end();
     justDragged = true;
     setTimeout(() => {
@@ -1618,4 +1626,21 @@ multiCombos(document);
     },
     true,
   );
+})();
+
+// The menu of the Your projects tab hangs from the start of the tab bar (app.css). The tab may
+// have been moved along the row, so the open panel is put under it, kept within the window.
+(() => {
+  const place = () => {
+    const menu = document.querySelector("details[data-yours-menu][open]");
+    if (!menu) return;
+    const panel = menu.querySelector(".tab-panel");
+    const tab = menu.previousElementSibling.getBoundingClientRect();
+    const room = document.documentElement.clientWidth - 12 - panel.offsetWidth;
+    const left = Math.max(12, Math.min(tab.left, room));
+    panel.style.left = `${left - menu.closest("[data-tabbar]").getBoundingClientRect().left}px`;
+  };
+  document.addEventListener("toggle", place, true); // toggle does not bubble
+  document.addEventListener("scroll", place, true); // the tab row scrolls sideways
+  window.addEventListener("resize", place);
 })();

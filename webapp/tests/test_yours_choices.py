@@ -58,7 +58,7 @@ def test_the_choices_are_the_persons_own_and_reset_removes_them(local_client, sp
 def test_leaving_every_project_out_says_how_to_get_them_back(local_client, spy):
     choose(local_client, trio="out")
     html = page(local_client)
-    assert not numbers(html) and "choose them under Projects" in html
+    assert not numbers(html) and "choose them in the menu beside the tab" in html
 
 
 def test_unknown_projects_and_values_are_not_kept(local_client, spy):

@@ -169,7 +169,7 @@ def _yours(request: HttpRequest) -> HttpResponse:
     of, and of nothing else: you are in one of its access teams or have write access to its root
     (as decided at sign-in and kept in the session), or GitHub has asked you to review one of its
     pull requests (listing.your_projects). The person can put any project in or leave it out
-    (the Projects menu of the page, hometabs.views.choose_yours)."""
+    (the menu beside the Your projects tab, hometabs.views.choose_yours)."""
     registry = get_registry()
     try:
         decisions = project_decisions(request)
@@ -200,12 +200,12 @@ def _yours(request: HttpRequest) -> HttpResponse:
     if yours:
         empty = "No open pull requests in your projects."
     elif any(choices.get(p.key) is False for p in seen):
-        empty = "No projects are in your projects: choose them under Projects, above."
+        empty = "No projects are in your projects: choose them in the menu beside the tab, above."
     else:
         empty = (
             "You are not part of any project: you have no write access to one's "
             "repository, are in none of their teams and have not been asked to review "
-            "a pull request of one. You can add a project under Projects, above."
+            "a pull request of one. You can add a project in the menu beside the tab, above."
         )
     return _list_page(
         request,
