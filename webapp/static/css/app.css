@@ -1120,19 +1120,25 @@ body:has(.list-search) .app-search-key { display: none; }
 }
 
 /* The tabs over the pull request lists (hometabs): the person's shown tabs, then + (a new group)
-   and the caret (hidden tabs and the tab settings), each opening a panel under it */
+   and the caret (hidden tabs and the tab settings), each opening a panel under the pair */
 .tabbar { display: flex; align-items: center; gap: 0 6px; min-width: 0; }
 .tabbar .tab-list { min-width: 0; }
 .tab-star { color: var(--accent); font-size: 11px; }
 .tab-list [data-default]::before { content: "\2605"; color: var(--accent); font-size: 11px; }
 .tab-list [data-visiting] { font-style: italic; }
 .tab-pop { position: relative; flex: none; }
-.tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px;
-  color: var(--muted); font: 600 17px/1 var(--sans); cursor: pointer; list-style: none; user-select: none; }
+.tab-actions { position: relative; display: flex; gap: 4px; flex: none; }
+.tab-actions .tab-pop { position: static; }
+.tab-btn { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 32px; height: 32px; padding: 0 8px; border-radius: 6px;
+  color: var(--muted); font: 600 13.5px/1 var(--sans); white-space: nowrap; cursor: pointer; list-style: none; user-select: none; }
 .tab-btn::-webkit-details-marker { display: none; }
 .tab-btn:hover, .tab-pop[open] > .tab-btn { color: var(--ink); background: var(--sunken); }
 .tab-btn .ico { width: 16px; height: 16px; }
 .tab-btn .tab-count { font-size: 11px; }
+/* The count badge has the hover colour, so it takes the page's surface while the button has that */
+.tab-btn:hover .tab-count, .tab-pop[open] > .tab-btn .tab-count { background: var(--surface); }
+/* The tab labels sit 2px above the middle of their row (the underline is below them): so do these */
+.pr-tabbar .tab-actions { margin-bottom: 4px; }
 .tab-panel { position: absolute; z-index: 30; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; gap: 10px;
   width: 280px; max-width: calc(100vw - 24px); max-height: 75vh; overflow-y: auto; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 14%); font-weight: 400; }
@@ -1223,5 +1229,9 @@ a.tab-row-name:hover { text-decoration: underline; }
 .tab-drag-active, .tab-drag-active * { cursor: grabbing !important; user-select: none; }
 @media (max-width: 760px) {
   .tabbar { flex: 1; }
+  /* A phone has no room beside a button: every panel spans the row instead */
+  .pr-tabbar { position: relative; column-gap: 8px; }
+  .pr-tabbar .tab-actions, .pr-tabbar .tab-pop { position: static; }
+  .pr-tabbar .tab-panel, .pr-tabbar .yours-pop .tab-panel { left: 0; right: 0; width: auto; max-width: none; }
 }
 .notice .pr-sync-spin { display: inline-block; vertical-align: -1px; margin-right: 6px; }

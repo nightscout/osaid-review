@@ -11,8 +11,8 @@ document.addEventListener("change", (event) => {
 
 // The Filter menu of a pull request list (details[data-filter-menu]). Ticking a box submits the
 // form (above) and the page comes back with the menu closed, so the menu is reopened once after a
-// box in it was changed: several can be ticked one after the other. A press outside it, or
-// Escape, closes it. Without JavaScript it is a plain details element.
+// box in it was changed: several can be ticked one after the other. Closing it is below, with the
+// other menus. Without JavaScript it is a plain details element.
 const filterMenu = document.querySelector("details[data-filter-menu]");
 if (filterMenu) {
   const key = "filter-menu-open";
@@ -23,15 +23,36 @@ if (filterMenu) {
   filterMenu.addEventListener("change", () => {
     try { sessionStorage.setItem(key, location.pathname); } catch (e) { /* stays closed */ }
   }, true);
+}
+
+// The menus over a pull request list (details[name="list-menu"]: Filter, +, the caret, Projects).
+// One is open at a time (the shared name does that in current browsers, the toggle listener in the
+// rest), a press outside or Escape closes it, and a panel that would leave the window on the left
+// is moved back in. Delegated, so it keeps working after the tab bar is swapped.
+(() => {
+  const openMenus = () => document.querySelectorAll('details[name="list-menu"][open]');
+  document.addEventListener("toggle", (event) => {
+    const menu = event.target;
+    if (!(menu instanceof HTMLDetailsElement) || menu.getAttribute("name") !== "list-menu" || !menu.open) return;
+    openMenus().forEach((other) => { if (other !== menu) other.open = false; });
+    const panel = menu.querySelector("summary + *");
+    panel.style.translate = "";
+    const over = 8 - panel.getBoundingClientRect().left;
+    if (over > 0) panel.style.translate = `${over}px 0`;
+  }, true);
   document.addEventListener("click", (event) => {
-    if (filterMenu.open && !filterMenu.contains(event.target)) filterMenu.open = false;
+    // composedPath: what was pressed may be gone from the panel by now (a removed chip)
+    const path = event.composedPath();
+    openMenus().forEach((menu) => { if (!path.includes(menu)) menu.open = false; });
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !filterMenu.open) return;
-    filterMenu.open = false;
-    filterMenu.querySelector("summary").focus();
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    openMenus().forEach((menu) => {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    });
   });
-}
+})();
 
 // A strategy's form offers its runners (GitHub Actions, this computer, a command to copy): the
 // selected one's details, help and limits are shown (data-for-runner), and the one button takes
