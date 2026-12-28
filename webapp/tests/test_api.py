@@ -2,10 +2,12 @@
 it neither writes nor asks GitHub about pull requests. The invented fixtures only."""
 
 import pytest
+from django.contrib.auth.models import User
 
 from accounts import middleware
 from drivers.base import Status
 from github import GitHubUnavailable
+from hometabs.store import save_yours_choices
 from pulls import background
 from pulls.models import PullRequest
 from runs.models import COMPLETED, QUEUED
@@ -163,6 +165,15 @@ def test_your_projects_are_those_whose_tests_you_may_start(api):
     switch(api, "another-example")  # Loop's
     theirs = {row["repo"] for row in get(api, "pulls/", scope="yours", page_size=200)["results"]}
     assert "LoopKit/Loop" in theirs and "nightscout/Trio" not in theirs
+
+
+def test_scope_yours_follows_the_projects_you_chose(api):
+    get(api, "me/")  # signs example-dev in
+    user = User.objects.get(username="example-dev")
+    save_yours_choices(user, {"loop": True, "trio": False})
+    rows = get(api, "pulls/", scope="yours", page_size=200)["results"]
+    repos = {row["repo"] for row in rows}
+    assert "LoopKit/Loop" in repos and "nightscout/Trio" not in repos
 
 
 def test_one_pull_request_has_its_description(api):

@@ -1197,6 +1197,19 @@ a.tab-row-name:hover { text-decoration: underline; }
 .tab-group-delete { margin: 6px 0 0; }
 .tab-danger { color: var(--bad); }
 .tab-reset { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
+/* The Projects menu of Your projects (hometabs/_yours.html): what it lists, one choice each */
+.yours-pop { margin-left: auto; }
+.yours-pop ~ .list-refresh { margin-left: 16px; }
+.yours-btn { font: 500 13px/1 var(--sans); white-space: nowrap; }
+.yours-count { color: var(--muted); font-size: 11px; }
+.yours-form { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
+.yours-form > .btn { align-self: flex-start; margin-top: 4px; }
+.yours-row { display: flex; align-items: center; gap: 8px; }
+.yours-row select { flex: none; max-width: 62%; font: 400 13px/1.3 var(--sans); }
+@media (max-width: 640px) {
+  .yours-row { flex-direction: column; align-items: stretch; gap: 2px; }
+  .yours-row select { max-width: 100%; font-size: 16px; } /* 16px: iOS zooms into anything smaller */
+}
 /* Dragging: the tab being moved fades, a line shows where it would land, its name follows the pointer */
 .tab-dragging { opacity: .4; }
 .tab-mark { flex: none; border-radius: 2px; background: var(--accent); list-style: none; }

@@ -3,6 +3,7 @@ group can be made of."""
 
 from dataclasses import dataclass
 
+from django.db import transaction
 from django.http import HttpRequest
 
 from accounts.access import project_decisions
@@ -11,7 +12,7 @@ from osaid_review import timing
 from registry import get_registry
 
 from .layout import Layout, resolve
-from .models import TabSettings
+from .models import ProjectChoiceForYours, TabSettings
 
 CACHE_ATTRIBUTE = "_tab_layout"
 CHOICES_ATTRIBUTE = "_tab_repo_choices"
@@ -100,6 +101,32 @@ def reset(request: HttpRequest) -> None:
         TabSettings.objects.filter(user=person).delete()
     if hasattr(request, CACHE_ATTRIBUTE):
         delattr(request, CACHE_ATTRIBUTE)
+
+
+def yours_choices(user) -> dict[str, bool]:
+    """The person's say on their Your projects: project key to True (always in it) or False
+    (left out). A project not named is automatic."""
+    if user is None or not user.is_authenticated:
+        return {}
+    rows = ProjectChoiceForYours.objects.filter(user=user)
+    return dict(rows.values_list("project", "included"))
+
+
+def save_yours_choices(user, choices: dict[str, bool | None]) -> None:
+    """Keep each named project's choice (None: back to automatic). Others are left as they are."""
+    with transaction.atomic():
+        for key, included in choices.items():
+            if included is None:
+                ProjectChoiceForYours.objects.filter(user=user, project=key).delete()
+            else:
+                ProjectChoiceForYours.objects.update_or_create(
+                    user=user, project=key, defaults={"included": included}
+                )
+
+
+def reset_yours_choices(user) -> None:
+    """Every project back to automatic."""
+    ProjectChoiceForYours.objects.filter(user=user).delete()
 
 
 @timing.timed("group_choices")

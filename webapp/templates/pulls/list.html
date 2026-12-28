@@ -14,6 +14,7 @@
     </div>
     <div class="pr-tabbar">
 {% include "hometabs/_tabbar.html" with tabs_next=request.get_full_path %}
+{% if yours_menu %}{% include "hometabs/_yours.html" %}{% endif %}
       <form method="post" class="list-refresh">
         {% csrf_token %}
         <span class="muted" data-list-part="updated">{% if updated %}{{ updated }} · {% endif %}<button type="submit" class="linkbtn">Refresh</button></span>

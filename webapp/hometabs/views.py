@@ -1,4 +1,5 @@
-"""Changing one's tabs: every button and drag of the tab bar posts here (`/tabs/`).
+"""Changing one's tabs: every button and drag of the tab bar posts here (`/tabs/`). What is in
+one's Your projects is chosen on that page and posted to `/tabs/yours/`.
 
 A form post (no JavaScript, or a button in the caret panel) is answered with a redirect back to
 the page it came from (`next`, which must be an address on this site), or to a new group's page.
@@ -17,6 +18,8 @@ from .layout import HOME_PATH, Editor, TabChangeError, group_path
 NOTICE_KEY = "tabs_notice"
 FETCH_HEADER = "fetch"
 GROUP_OPS = ("group_new", "group_edit")
+# What the Your projects form sends for each project
+YOURS = {"auto": None, "in": True, "out": False}
 
 
 def _next(request: HttpRequest) -> str:
@@ -101,3 +104,20 @@ def edit(request: HttpRequest) -> HttpResponse:
         )
         return HttpResponse(html)
     return HttpResponseRedirect(go)
+
+
+@require_POST
+def choose_yours(request: HttpRequest) -> HttpResponse:
+    """Save which projects are in the person's Your projects (`project:<key>` = auto, in or out),
+    or put them all back to automatic (`op=reset`). Only projects the person may see are taken."""
+    if request.user.is_authenticated:
+        if request.POST.get("op") == "reset":
+            store.reset_yours_choices(request.user)
+        else:
+            choices = {}
+            for key in store.visible_registry(request).project_keys:
+                wanted = request.POST.get(f"project:{key}", "")
+                if wanted in YOURS:
+                    choices[key] = YOURS[wanted]
+            store.save_yours_choices(request.user, choices)
+    return HttpResponseRedirect(_next(request))

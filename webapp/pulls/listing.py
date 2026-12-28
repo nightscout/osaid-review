@@ -113,17 +113,26 @@ def your_projects(
     decisions: dict[str, Decision],
     login: str = "",
     listings: Listings | None = None,
+    choices: Mapping[str, bool] | None = None,
 ) -> list[Project]:
     """Your projects (the home page, and the API's scope=yours): those you are part of, as the
     session last knew it: you are in one of their access teams or have write access to their
     root (`Decision.involved`), or GitHub has asked you to review a pull request of theirs. A
     project needs no test set up: where there is none, or you may not start one, its pull
-    requests show as View only."""
+    requests show as View only.
+
+    `choices` is the person's own say (hometabs.store.yours_choices): a project mapped to True is
+    in the list and one mapped to False is not, whatever the above; one not named is as above.
+    It changes what is listed, never what they may see or start. None: no say, the rule alone."""
+    choices = choices or {}
     asked = reviewing(registry, listings or Listings.load(registry), login)
     return [
         p
         for p in registry.projects
-        if p.key in asked or (decisions.get(p.key) is not None and decisions[p.key].involved)
+        if choices.get(
+            p.key,
+            p.key in asked or (decisions.get(p.key) is not None and decisions[p.key].involved),
+        )
     ]
 
 

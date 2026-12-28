@@ -15,3 +15,23 @@ class TabSettings(models.Model):
 
     def __str__(self) -> str:
         return f"Tabs of {self.user}"
+
+
+class ProjectChoiceForYours(models.Model):
+    """One person's say on whether a project is in their Your projects: always (`included`) or
+    never. No row means automatic: the project is in it when they are part of it or have been
+    asked to review one of its pull requests (pulls.listing.your_projects). It only says what is
+    listed for them, never what they may see or start."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="yours_choices"
+    )
+    project = models.CharField(max_length=100)  # a registry project's key
+    included = models.BooleanField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "project"], name="one_yours_choice")]
+
+    def __str__(self) -> str:
+        return f"{self.project} {'in' if self.included else 'out of'} {self.user}'s projects"

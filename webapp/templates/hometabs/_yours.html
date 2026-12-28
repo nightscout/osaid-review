@@ -1,0 +1,29 @@
+{# Which projects are in Your projects (pulls.views._yours, hometabs.views.choose_yours): each is automatic, always in or left out. A plain details element and form, so it needs no JavaScript. #}
+<details class="tab-pop yours-pop" data-yours-menu>
+  <summary class="tab-btn yours-btn" title="Choose what is in Your projects">Projects <span class="yours-count">{{ yours_count }}</span></summary>
+  <div class="tab-panel tab-panel-wide">
+    <p class="tab-hint">What Your projects lists for you. Automatic follows your access teams, write access and review requests. This changes nothing about what you can see or test.</p>
+    <form method="post" action="{% url 'yours_choose' %}" class="yours-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+{% for entry in yours_menu %}
+      <label class="yours-row">
+        <span class="tab-row-name" title="{{ entry.name }}">{{ entry.name }}</span>
+        <select name="project:{{ entry.key }}">
+          <option value="auto"{% if entry.choice == "auto" %} selected{% endif %}>Automatic ({% if entry.automatic %}included{% else %}not included{% endif %})</option>
+          <option value="in"{% if entry.choice == "in" %} selected{% endif %}>Always include</option>
+          <option value="out"{% if entry.choice == "out" %} selected{% endif %}>Leave out</option>
+        </select>
+      </label>
+{% endfor %}
+      <button type="submit" name="op" value="save" class="btn btn-s">Save</button>
+    </form>
+{% if yours_chosen %}
+    <form method="post" action="{% url 'yours_choose' %}" class="tab-reset">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit" name="op" value="reset" class="linkbtn">Set every project back to automatic</button>
+    </form>
+{% endif %}
+  </div>
+</details>

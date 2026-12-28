@@ -14,7 +14,7 @@ from accounts import repo_access
 from accounts.access import project_decisions
 from github import GitHubUnavailable, NotFound, get_gateway
 from hometabs.layout import ALL, MINE, group_id
-from hometabs.store import layout_for
+from hometabs.store import layout_for, visible_registry, yours_choices
 from registry import describe, get_registry, repo_names
 
 from . import background, listing, lookup, repositories, sync, text
@@ -168,7 +168,8 @@ def _yours(request: HttpRequest) -> HttpResponse:
     """Your projects: the open pull requests of every repository of each project you are part
     of, and of nothing else: you are in one of its access teams or have write access to its root
     (as decided at sign-in and kept in the session), or GitHub has asked you to review one of its
-    pull requests (listing.your_projects)."""
+    pull requests (listing.your_projects). The person can put any project in or leave it out
+    (the Projects menu of the page, hometabs.views.choose_yours)."""
     registry = get_registry()
     try:
         decisions = project_decisions(request)
@@ -181,20 +182,43 @@ def _yours(request: HttpRequest) -> HttpResponse:
                 "notice": f"{UNREACHABLE} Your projects are not listed.",
             },
         )
-    yours = listing.your_projects(registry, decisions, _login(request))
+    login = _login(request)
+    automatic = {p.key for p in listing.your_projects(registry, decisions, login)}
+    choices = yours_choices(request.user)
+    yours = [p for p in registry.projects if choices.get(p.key, p.key in automatic)]
+    seen = visible_registry(request).projects
+    menu = [
+        {
+            "key": p.key,
+            "name": p.name,
+            "choice": {True: "in", False: "out", None: "auto"}[choices.get(p.key)],
+            "automatic": p.key in automatic,
+            "listed": choices.get(p.key, p.key in automatic),
+        }
+        for p in seen
+    ]
+    if yours:
+        empty = "No open pull requests in your projects."
+    elif any(choices.get(p.key) is False for p in seen):
+        empty = "No projects are in your projects: choose them under Projects, above."
+    else:
+        empty = (
+            "You are not part of any project: you have no write access to one's "
+            "repository, are in none of their teams and have not been asked to review "
+            "a pull request of one. You can add a project under Projects, above."
+        )
     return _list_page(
         request,
         yours,
         tested=yours,
         current=MINE,
         only_tested=False,
-        empty=(
-            "No open pull requests in your projects."
-            if yours
-            else "You are not part of any project: you have no write access to one's "
-            "repository, are in none of their teams and have not been asked to review "
-            "a pull request of one."
-        ),
+        empty=empty,
+        extra={
+            "yours_menu": menu,
+            "yours_count": sum(entry["listed"] for entry in menu),
+            "yours_chosen": any(entry["choice"] != "auto" for entry in menu),
+        },
     )
 
 
@@ -249,6 +273,7 @@ def _list_page(
     empty: str,
     repos: tuple[str, ...] = (),
     nothing_left: str = "",
+    extra: dict | None = None,
 ) -> HttpResponse:
     """A list of open pull requests over `projects` and, for a group, the single repositories
     `repos` of any other project, filtered, sorted and cut into pages of PULLS_PAGE_SIZE rows
@@ -311,6 +336,7 @@ def _list_page(
             "notice": _notice(shown),
             "updated": _refreshed_note(request) or _updated(shown),
             "empty": empty,
+            **(extra or {}),
         },
     )
 

@@ -4,12 +4,14 @@ and the stand-in drivers only: the driver's start and the autofill process are r
 run for real."""
 
 import pytest
+from django.contrib.auth.models import User
 
 from autofill import backends, runner
 from autofill.models import FAILED, QUEUED, SUCCEEDED, Autofill
 from drivers import get_driver
 from github import GitHubUnavailable
 from github.fixtures import simulate_outage
+from hometabs.store import save_yours_choices
 from runs.flow import (
     CANCEL_CANNOT,
     CANCEL_NO_ACCESS,
@@ -534,6 +536,9 @@ def test_refresh_reads_the_lists_repositories_now_then_holds_back(api, reads):
 def test_refresh_of_your_projects_or_one_repository(api, reads):
     yours = ok(api.post("pulls/refresh/", {"scope": "yours"}))["repos"]
     assert "nightscout/Trio" in yours and "LoopKit/LoopWorkspace" not in yours
+    save_yours_choices(User.objects.get(username="example-dev"), {"loop": True, "trio": False})
+    chosen = ok(api.post("pulls/refresh/", {"scope": "yours"}))["repos"]
+    assert "LoopKit/Loop" in chosen and "nightscout/Trio" not in chosen
     one = ok(api.post("pulls/refresh/", {"repo": "nightscout/nocturne"}))["repos"]
     assert one == ["nightscout/nocturne"]
     assert refused(api.post("pulls/refresh/", {"project": "nope"}), 400, "invalid")

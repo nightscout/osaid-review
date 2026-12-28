@@ -30,6 +30,7 @@ from rest_framework.response import Response
 
 from autofill import ask
 from github import GitHubUnavailable, get_gateway
+from hometabs.store import yours_choices
 from publicruns import autocomment
 from pulls import listing as pull_listing
 from pulls import sync as pull_sync
@@ -283,7 +284,16 @@ def do_refresh(request: HttpRequest, body: dict, decisions: dict) -> Answer:
         except KeyError:
             raise serializers.ValidationError({"project": "No such project."}) from None
     elif body["scope"] == "yours":
-        projects = pull_listing.your_projects(registry, decisions, request.user.get_username())
+        projects = [
+            p
+            for p in pull_listing.your_projects(
+                registry,
+                decisions,
+                request.user.get_username(),
+                choices=yours_choices(request.user),
+            )
+            if p.key not in listings.hidden_projects
+        ]
     else:
         projects = list(registry.projects)
     filters = pull_listing.Filters(repo=body["repo"].strip())

@@ -21,6 +21,7 @@ from accounts import repo_access
 from accounts.access import project_decisions
 from autofill import runner as autofill_runner
 from autofill.models import STATUSES, Autofill
+from hometabs.store import yours_choices
 from pulls import discovery
 from pulls import listing as pull_listing
 from pulls.membership import Listings
@@ -125,7 +126,10 @@ def pulls(params: Mapping[str, Any], request: HttpRequest) -> QuerySet[PullReque
         yours = [
             p
             for p in pull_listing.your_projects(
-                registry, decisions(request), request.user.get_username()
+                registry,
+                decisions(request),
+                request.user.get_username(),
+                choices=yours_choices(request.user),
             )
             if p.key not in hidden
         ]

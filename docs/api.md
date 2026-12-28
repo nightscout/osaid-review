@@ -137,7 +137,8 @@ Lists come in pages of `PULLS_PAGE_SIZE` (50) unless `?page_size=` asks for anot
 
 `/pulls/`: `project` (a key), `scope` (`all`, the default, or `yours`: the projects you are part of,
 as in Your projects: you have write access to the root repository or are in an access team, or
-GitHub has asked you to review one of their pull requests), `repo` (`owner/name`, any case),
+GitHub has asked you to review one of their pull requests, plus the projects you added under
+Projects on that page and minus those you left out), `repo` (`owner/name`, any case),
 `number`, `state` (`open`, the default, `closed` or `all`), `author`, `assignee` (a GitHub login,
 any case, `@me` or `@none`: assigned to nobody), `draft` (`true` or `false`), `all_branches` (`true`
 or `false`). With `project` or `scope=yours`, a submodule a project follows on a branch (`branch =`
