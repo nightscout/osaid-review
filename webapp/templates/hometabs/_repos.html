@@ -1,6 +1,6 @@
-{# Beside the selected tab in the bar (_tabbar.html): which repositories a project's or group's tab lists for this person (pulls.views._repos_menu, hometabs.views.choose_repos): the usual ones, those but some, or only the ones chosen. A details element and form that needs no JavaScript; the style sheet shows the part that goes with the picked radio, and app.js (select[data-multicombo]) makes the multiple select a box to type in. #}
-<details class="tab-pop repos-pop" name="list-menu" data-repos-menu{% if repos_menu.notice %} open{% endif %}>
-  <summary class="tab-btn repos-btn" title="Choose the repositories this tab lists">Repos <span class="repos-count{% if repos_menu.mode != "default" %} repos-changed{% endif %}">{{ repos_menu.count }}</span></summary>
+{# A menu on the selected tab (_tabbar.html), as Your projects has (_yours.html): which repositories a project's or group's tab lists for this person (pulls.views._repos_menu, hometabs.views.choose_repos): the usual ones, those but some, or only the ones chosen. A details element and form that needs no JavaScript; the style sheet shows the part that goes with the picked radio, and app.js (select[data-multicombo]) makes the multiple select a box to type in. #}
+<details class="tab-pop tab-own repos-pop" name="list-menu" data-repos-menu{% if repos_menu.notice %} open{% endif %}>
+  <summary class="tab-btn tab-own-btn" title="Choose the repositories the {{ repos_menu.name }} tab lists ({{ repos_menu.count }} now)">{% include "hometabs/_chevron.html" %}<span class="sr-only">Choose the repositories the {{ repos_menu.name }} tab lists</span></summary>
   <div class="tab-panel tab-panel-wide">
 {% if repos_menu.notice %}
     <p class="banner warn tab-notice" role="alert">{{ repos_menu.notice }}</p>

@@ -1513,17 +1513,11 @@ multiCombos(document);
     return ids;
   }
 
-  // The menu of Your projects (hometabs/_yours.html) follows that tab about
-  function keepYours(bar, menu) {
-    if (menu) bar.querySelector('nav > [data-tab="mine"], nav > [data-visiting]')?.after(menu);
-  }
-
-  // The selected tab's Repos control (hometabs/_repos.html) is only in the page's own bar, not in
-  // the bar a save answers with: it is carried over, beside the tab it belongs to
-  function keepRepos(bar, fresh) {
-    const repos = bar.querySelector("[data-repos-menu]");
-    const here = fresh.querySelector('nav[data-tab-zone="shown"] > .here');
-    if (repos && here) here.after(repos);
+  // The menu of the selected tab (.tab-own: Your projects' or Repos) follows that tab about,
+  // within a bar or into the one a save answers with, which does not have it
+  function keepOwn(bar, into = bar) {
+    const menu = bar.querySelector(".tab-own");
+    if (menu) into.querySelector("nav > .here")?.after(menu);
   }
 
   async function save(bar, ids) {
@@ -1547,9 +1541,7 @@ multiCombos(document);
       if (!fresh) throw new Error("no tab bar in the answer");
       const freshMenu = fresh.querySelector("[data-tab-menu]");
       if (freshMenu && menu) freshMenu.open = menu.open;
-      // the answer does not list your projects, so the menu moves over from the old bar
-      keepYours(fresh, bar.querySelector("[data-yours-menu]"));
-      keepRepos(bar, fresh);
+      keepOwn(bar, fresh);
       bar.replaceWith(document.adoptNode(fresh));
       multiCombos(fresh);
     } catch {
@@ -1607,7 +1599,7 @@ multiCombos(document);
     const before = shownIds(bar);
     const ids = order();
     if (drag.zone === drag.item.parentElement) drag.zone.insertBefore(drag.item, drag.mark);
-    keepYours(bar, bar.querySelector("[data-yours-menu]"));
+    keepOwn(bar);
     end();
     justDragged = true;
     setTimeout(() => {
@@ -1637,11 +1629,13 @@ multiCombos(document);
   );
 })();
 
-// The menu of the Your projects tab hangs from the start of the tab bar (app.css). The tab may
-// have been moved along the row, so the open panel is put under it, kept within the window.
+// The menu of the selected tab (.tab-own: Your projects' or Repos) hangs from the start of the tab
+// bar (app.css). The tab may be anywhere along the row, so the open panel is put under it, kept
+// within the window. On arrival the row is scrolled to have the menu's button in view. Without
+// JavaScript the panel opens at the bar's left edge.
 (() => {
   const place = () => {
-    const menu = document.querySelector("details[data-yours-menu][open]");
+    const menu = document.querySelector("details.tab-own[open]");
     if (!menu) return;
     const panel = menu.querySelector(".tab-panel");
     const tab = menu.previousElementSibling.getBoundingClientRect();
@@ -1652,29 +1646,10 @@ multiCombos(document);
   document.addEventListener("toggle", place, true); // toggle does not bubble
   document.addEventListener("scroll", place, true); // the tab row scrolls sideways
   window.addEventListener("resize", place);
-})();
-
-// The Repos panel of the selected tab is placed against the whole tab bar (the row of tabs would
-// clip it): when it opens it is moved under its button, as far as the window allows. The tab is
-// also scrolled into the row's view, with its button. Without JavaScript the panel opens at the
-// bar's left edge.
-(() => {
-  const place = (menu) => {
-    const panel = menu.querySelector(".tab-panel");
-    const bar = menu.closest("[data-tabbar]").getBoundingClientRect();
-    const button = menu.querySelector("summary").getBoundingClientRect();
-    const room = document.documentElement.clientWidth - 12 - panel.offsetWidth;
-    const left = Math.max(12, Math.min(button.left, room));
-    panel.style.left = `${left - bar.left}px`;
-  };
-  document.addEventListener("toggle", (event) => {
-    const menu = event.target;
-    if (menu instanceof HTMLElement && menu.matches("[data-repos-menu]") && menu.open) place(menu);
-  }, true);
-  const menu = document.querySelector("[data-repos-menu]");
+  const menu = document.querySelector("details.tab-own");
   if (!menu) return;
   const row = menu.closest("nav");
   const past = menu.getBoundingClientRect().right - row.getBoundingClientRect().right;
   if (past > 0) row.scrollLeft += past;
-  if (menu.open) place(menu);
+  place(); // one that arrives open (with something to say)
 })();

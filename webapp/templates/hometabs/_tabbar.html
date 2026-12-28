@@ -29,7 +29,7 @@
     </div>
   </details>
   <details class="tab-pop tab-menu" name="list-menu" data-tab-menu>
-    <summary class="tab-btn" title="Hidden tabs and tab settings"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.25 8 9.75l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="sr-only">Hidden tabs and tab settings</span>{% if tabs.hidden %}<span class="tab-count">{{ tabs.hidden|length }}</span>{% endif %}</summary>
+    <summary class="tab-btn" title="Hidden tabs and tab settings">{% include "hometabs/_chevron.html" %}<span class="sr-only">Hidden tabs and tab settings</span>{% if tabs.hidden %}<span class="tab-count">{{ tabs.hidden|length }}</span>{% endif %}</summary>
     <div class="tab-panel tab-panel-wide">
 {% if tabs_notice %}
       <p class="banner warn tab-notice" role="alert">{{ tabs_notice }}</p>

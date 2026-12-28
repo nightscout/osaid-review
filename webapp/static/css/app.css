@@ -1206,22 +1206,22 @@ a.tab-row-name:hover { text-decoration: underline; }
 .tab-group-delete { margin: 6px 0 0; }
 .tab-danger { color: var(--bad); }
 .tab-reset { margin: 0; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; }
-/* The menu of the Your projects tab (hometabs/_yours.html): what it lists, one choice each. Its
-   button sits against the tab's name and carries the tab's underline on. The panel hangs from the
-   whole tab bar, not from the tab list, which scrolls and would cut it off: so neither the list nor
-   the menu is positioned (app.js moves the panel under the tab when the tab is not the first). */
+/* The menu of the selected tab: what is in Your projects (hometabs/_yours.html), or which
+   repositories a project's or group's tab lists (hometabs/_repos.html). Its button sits against the
+   tab's name and carries the tab's underline on. The panel hangs from the whole tab bar, not from
+   the tab list, which scrolls and would cut it off: so neither the list nor the menu is positioned
+   (app.js moves the panel under the tab when the tab is not the first). */
 .tabbar { position: relative; }
 .pr-tabbar .tabbar .tab-list { position: static; }
-.yours-pop { position: static; display: flex; align-items: center; margin-left: -24px; padding: 0 0 1px 3px; border-bottom: 3px solid var(--accent); }
-@media (max-width: 960px) { .yours-pop { margin-left: -12px; } }
-.yours-btn { position: relative; min-width: 22px; height: 24px; padding: 0 3px; }
-.yours-btn:focus-visible { outline-offset: -2px; }
-.yours-pop .tab-panel { left: 0; right: auto; white-space: normal; }
+.tab-own { position: static; display: flex; align-items: center; margin-left: -24px; padding: 0 0 1px 3px; border-bottom: 3px solid var(--accent); }
+@media (max-width: 960px) { .tab-own { margin-left: -12px; } }
+.tab-own-btn { position: relative; min-width: 22px; height: 24px; padding: 0 3px; }
+.tab-own-btn:focus-visible { outline-offset: -2px; }
+.tab-own .tab-panel { left: 0; right: auto; width: 360px; white-space: normal; text-align: left; }
 .yours-form { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; }
 .yours-form > .btn { align-self: flex-start; margin-top: 4px; }
 .yours-row { display: flex; align-items: center; gap: 8px; }
 /* Wide enough for the longest choice with room to spare: platform fonts and select arrows differ */
-.yours-pop .tab-panel { width: 360px; }
 .yours-row select { flex: none; width: 230px; font: 400 13px/1.3 var(--sans); }
 @media (max-width: 640px) {
   .yours-row { flex-direction: column; align-items: stretch; gap: 2px; }
@@ -1229,17 +1229,6 @@ a.tab-row-name:hover { text-decoration: underline; }
 }
 /* The Repos menu of a project's or group's tab (hometabs/_repos.html): how its repositories are
    chosen, then the part that goes with that choice */
-/* It sits beside the selected tab, inside the row of tabs, which scrolls sideways: the panel is
-   placed against the whole bar so that the row does not clip it (app.js moves it under its
-   button) */
-.tabbar:has(.repos-pop) { position: relative; }
-.pr-tabbar .pr-tabs:has(.repos-pop) { position: static; }
-.repos-pop { position: static; align-self: center; margin-left: -16px; }
-.repos-pop .tab-panel { top: calc(100% + 1px); right: auto; left: 0; width: 340px; white-space: normal; text-align: left; }
-.repos-btn { font: 500 13px/1 var(--sans); white-space: nowrap; }
-.repos-count { color: var(--muted); font-size: 11px; }
-@media (max-width: 960px) { .repos-pop { margin-left: -6px; } }
-.repos-changed { color: var(--accent); }
 .repos-form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 0; }
 .repos-form > .btn { align-self: flex-start; }
 .repos-form fieldset { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: 14px; }
@@ -1266,6 +1255,6 @@ a.tab-row-name:hover { text-decoration: underline; }
   /* A phone has no room beside a button: every panel spans the row instead */
   .pr-tabbar { position: relative; column-gap: 8px; }
   .pr-tabbar .tab-actions, .pr-tabbar .tab-pop { position: static; }
-  .pr-tabbar .tab-panel, .pr-tabbar .yours-pop .tab-panel { left: 0; right: 0; width: auto; max-width: none; }
+  .pr-tabbar .tab-panel { left: 0; right: 0; width: auto; max-width: none; }
 }
 .notice .pr-sync-spin { display: inline-block; vertical-align: -1px; margin-right: 6px; }

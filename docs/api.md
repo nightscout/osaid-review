@@ -146,7 +146,7 @@ in the root's `.gitmodules`) lists only the pull requests into that branch, unle
 `true`.
 
 `project` and `scope=yours` list the repositories your tabs on the website do. Where you changed
-a project's with Repos on its tab (some left out, or only the ones you chose, which may include
+a project's in the menu on its tab (some left out, or only the ones you chose, which may include
 other projects' repositories), these filters follow it. `scope=all` with no `project` does not, and
 neither does `GET /api/v1/projects/`, which describes the projects themselves.
 
@@ -238,7 +238,7 @@ that one too). Then read it with `GET /api/v1/autofills/<id>/` until `pending` i
 
 `POST /api/v1/pulls/refresh/` with `project` (a key), or `scope` (`all`, the default, or `yours`),
 and optionally `repo`: the list it refreshes, as `/p/<key>/`, `/all/` or `/` with its repository
-filter, with your Repos choices applied as above. It reads those repositories from GitHub now, except one refreshed by anyone within the
+filter, with your choices of repositories applied as above. It reads those repositories from GitHub now, except one refreshed by anyone within the
 cooldown: then `held_back_since` says when. 200 with `repos`, the repositories it covered.
 
 ### Changing assignees
