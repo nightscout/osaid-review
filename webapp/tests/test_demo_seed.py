@@ -132,3 +132,18 @@ def test_nothing_more_is_seeded_where_the_github_data_is_real(local_mode, use_ga
     call_command("seed_demo")
     for model in (TestRun, AgenticReview, Autofill, TabSettings, TabRepos, ProjectChoiceForYours):
         assert not model.objects.exists()
+
+
+def test_the_demo_configuration_seeds_what_it_has_strategies_for(
+    local_mode, use_gateway, settings, use_registry
+):
+    """PROJECTS_CONFIG=webapp/fixtures/projects.demo.toml lacks some strategies."""
+    use_registry(SHIPPED_FIXTURES.with_name("projects.demo.toml"))
+    settings.GITHUB_DEMO_FIXTURES_FILE = DEMO
+    use_gateway(
+        FixtureGateway.from_path(
+            SHIPPED_FIXTURES, {}, pulls_path=SHIPPED_PULL_FIXTURES, demo_path=DEMO
+        )
+    )
+    call_command("seed_demo")
+    assert TestRun.objects.filter(driver_state__seeded="timed-out").exists()

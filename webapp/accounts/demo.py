@@ -142,11 +142,14 @@ def _create(spec: dict, now, position: int) -> TestRun | None:
     pull = saved_pull(repo, int(number))
     if pull is None:
         return None
+    try:
+        snapshot = _snapshot(spec)
+    except KeyError:  # another configuration, without that project or strategy
+        return None
     user, made = get_user_model().objects.get_or_create(username=spec["user"])
     if made:
         user.set_unusable_password()
         user.save(update_fields=["password"])
-    snapshot = _snapshot(spec)
     names = fake.step_names(spec["project"], spec["strategy"])
     created, running_at, completed_at = _times(spec, now)
     kind = spec["state"]
