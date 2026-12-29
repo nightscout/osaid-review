@@ -111,7 +111,10 @@ code are the authority on what changed; these facts say where it can be seen.
   - Let the harness decide: a small model reads the pull request and decides.
 - Agent time limit: the testing agent's minutes (per round). Walking a pump setup, priming a pod,
   waiting for glucose readings and long flows all need more.
-- Model: the testing agent's model. Sonnet by default; Opus for long or subtle flows.
+- Model: the testing agent's model. Sonnet 5.6 by default; Opus 5.6 for long or subtle flows. Fable
+  5.2 and Haiku 5.5 are there for a person to pick.
+- Thinking level: how much the testing agent thinks as it works. Default leaves it to Claude Code
+  and suits most tests; a higher level is slower and uses more of the agent's time limit.
 - LoopWorkspace branch (pull requests on a submodule only): the LoopWorkspace branch to build with
   the submodule. Blank lets the run pick the pump's branch: the one that has this submodule,
   feat/tandem-next-dev for the Tandem pump, next-dev for an Omnipod.

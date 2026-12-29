@@ -5,8 +5,8 @@ import re
 import pytest
 
 from registry.model import BRANCH_PATTERN
-from runs.forms import BRANCH_HTML_PATTERN, visible_inputs
-from tests.runs_helpers import make_form
+from runs.forms import BRANCH_HTML_PATTERN, StrategyForm, visible_inputs
+from tests.runs_helpers import FORM_CONFIG, demo_strategy, make_form
 
 pytestmark = pytest.mark.django_db
 
@@ -45,6 +45,29 @@ def test_a_choice_shows_only_the_choices_visible_for_the_repository():
     form = make_form({"f_mode": "c"})
     assert not form.is_valid() and "f_mode" in form.errors
     assert make_form({"f_mode": "c"}, repo="o/other", role="other").is_valid()
+
+
+def test_a_value_a_choice_replaced_is_read_as_that_choice():
+    text = FORM_CONFIG.replace(
+        '{ value = "b", label = "Beta" }', '{ value = "b", label = "Beta", formerly = ["old"] }'
+    ).replace('only_repos = ["o/other"] }', 'only_repos = ["o/other"], formerly = ["gone"] }')
+    strategy = demo_strategy(text)
+    form = StrategyForm(strategy, "o/demo", "root", data={"f_mode": "old", "f_needed": "yes"})
+    drawn = [str(radio.tag()) for radio in row(form, "mode").bound]
+    assert " checked" in drawn[1] and not any("old" in tag for tag in drawn)
+    assert form.is_valid(), form.errors
+    assert form.inputs()["mode"] == "b" and form.values()["mode"] == "b"
+    assert ("f_mode", "b") in form.carried()
+    assert {"label": "Mode", "value_label": "Beta"} in form.options()
+    # a field shown by the new value is shown for the old one
+    assert form.values()["detail"] == "x"
+    # one whose choice this repository is not offered is refused, as the choice itself is
+    assert not StrategyForm(strategy, "o/demo", "root", data={"f_mode": "gone"}).is_valid()
+
+
+def test_a_choice_nothing_was_sent_for_shows_its_default():
+    drawn = [str(radio.tag()) for radio in row(make_form({"f_notes": "x"}), "mode").bound]
+    assert " checked" in drawn[0] and " checked" not in drawn[1]
 
 
 def test_help_becomes_a_hint_and_show_if_a_data_attribute():

@@ -115,14 +115,31 @@ choices = [
   { value = "60", label = "60 minutes" },
 ]
 
+# Full model IDs, from the harness's harness/models.py. The default must be the harness's own, as a
+# value left at it is not sent. `formerly`: the aliases offered before, which earlier runs still hold
 [[projects.trio.strategies.simulator.fields]]
 input = "claude_model"
 label = "Model"
 type = "choice"
-default = "sonnet"
+default = "claude-sonnet-5-6"
 choices = [
-  { value = "sonnet", label = "Sonnet" },
-  { value = "opus",   label = "Opus" },
+  { value = "claude-sonnet-5-6", label = "Sonnet 5.6", formerly = ["sonnet"] },
+  { value = "claude-opus-5-6",   label = "Opus 5.6",   formerly = ["opus"] },
+  { value = "claude-fable-5-2",  label = "Fable 5.2" },
+  { value = "claude-haiku-5-5",  label = "Haiku 5.5" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "claude_effort"
+label = "Thinking level"
+type = "choice"
+default = "default"
+help = "How much the agent thinks as it works. Default is Claude Code's own level for the model."
+choices = [
+  { value = "default", label = "Default" },
+  { value = "medium",  label = "Medium" },
+  { value = "high",    label = "High" },
+  { value = "xhigh",   label = "Extra high" },
 ]
 
 [[projects.trio.strategies.simulator.fields]]
@@ -148,7 +165,10 @@ repo = "jwoglom/trio-test-harness"
 ref = "main"
 job = "e2e"                         # the called job: GitHub names it "e2e / e2e"
 workflow_input = "pump"
-inputs = ["trio", "submodules", "devices", "claude_model", "agent_instructions", "agent_minutes"]
+inputs = [
+  "trio", "submodules", "devices", "claude_model", "claude_effort", "agent_instructions",
+  "agent_minutes",
+]
 
 # Each workflow's own inputs, and its run name (a fallback, used only when GitHub does not say
 # which run a dispatch started): the app's pull request or branch, " + " and the submodule's
@@ -191,7 +211,7 @@ match_run_name = [
 driver = "local_process"
 label = "This computer"
 runs_on = "This computer's iOS Simulator, through its trio-test-harness checkout"
-help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names), and its job run command, which is still waiting to be merged into the harness."
+help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names). A checkout from before 29 December 2026 needs a git pull to take a thinking level."
 typical_minutes = [30, 90]
 max_per_user = 6
 limit_hours = 6
@@ -207,7 +227,7 @@ output_flag = "--output"
 driver = "command"
 label = "Command to copy"
 runs_on = "A Mac with Xcode, the GitHub CLI and Claude Code signed in (the harness's README lists the rest)"
-help = "Uses the harness's job run command, which is still waiting to be merged into trio-test-harness."
+help = "Uses the harness's job run command. A trio-test-harness folder from before 29 December 2026 needs a git pull to take a thinking level."
 setup = [
   "[ -d trio-test-harness ] || gh repo clone jwoglom/trio-test-harness",
   "cd trio-test-harness",

@@ -145,6 +145,13 @@ def test_preview_of_the_runner_that_gives_a_command_gives_it(api):
     assert not TestRun.objects.exists()
 
 
+def test_a_model_alias_from_before_full_ids_is_still_taken(api):
+    values = {"claude_model": "opus", "claude_effort": "high"}
+    data = ok(api.post("runs/preview/", {**TRIO, "runner": "command", "values": values}))
+    assert "-f claude_model=claude-opus-5-6 -f claude_effort=high" in data["command"]
+    assert data["values"]["claude_model"] == "claude-opus-5-6"
+
+
 def test_preview_values_that_do_not_fit_say_which(api):
     # TandemKit is tested on the emulated Tandem pump only, as its form says
     data = refused(

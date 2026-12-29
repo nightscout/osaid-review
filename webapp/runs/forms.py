@@ -18,7 +18,8 @@ What goes to the backend (`inputs`) leaves out every value equal to its field's 
 every text or branch field left blank, so the backend's own defaults stay the source of truth. A
 choice whose declared default is not offered for the repository (`except_repos`, `only_repos`)
 defaults to the first one that is, and that is sent. A choice field with one choice left is shown
-as that value, not as a choice.
+as that value, not as a choice. A value a choice replaced (`formerly`), which an earlier run, a
+saved autofill or an API request may still hold, is read as that choice.
 """
 
 import json
@@ -68,6 +69,22 @@ class _Text(forms.CharField):
     def to_python(self, value):
         value = super().to_python(value)
         return value.replace("\r\n", "\n").replace("\r", "\n") if value else value
+
+
+class _Choice(forms.ChoiceField):
+    """A choice that reads the values its choices replaced as those choices, and shows its default
+    as chosen when nothing was sent for it (a run from before the field was added)."""
+
+    def __init__(self, *, formerly: Mapping[str, str], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.formerly = formerly
+
+    def prepare_value(self, value):
+        return self.initial if value in _BLANK else self.formerly.get(str(value), value)
+
+    def to_python(self, value):
+        value = super().to_python(value)
+        return self.formerly.get(value, value)
 
 
 def _same(value: Any, wanted: Any) -> bool:
@@ -202,8 +219,10 @@ class StrategyForm(forms.Form):
                     **common,
                 )
             case "choice":
-                built = forms.ChoiceField(
-                    choices=[(c.value, c.label) for c in field.visible_choices(repo, role)],
+                offered = field.visible_choices(repo, role)
+                built = _Choice(
+                    choices=[(c.value, c.label) for c in offered],
+                    formerly={old: c.value for c in offered for old in c.formerly},
                     widget=forms.RadioSelect,
                     initial=field.default_for(repo, role),
                     **common,

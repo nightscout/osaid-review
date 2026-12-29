@@ -575,8 +575,12 @@ def test_the_pull_request_page_fills_the_form_from_the_run(client, me):
     assert '<div class="test-page stack">' in html  # the strategy's own page
     assert "\nLook at the lock screen.</textarea>" in html
     assert re.search(r'value="45"[^>]*checked|checked[^>]*value="45"', html)
-    assert re.search(r'value="opus"[^>]*checked|checked[^>]*value="opus"', html)
-    assert not re.search(r'value="sonnet"[^>]*checked', html)
+    # the run is from before full model IDs and thinking levels: its alias is read as the model
+    # that replaced it, and the field it never had shows its default
+    assert re.search(r'name="f_claude_model" value="claude-opus-5-6"[^>]* checked', html)
+    assert not re.search(r'value="claude-sonnet-5-6"[^>]* checked', html)
+    assert 'value="opus"' not in html and 'value="sonnet"' not in html
+    assert re.search(r'name="f_claude_effort" value="default"[^>]* checked', html)
     assert "Review and start" in html  # it is only a form: nothing started
     assert TestRun.objects.count() == 1
 

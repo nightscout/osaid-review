@@ -47,6 +47,7 @@ SIMULATOR_FIELDS = [
     "devices",
     "agent_minutes",
     "claude_model",
+    "claude_effort",
 ]
 
 
@@ -180,7 +181,7 @@ def test_a_value_the_form_refuses_is_dropped_to_its_default_and_the_reason_says_
     assert (values["pump"], values["devices"], values["claude_model"]) == (
         "faketandem",
         "phone",
-        "sonnet",
+        "claude-sonnet-5-6",
     )
     assert "agent_instructions" not in values and "trio" not in values
     assert "valid choice" in reasons["pump"]
@@ -225,7 +226,8 @@ def test_an_answer_of_the_wrong_shape_drops_everything():
         "pump_scenario": "none",
         "devices": "phone",
         "agent_minutes": "30",
-        "claude_model": "sonnet",
+        "claude_model": "claude-sonnet-5-6",
+        "claude_effort": "default",
     }
     assert all(reason.startswith("Dropped (no value given)") for reason in reasons.values())
 
