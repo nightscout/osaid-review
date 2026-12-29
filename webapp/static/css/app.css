@@ -813,7 +813,7 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .chip-toggle:has(input:checked) { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .chip-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .prlist { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.prlist-head, .prrow { display: grid; grid-template-columns: minmax(0, 1fr) 160px 115px 160px; gap: 6px 20px; padding: 0 18px; }
+.prlist-head, .prrow { display: grid; grid-template-columns: minmax(0, 1fr) 172px 115px 160px; gap: 6px 20px; padding: 0 18px; }
 .prlist-head { padding-top: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-weight: 600; }
 /* Every column starts on the title's first line */
 .prrow { align-items: baseline; padding-top: 14px; padding-bottom: 14px; }
@@ -837,9 +837,15 @@ a.pager-btn:hover { background: var(--sunken); color: var(--accent); }
 .prrow-checks a { text-decoration: none; }
 .prrow-checks a:hover { text-decoration: underline; }
 .prrow-checks .muted { font-size: 13px; }
-/* Who it is assigned to, above the reviews: bold, its mark in the same place as theirs */
-.prrow-assignee { max-width: 100%; font: 700 13px/1.4 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
-.prrow-assignee-mark { display: inline-block; width: 1.1em; margin-right: 5px; text-align: center; font-size: 12px; }
+/* Who it is assigned to, above the reviews and set off from them: a bold heading, its mark where
+   theirs are, then a name a line under the heading's words. A login too long for the column is
+   cut short (its title has it whole) rather than broken in two */
+.prrow-assignee { max-width: 100%; margin-bottom: 6px; font: 700 13px/1.4 var(--sans); color: var(--ink); }
+.prrow-assignee-head { display: flex; align-items: center; gap: 4px; }
+.prrow-assignee-mark { flex: none; width: 14.3px; text-align: center; font-size: 11px; } /* 1.1em of the text, as .who's marks */
+.prrow-assignees { list-style: none; margin: 2px 0 0; padding: 0 0 0 18.3px; display: flex; flex-direction: column; gap: 2px; font-weight: 600; }
+.prrow-assignees li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.prrow-assignees .prrow-assignees-more { color: var(--muted); font-weight: 400; }
 .prrow-assignee-none { color: var(--muted); }
 .prrow-assignee-none::before { content: "\2013"; font: 700 12px/1 var(--glyph); display: inline-block; width: 1.1em; margin-right: 3px; text-align: center; }
 /* Who reviewed or commented, each behind the mark of where their reviews leave them */

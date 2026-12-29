@@ -102,15 +102,29 @@ def row(html, number):
 
 def cell(html, number):
     """A row's Reviews cell."""
-    return row(html, number).split('class="prrow-reviews">')[1].split('class="prrow-checks">')[0]
+    found = row(html, number).split('class="prrow-reviews">')[1].split('class="prrow-checks">')[0]
+    return lines(found)
 
 
 NOBODY = '<span class="prrow-assignee prrow-assignee-none">No assignee</span>'
 MARK = '<span class="prrow-assignee-mark" aria-hidden="true">\U0001f4cb</span>'
 
 
-def named(words):
-    return f'<span class="prrow-assignee">{MARK}{words}</span>'
+def named(*logins, more=0):
+    """The assignee block of a Reviews cell, as `lines` gives a cell's."""
+    heading = "Assignees:" if len(logins) + more > 1 else "Assignee:"
+    items = [f'<li title="{login}">{login}</li>' for login in logins]
+    if more:
+        items.append(f'<li class="prrow-assignees-more">+{more} more</li>')
+    return (
+        f'<div class="prrow-assignee"><span class="prrow-assignee-head">{MARK}{heading}</span>'
+        f'<ul class="prrow-assignees">{"".join(items)}</ul></div>'
+    )
+
+
+def lines(found):
+    """Markup without the space between its tags."""
+    return re.sub(r">\s+<", "><", found)
 
 
 @pytest.mark.parametrize("review", ["", "review_required", "changes_requested"])
@@ -119,10 +133,10 @@ def test_the_reviews_cell_starts_with_the_assignee_until_approved(local_client, 
         facts(spy, number, review)
     html = page(local_client, "/all/")
     one, several, nobody = (cell(html, n) for n in (9001, 9002, 9003))  # 9003 is a draft
-    assert named("another-example (Assignee)") in one
-    assert named("example-dev, sample-contributor (Assignees)") in several
+    assert named("another-example") in one
+    assert named("example-dev", "sample-contributor") in several
     assert NOBODY in nobody
-    for found, words in ((one, "another-example (Assignee)"), (nobody, "No assignee")):
+    for found, words in ((one, "another-example</li>"), (nobody, "No assignee")):
         assert found.index(words) < found.index('class="rv ')  # above the review decision
     # said once in the row, not again beside the author
     assert "assigned to" not in row(html, 9001) + row(html, 9002)
@@ -143,14 +157,14 @@ def test_an_approval_of_an_older_head_commit_does_not_hide_the_line(local_client
     page(local_client, "/all/")
     PullRequest.objects.filter(number=9001).update(head_sha="b" * 40)
     html = page(local_client, "/all/")
-    assert named("another-example (Assignee)") in cell(html, 9001)
+    assert named("another-example") in cell(html, 9001)
     assert 'class="rv ' not in cell(html, 9001)
 
 
 def test_the_line_needs_no_review_facts(local_client, spy):
     spy.inner.facts_down = True
     html = page(local_client, "/all/")
-    assert named("another-example (Assignee)") in cell(html, 9001)
+    assert named("another-example") in cell(html, 9001)
     assert NOBODY in cell(html, 9003)
 
 
@@ -162,7 +176,7 @@ def test_an_assignee_who_also_reviewed_keeps_both(local_client, spy):
         people=(Participant("another-example", "changes_requested"),),
     )
     found = cell(page(local_client, "/all/"), 9001)
-    assert named("another-example (Assignee)") in found
+    assert named("another-example") in found
     assert "asked for changes: </span>another-example</li>" in found
 
 
@@ -172,17 +186,17 @@ def test_the_viewer_comes_first_and_the_author_and_bots_are_named_like_anyone(lo
     facts(spy, 9001)
     facts(spy, 9002)
     html = page(local_client, "/all/")
-    words = "Example-Dev, dependabot[bot], sample-contributor (Assignees)"
-    assert named(words) in cell(html, 9002)
-    assert named("example-dev (Assignee)") in cell(html, 9001)
+    words = ("Example-Dev", "dependabot[bot]", "sample-contributor")
+    assert named(*words) in cell(html, 9002)
+    assert named("example-dev") in cell(html, 9001)
 
 
 def test_many_assignees_are_counted_and_the_viewer_is_never_one_of_those(local_client, spy):
     github_assigns(spy, 9001, *(f"person-{n}" for n in range(8)), "example-dev")
     facts(spy, 9001)
     found = cell(page(local_client, "/all/"), 9001)
-    words = "example-dev, person-0, person-1, person-2, person-3 +4 more (Assignees)"
-    assert named(words) in found
+    words = ("example-dev", "person-0", "person-1", "person-2", "person-3")
+    assert named(*words, more=4) in found
 
 
 def test_an_empty_list_that_may_only_be_unread_is_not_called_nobody(local_client, spy):
@@ -193,7 +207,7 @@ def test_an_empty_list_that_may_only_be_unread_is_not_called_nobody(local_client
     Repository.objects.update(etag="")
     html = page(local_client, "/all/")
     assert "prrow-assignee" not in cell(html, 9003)
-    assert named("another-example (Assignee)") in cell(html, 9001)
+    assert named("another-example") in cell(html, 9001)
 
 
 def test_grouped_and_narrowed_lists_and_search_say_the_same(local_client, spy):
@@ -206,7 +220,7 @@ def test_grouped_and_narrowed_lists_and_search_say_the_same(local_client, spy):
         "/p/trio/",
         "/search/?q=Live+Activity",
     ):
-        assert named("another-example (Assignee)") in cell(page(local_client, path), 9001), path
+        assert named("another-example") in cell(page(local_client, path), 9001), path
     assert NOBODY in cell(page(local_client, "/all/?assignee=@none"), 9003)
 
 

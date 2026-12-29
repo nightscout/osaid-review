@@ -18,7 +18,13 @@
         </p>
       </div>
       <div class="prrow-reviews">
-{% with line=row.assignee_line %}{% if line %}{% if line.names %}        <span class="prrow-assignee"><span class="prrow-assignee-mark" aria-hidden="true">📋</span>{{ line.names|join:", " }}{% if line.more %} +{{ line.more }} more{% endif %} (Assignee{% if line.several %}s{% endif %})</span>
+{% with line=row.assignee_line %}{% if line %}{% if line.names %}        <div class="prrow-assignee">
+          <span class="prrow-assignee-head"><span class="prrow-assignee-mark" aria-hidden="true">📋</span>Assignee{% if line.several %}s{% endif %}:</span>
+          <ul class="prrow-assignees">
+{% for login in line.names %}            <li title="{{ login }}">{{ login }}</li>
+{% endfor %}{% if line.more %}            <li class="prrow-assignees-more">+{{ line.more }} more</li>
+{% endif %}          </ul>
+        </div>
 {% else %}        <span class="prrow-assignee prrow-assignee-none">No assignee</span>
 {% endif %}{% endif %}{% endwith %}
 {% with reviews=row.reviews %}{% if reviews %}{% include "pulls/_reviews.html" %}{% endif %}{% endwith %}

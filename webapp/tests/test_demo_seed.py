@@ -93,7 +93,8 @@ def test_the_pages_open_and_held_tasks_stay_held(demo, local_client):
         if review.record:
             assert local_client.get(review.public_path).status_code == 200
     html = body(local_client.get("/all/"))
-    assert "(Assignees)" in html and "No assignee" in html and "+2 more (Assignees)" in html
+    assert "Assignees:</span>" in html and "No assignee" in html
+    assert '<li class="prrow-assignees-more">+2 more</li>' in html
 
 
 def test_one_person_is_arranged_once_and_the_others_are_left_alone(demo):
