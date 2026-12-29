@@ -563,6 +563,10 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
   .pr-pin-titlerow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; }
   .pr-pin-title { margin-top: 0; }
   .pr-pin-titlerow .tag { grid-column: 2; justify-self: start; margin-top: 0; }
+  /* A run's heading comes before its state, so the columns above would push the state off the
+     screen: it wraps instead, the title, then the state and tags, then the links */
+  .run-head .pr-pin-titlerow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .run-head .run-links { flex: 1 0 100%; margin-left: 0; justify-content: flex-start; }
   .pr-state { height: 26px; gap: 4px; padding: 0 10px 0 8px; font-size: 13px; }
   .pr-state .ico { width: 14px; height: 14px; }
   .pr-pin-facts { position: relative; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
@@ -570,6 +574,7 @@ p.ci-commit, .ci-commit summary { font-size: 13.5px; }
 
 /* A section heading with a small control on the same line */
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.section-head > .row { min-width: 0; } /* a long commit title in a select shrinks to the page */
 .seg { display: inline-flex; padding: 2px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); }
 .seg button { padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: 600 12.5px/1.5 var(--sans); cursor: pointer; }
 .seg button:hover { color: var(--ink); }
