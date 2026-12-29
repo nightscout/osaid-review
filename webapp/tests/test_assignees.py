@@ -8,7 +8,7 @@ import pytest
 
 from github import GitHubUnavailable, assigner, commenter
 from github.fixtures import Identity
-from github.gateway import PullInfo
+from github.gateway import Participant, PullInfo, RowFacts
 from pulls import events, sync
 from pulls.models import PullRequest, Repository
 from runs.models import AuditEvent
@@ -85,10 +85,139 @@ def writes(spy) -> list[tuple]:
 # ---------------------------------------------------------------- the lists
 
 
-def test_a_row_says_who_it_is_assigned_to(local_client, spy):
+def facts(spy, number, review="", repo=TRIO, people=()):
+    """Say what GitHub reports of one pull request's reviews."""
+    head = spy.inner.get_pull(repo, number).head_sha
+    spy.inner.facts[(repo, number)] = RowFacts(
+        number, head, "success", 0, 0, 1, review, 0, 1, 1, people=people
+    )
+
+
+def row(html, number):
+    """The markup of one pull request's (first) row."""
+    start = html.index(f'<span class="muted mono">#{number}</span>')
+    ends = [html.find(m, start) for m in ('<div class="prrow">', "<details", "</main>")]
+    return html[html.rindex('<div class="prrow">', 0, start) : min(e for e in ends if e != -1)]
+
+
+def cell(html, number):
+    """A row's Reviews cell."""
+    return row(html, number).split('class="prrow-reviews">')[1].split('class="prrow-checks">')[0]
+
+
+NOBODY = '<span class="prrow-assignee prrow-assignee-none">No assignee</span>'
+MARK = '<span class="prrow-assignee-mark" aria-hidden="true">\U0001f4cb</span>'
+
+
+def named(words):
+    return f'<span class="prrow-assignee">{MARK}{words}</span>'
+
+
+@pytest.mark.parametrize("review", ["", "review_required", "changes_requested"])
+def test_the_reviews_cell_starts_with_the_assignee_until_approved(local_client, spy, review):
+    for number in (9001, 9002, 9003):
+        facts(spy, number, review)
     html = page(local_client, "/all/")
-    assert "assigned to example-dev, sample-contributor</span>" in html
-    assert html.count("prrow-assigned") == 3
+    one, several, nobody = (cell(html, n) for n in (9001, 9002, 9003))  # 9003 is a draft
+    assert named("another-example (Assignee)") in one
+    assert named("example-dev, sample-contributor (Assignees)") in several
+    assert NOBODY in nobody
+    for found, words in ((one, "another-example (Assignee)"), (nobody, "No assignee")):
+        assert found.index(words) < found.index('class="rv ')  # above the review decision
+    # said once in the row, not again beside the author
+    assert "assigned to" not in row(html, 9001) + row(html, 9002)
+
+
+@pytest.mark.parametrize("number", [9001, 9003])  # assigned to someone, and to nobody
+def test_an_approved_pull_request_has_no_assignee_line(local_client, spy, number):
+    facts(spy, number, "approved")
+    html = page(local_client, "/all/")
+    assert "prrow-assignee" not in cell(html, number)
+    assert ">Approved</span>" in cell(html, number)
+    # who it is assigned to is still said quietly, beside the author
+    assert ("assigned to another-example</span>" in row(html, number)) == (number == 9001)
+
+
+def test_an_approval_of_an_older_head_commit_does_not_hide_the_line(local_client, spy):
+    facts(spy, 9001, "approved")
+    page(local_client, "/all/")
+    PullRequest.objects.filter(number=9001).update(head_sha="b" * 40)
+    html = page(local_client, "/all/")
+    assert named("another-example (Assignee)") in cell(html, 9001)
+    assert 'class="rv ' not in cell(html, 9001)
+
+
+def test_the_line_needs_no_review_facts(local_client, spy):
+    spy.inner.facts_down = True
+    html = page(local_client, "/all/")
+    assert named("another-example (Assignee)") in cell(html, 9001)
+    assert NOBODY in cell(html, 9003)
+
+
+def test_an_assignee_who_also_reviewed_keeps_both(local_client, spy):
+    facts(
+        spy,
+        9001,
+        "changes_requested",
+        people=(Participant("another-example", "changes_requested"),),
+    )
+    found = cell(page(local_client, "/all/"), 9001)
+    assert named("another-example (Assignee)") in found
+    assert "asked for changes: </span>another-example</li>" in found
+
+
+def test_the_viewer_comes_first_and_the_author_and_bots_are_named_like_anyone(local_client, spy):
+    github_assigns(spy, 9002, "dependabot[bot]", "sample-contributor", "Example-Dev")
+    github_assigns(spy, 9001, "example-dev")  # its author
+    facts(spy, 9001)
+    facts(spy, 9002)
+    html = page(local_client, "/all/")
+    words = "Example-Dev, dependabot[bot], sample-contributor (Assignees)"
+    assert named(words) in cell(html, 9002)
+    assert named("example-dev (Assignee)") in cell(html, 9001)
+
+
+def test_many_assignees_are_counted_and_the_viewer_is_never_one_of_those(local_client, spy):
+    github_assigns(spy, 9001, *(f"person-{n}" for n in range(8)), "example-dev")
+    facts(spy, 9001)
+    found = cell(page(local_client, "/all/"), 9001)
+    words = "example-dev, person-0, person-1, person-2, person-3 +4 more (Assignees)"
+    assert named(words) in found
+
+
+def test_an_empty_list_that_may_only_be_unread_is_not_called_nobody(local_client, spy):
+    """A repository saved before assignees were kept has no ETag until it is read whole again."""
+    facts(spy, 9001)
+    facts(spy, 9003)
+    page(local_client, "/all/")
+    Repository.objects.update(etag="")
+    html = page(local_client, "/all/")
+    assert "prrow-assignee" not in cell(html, 9003)
+    assert named("another-example (Assignee)") in cell(html, 9001)
+
+
+def test_grouped_and_narrowed_lists_and_search_say_the_same(local_client, spy):
+    facts(spy, 9001)
+    facts(spy, 9003)
+    for path in (
+        "/all/?group=assignee",
+        "/all/?group=project",
+        "/all/?assignee=another-example",
+        "/p/trio/",
+        "/search/?q=Live+Activity",
+    ):
+        assert named("another-example (Assignee)") in cell(page(local_client, path), 9001), path
+    assert NOBODY in cell(page(local_client, "/all/?assignee=@none"), 9003)
+
+
+def test_a_closed_pull_request_has_no_assignee_line(local_client, spy):
+    facts(spy, 9001)
+    facts(spy, 9003)
+    assert NOBODY in cell(page(local_client, "/all/"), 9003)
+    PullRequest.objects.filter(number__in=(9001, 9003)).update(state="closed")
+    html = page(local_client, "/search/?q=e")
+    assert "prrow-assignee" not in cell(html, 9001) + cell(html, 9003)
+    assert "assigned to another-example</span>" in row(html, 9001)
 
 
 @pytest.mark.parametrize(

@@ -9,7 +9,7 @@
         <p class="facts prrow-facts">
           <span><span class="mono">{% repo_label pr.repo %}</span>{% if row.fork %} <span class="tag">{% fork_label pr.repo %}</span>{% endif %}</span>
           <span>{{ pr.author_login }}</span>
-{% if pr.assignees %}          <span class="prrow-assigned">assigned to {{ pr.assignees|join:", " }}</span>
+{% if pr.assignees and not row.assignee_line %}          <span class="prrow-assigned">assigned to {{ pr.assignees|join:", " }}</span>
 {% endif %}          <span>updated {{ row.updated }}</span>
 {% if pr.facts_current %}
           <span class="prrow-size"><span class="file-counts"><span class="add">+{{ pr.additions }}</span> <span class="del">−{{ pr.deletions }}</span></span>
@@ -18,6 +18,9 @@
         </p>
       </div>
       <div class="prrow-reviews">
+{% with line=row.assignee_line %}{% if line %}{% if line.names %}        <span class="prrow-assignee"><span class="prrow-assignee-mark" aria-hidden="true">📋</span>{{ line.names|join:", " }}{% if line.more %} +{{ line.more }} more{% endif %} (Assignee{% if line.several %}s{% endif %})</span>
+{% else %}        <span class="prrow-assignee prrow-assignee-none">No assignee</span>
+{% endif %}{% endif %}{% endwith %}
 {% with reviews=row.reviews %}{% if reviews %}{% include "pulls/_reviews.html" %}{% endif %}{% endwith %}
       </div>
       <div class="prrow-checks">

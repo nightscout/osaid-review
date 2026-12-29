@@ -19,7 +19,7 @@ from .access import Action, action_for
 from .discovery import RepoEntry, project_repos
 from .membership import Listings, Member, is_through_ancestor
 from .models import PullRequest
-from .reviews import DECISIONS, NO_REVIEW, Reviews, for_row
+from .reviews import DECISIONS, NO_REVIEW, ROW_PEOPLE, Reviews, for_row
 
 # What the list is ordered by; `dir=asc` turns the order round (newest first without it)
 SORTS = {
@@ -211,6 +211,18 @@ class Cell:
 
 
 @dataclass(frozen=True)
+class AssigneeLine:
+    """The bold first line of a list row's Reviews cell."""
+
+    names: tuple[str, ...]  # none: assigned to nobody
+    more: int = 0  # assignees not named
+
+    @property
+    def several(self) -> bool:
+        return len(self.names) + self.more > 1
+
+
+@dataclass(frozen=True)
 class Row:
     pr: PullRequest
     cells: tuple[Cell, ...]
@@ -219,6 +231,7 @@ class Row:
     fork: bool = False  # in a fork, listed as the repository it was forked from
     group: str = ""  # the heading it is under, in a grouped list (set by `grouped`)
     group_size: int = 0  # how many rows are under that heading
+    viewer: str = ""  # the login of the person the list is for
 
     @property
     def url(self) -> str:
@@ -253,6 +266,22 @@ class Row:
                 return f"{pr.checks_running} running"
             return "Checks running"
         return "Checks passed"
+
+    @property
+    def assignee_line(self) -> AssigneeLine | None:
+        """Who the pull request is assigned to, the viewer first. None when there is nothing to
+        say: it is closed, or approved (who is assigned no longer matters; only an approval
+        known to stand at the head commit counts), or the assignees are not known."""
+        pr = self.pr
+        if not pr.is_open or (pr.facts_current and pr.review_decision == "approved"):
+            return None
+        # A repository with no ETag has not been listed whole since assignees were first saved
+        # (migration 0015 forgot them all), so an empty list there may only be a missing one
+        if not pr.assignees and not pr.repository.etag:
+            return None
+        me = self.viewer.lower()
+        names = sorted(pr.assignees, key=lambda name: name.lower() != me)
+        return AssigneeLine(tuple(names[:ROW_PEOPLE]), max(0, len(names) - ROW_PEOPLE))
 
     @property
     def reviews(self) -> Reviews | None:
@@ -303,7 +332,7 @@ def make_row(
         action = action_for(project, member, pr.repo, decisions, login)
         cells.append(Cell(project, action, page_url(pr, project.key)))
     fork = any(is_through_ancestor(m, pr.repo) for m in members)
-    return Row(pr, tuple(cells), text.ago(pr.updated_at), fork=fork)
+    return Row(pr, tuple(cells), text.ago(pr.updated_at), fork=fork, viewer=login)
 
 
 def with_needs(rows: Iterable[Row]) -> list[Row]:
