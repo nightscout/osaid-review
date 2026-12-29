@@ -73,7 +73,8 @@ comment = false
 # without it, the comment is only shown for copying.
 #   post           offer "Post on the pull request" on a finished run's page, to people who may
 #                  start the project's tests (needs a connection with comments = true)
-#   inline_images  the accounts whose pull requests get the comment's screenshots inline. A
+#   inline_images  the accounts whose pull requests get the comment's screenshots inline, or
+#                  ["*"] for all of them, where anyone can read the uploads. A
 #                  harness that uploads them to a private repository leaves them readable only to
 #                  its readers, so a pull request elsewhere gets their captions only
 [projects.example-project.run_comments]

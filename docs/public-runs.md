@@ -62,6 +62,10 @@ report = false   # true only where the repository the tests run in is public
   it is posted, and one that fails is not tried again unless GitHub answered with its rate limit.
 - The page that starts a test or a review says that the bot will comment, and so does the API's and the
   MCP server's preview (`status_comment`).
+- Once a new comment is up, the bot hides its earlier ones of the same kind on that pull request as
+  outdated (GitHub's own **Hide**), their words untouched: a test hides earlier tests by the same
+  strategy, a review hides earlier reviews. It finds them in the audit log. If GitHub refuses, they
+  stay as they are and the server logs it.
 - A refusal by GitHub is said on the run's or review's own page, and each post and refusal is in the
   audit log, as `run_comment` and `review_comment`.
 

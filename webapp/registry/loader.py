@@ -68,6 +68,7 @@ PROJECT_KEYS = {
 RUN_COMMENT_KEYS = {"post", "inline_images"}
 STATUS_COMMENT_KEYS = {"post", "report"}
 OWNER_PATTERN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+OWNER_OR_ALL_PATTERN = re.compile(rf"\*|{OWNER_PATTERN.pattern}")
 REVIEW_KEYS = {"preset", "auto", "comment"}
 PRESET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 RULE_KEYS = {"team", "permission", "repo"}
@@ -401,7 +402,12 @@ def _run_comments(p: _Problems, table: Mapping[str, Any], location: str) -> RunC
         return RunCommentSettings()
     _check_keys(p, body, where, RUN_COMMENT_KEYS)
     owners = _str_list(
-        p, body, where, "inline_images", pattern=OWNER_PATTERN, what="a GitHub account name"
+        p,
+        body,
+        where,
+        "inline_images",
+        pattern=OWNER_OR_ALL_PATTERN,
+        what='a GitHub account name or "*"',
     )
     return RunCommentSettings(
         post=_get_bool(p, body, where, "post", False),

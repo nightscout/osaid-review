@@ -140,7 +140,8 @@ def make_review(**kwargs) -> AgenticReview:
 # ---------------------------------------------------------------- the page
 
 
-def test_anyone_with_the_address_reads_the_run_and_only_the_run(client, gateway, me):
+def test_anyone_with_the_address_reads_the_run_and_only_the_run(client, gateway, me, set_comments):
+    set_comments(report=False)
     run = finished(me)
     assert re.fullmatch("[0-9a-f]{64}", run.run_uuid)
     response = client.get(run.public_path)
@@ -236,6 +237,7 @@ def test_the_report_and_log_are_shown_only_where_the_project_says_they_are_publi
     name = f"reports/{run.pk}/report.html"
     default_storage.save(name, ContentFile(b"<p>the report</p>"))
     TestRun.objects.filter(pk=run.pk).update(report_key=name)
+    set_comments(report=False)
     assert client.get(run.public_path + "/report").status_code == 404
     set_comments(report=True)
     page = body(client.get(run.public_path))
@@ -649,9 +651,8 @@ def test_only_a_github_login_is_mentioned():
 
 def test_the_shipped_projects():
     projects = {p.key: p.status_comments for p in get_registry().projects}
-    private_harness = StatusCommentSettings(post=True, report=False)
-    assert projects["trio"] == projects["loop"] == private_harness
-    assert projects["nocturne"] == StatusCommentSettings(post=True, report=True)
+    public_harness = StatusCommentSettings(post=True, report=True)
+    assert projects["trio"] == projects["loop"] == projects["nocturne"] == public_harness
     assert projects["rockit"] == StatusCommentSettings()
 
 

@@ -114,8 +114,18 @@ def _advance(run) -> None:
         strategy_key=getattr(run, "strategy_key", ""),
         pr=run.pull,
         run=None if review else run,
+        repo=run.repo,
+        number=run.number,
         detail=posted.url or posted.error,
     )
+    kind = {"action": AuditEvent.REVIEW_COMMENT}
+    if not review:
+        kind = {
+            "action": AuditEvent.RUN_COMMENT,
+            "project_key": run.project_key,
+            "strategy_key": run.strategy_key,
+        }
+    run_comment.hide_earlier(run.repo, run.number, posted.url, **kind)
 
 
 def catch_up() -> None:

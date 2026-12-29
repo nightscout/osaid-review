@@ -255,9 +255,9 @@ class ReviewSettings:
 class RunCommentSettings:
     """Posting a finished test run's comment on its pull request (runs/comment.py), as the bot
     App. `post` offers the button. `inline_images` are the accounts whose pull requests get the
-    comment's screenshots inline: the tests upload them to a private repository, so only
-    its readers can see them, and a pull request elsewhere gets their captions and a link to the
-    run instead. Without a [projects.<key>.run_comments] table: no button."""
+    comment's screenshots inline ("*": all of them). Where the tests upload them to a private
+    repository, only its readers can see them, so a pull request elsewhere gets their captions
+    and a link to the run instead. Without a [projects.<key>.run_comments] table: no button."""
 
     post: bool = False
     inline_images: tuple[str, ...] = ()

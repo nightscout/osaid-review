@@ -8,8 +8,10 @@ The comment has the form of publicruns.layout. Its details are the comment the s
 (its comment.md), as the run's page shows it, with these changes:
 - @mentions are broken, so it pings nobody but the person who started the test;
 - its screenshots stay inline only on pull requests of the accounts the project lists in
-  `inline_images`. The tests upload them to a private repository, so anyone else would see
-  broken images; elsewhere each keeps its caption, and the comment says where the screenshots are;
+  `inline_images` ("*": every account). Where the tests upload them to a private repository,
+  anyone else would see broken images; elsewhere each keeps its caption, and the comment says
+  where the screenshots are. One that was never uploaded, still a path in the run's files, is
+  dropped everywhere;
 - it cannot end the fold it is in (publicruns.layout.contained).
 
 A run's comment is posted once. Asking again after a refusal tries again.
@@ -46,6 +48,8 @@ CLAIM_SECONDS = 300
 
 # An image, and the <br> a test puts between it and its caption
 IMAGE = re.compile(r"(?:!\[[^\]\n]*\]\([^)\s]+\)|<img\b[^>\n]*>)(?:<br>)?", re.IGNORECASE)
+# One the test could not upload: a path among the run's files, which GitHub cannot show
+NOT_UPLOADED = re.compile(r"!\[[^\]\n]*\]\((?!https://)[^)\s]+\)(?:<br>)?")
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,7 @@ def inline_images(run: TestRun) -> bool:
         owners = get_registry().project(run.project_key).run_comments.inline_images
     except KeyError:
         return False
-    return run.repo.partition("/")[0].lower() in owners
+    return "*" in owners or run.repo.partition("/")[0].lower() in owners
 
 
 MARKS = {"works": "✅", "broken": "❌", "inconclusive": "⚠️"}
@@ -121,7 +125,7 @@ def body(run: TestRun, page_url: str) -> str:
     tested = results.tested_commit(run)
     commit = tested.tested if tested and not tested.same else run.head_sha_at_request
     ours = f"An automated test of {commit}, not an approval. [The run's page]({page_url})."
-    text = _details(run)
+    text = NOT_UPLOADED.sub("", _details(run))
     if not inline_images(run) and IMAGE.search(text):
         text = IMAGE.sub("", text)
         ours += (
@@ -131,6 +135,14 @@ def body(run: TestRun, page_url: str) -> str:
         )
     text = commenter.quiet(text)
     return layout.with_agents_text(run.run_uuid, _headline(run), ours, text)
+
+
+def hide_earlier(repo: str, number: int, posted_url: str, **kind) -> None:
+    """Hides the bot's earlier comments of this kind on the pull request, which the audit log
+    remembers: `kind` picks its events, so a test never hides a review or another test."""
+    if posted_url:
+        said = AuditEvent.objects.filter(repo=repo, number=number, **kind)
+        commenter.hide_earlier(repo, posted_url, said.values_list("detail", flat=True))
 
 
 def _audit(run: TestRun, login: str, action: str, detail: str, via_token=None) -> AuditEvent:
@@ -191,5 +203,13 @@ def post(request: HttpRequest, run: TestRun, page_url: str) -> Outcome:
     run.save(update_fields=["comment_url", "comment_error", "comment_login", "comment_at"])
     _audit(run, login, AuditEvent.RUN_COMMENT, posted.url or posted.error, token)
     if posted.url:
+        hide_earlier(
+            run.repo,
+            run.number,
+            posted.url,
+            action=AuditEvent.RUN_COMMENT,
+            project_key=run.project_key,
+            strategy_key=run.strategy_key,
+        )
         return Outcome(True)
     return Outcome(False, posted.error, 502)

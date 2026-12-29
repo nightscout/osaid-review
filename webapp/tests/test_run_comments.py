@@ -88,7 +88,7 @@ def test_the_shipped_config_names_one_bot_that_no_strategy_can_use():
     used = {r.connection for p in registry.projects for s in p.strategies for r in s.runners}
     assert used and "osaid-review-bot" not in used
     trio = registry.project("trio")
-    assert trio.run_comments == RunCommentSettings(post=True, inline_images=("jwoglom",))
+    assert trio.run_comments == RunCommentSettings(post=True, inline_images=("*",))
 
 
 BASE = """
@@ -194,7 +194,15 @@ def test_a_missing_bot_key_is_no_bot(settings, monkeypatch):
 
 
 @pytest.mark.django_db
-def test_elsewhere_the_screenshots_are_left_out_and_mentions_ping_nobody(me):
+def test_elsewhere_the_screenshots_are_left_out_and_mentions_ping_nobody(me, use_registry):
+    registry = get_registry()
+    listed = RunCommentSettings(post=True, inline_images=("jwoglom",))
+    use_registry(
+        replace(
+            registry,
+            projects=tuple(replace(p, run_comments=listed) for p in registry.projects),
+        )
+    )
     run = finished(me)
     text = comment.body(run, PAGE)
     assert "user-attachments" not in text and "<sub>Row: shown</sub>" in text
@@ -209,6 +217,15 @@ def test_on_a_listed_owners_pull_request_the_screenshots_stay(me):
     run = finished(me, pull=make_pull(repo="jwoglom/TandemKit", number=9004))
     text = comment.body(run, PAGE)
     assert "user-attachments/assets/a.png" in text and "left out here" not in text
+
+
+@pytest.mark.django_db
+def test_where_every_account_is_listed_only_a_screenshot_never_uploaded_is_left_out(me):
+    text = comment.body(finished(me), PAGE)
+    assert "user-attachments/assets/a.png" in text and "left out here" not in text
+    local = finished(me, comment="| ![Row](./screenshots/1.png)<br><sub>Row</sub> |")
+    text = comment.body(local, PAGE)
+    assert "./screenshots/1.png" not in text and "<sub>Row</sub>" in text
 
 
 @pytest.mark.django_db
@@ -230,7 +247,7 @@ def test_the_button_posts_once_as_the_bot_and_the_page_links_the_comment(client,
     assert run.comment_url.endswith("#issuecomment-1") and run.comment_login == "someone"
     ((_, path, _, sent),) = bot.sent
     assert path == "/repos/nightscout/Trio/issues/9001/comments"
-    assert f"/runs/{run.pk}" in sent["body"]
+    assert run.public_path in sent["body"]
     event = AuditEvent.objects.get(action=AuditEvent.RUN_COMMENT)
     assert event.login == "someone" and event.detail == run.comment_url
     html = body(client.get(run.path))

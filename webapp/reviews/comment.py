@@ -11,6 +11,7 @@ saved on the review and shown; the review stands.
 from github import commenter
 from publicruns import layout
 from registry import get_registry
+from runs.comment import hide_earlier
 from runs.models import AuditEvent
 from runs.start import audit
 from tasks.runner import FAILED
@@ -121,3 +122,4 @@ def post(review: AgenticReview, page_url: str = "") -> None:
         pr=review.pull,
         detail=posted.url or posted.error,
     )
+    hide_earlier(review.repo, review.number, posted.url, action=AuditEvent.REVIEW_COMMENT)
