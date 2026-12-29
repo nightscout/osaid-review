@@ -259,6 +259,8 @@ LOCAL_USERS_FILE = BASE_DIR / "config" / "local_users.toml"
 GITHUB_FIXTURES_FILE = BASE_DIR / "fixtures" / "github.toml"
 # Hand-written histories of pull requests, with the images and videos they show in fixtures/media/
 GITHUB_PULL_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_pulls.toml"
+# More invented pull requests, one for every state (settings_local sets it for the local scripts)
+GITHUB_DEMO_FIXTURES_FILE = None
 
 # Sign-in and the access check. A person's access to each project is read from GitHub at sign-in
 # and on every housekeeping run, and saved (accounts.access). A sign-in after the first goes by

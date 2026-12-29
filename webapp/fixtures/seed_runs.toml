@@ -11,6 +11,9 @@
 # runner         which of the strategy's runners ran it (default: its first)
 # state          starting | queued | running | finished | failed | cancelled | start_failed
 # outcome        which canned result the stand-in driver hands the adapter
+# match_overdue  a queued run GitHub has not shown for a long time (the page warns)
+# unreachable    checking on it fails ("Could not check just now")
+# comment_posted the bot's comment is recorded as posted (nothing is posted)
 # results        collect (default) | missing | too_large
 # at_step        for running and cancelled: the step (0-based) it is at
 # request_sha    the commit the pull request was at when the test was started (default: now)

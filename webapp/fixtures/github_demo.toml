@@ -1,0 +1,223 @@
+# More invented pull requests, so that a fresh offline start (./run_local_testdata.sh) shows every
+# state of the lists and pages. Loaded beside github.toml by the local scripts only
+# (GITHUB_DEMO_FIXTURES_FILE in osaid_review/settings_local.py): the tests' world is github.toml.
+# What the app keeps about these (runs, agentic reviews, autofills, one person's tabs) is seeded by
+# `seed_demo` (accounts/demo_extras.py). docs/local-development.md says where to see each.
+#
+# Fields are github.toml's, with `shape`, which sets what is otherwise invented from the name:
+#   checks   passed | failed | running | queued | none | awaiting
+#   reviews  [[login, state], ...] in order (none when left out); state is approved, changes_requested, commented,
+#            dismissed (takes back that person's earlier review) or comment (a plain comment)
+#   diff     [lines added, lines removed] for a large change
+# Every person, title and body is made up.
+
+# ---------------------------------------------------------------- who is assigned, and reviews
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9101
+title = "Bolus calculator: round to the pump's increment"
+body = "Rounds the suggested bolus to the smallest step the pump can deliver."
+author = "another-example"
+head_ref = "bolus-rounding"
+base_ref = "dev"
+updated_hours_ago = 0.6
+assignees = ["example-dev"]
+shape = { checks = "passed" }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9102
+title = "Glucose alarms: let each one be snoozed separately"
+body = "Each alarm gets its own snooze, so silencing one leaves the others armed."
+author = "example-contributor"
+association = "CONTRIBUTOR"
+head_ref = "per-alarm-snooze"
+base_ref = "dev"
+updated_hours_ago = 1.5
+assignees = ["sample-contributor", "example-dev", "another-example"]
+shape = { checks = "failed", reviews = [["another-example", "approved"], ["sample-contributor", "changes_requested"]] }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9103
+title = "Onboarding: explain each permission before asking for it"
+body = "Adds a short screen before each system permission prompt."
+author = "example-contributor"
+head_ref = "onboarding-permission-notes"
+base_ref = "dev"
+updated_hours_ago = 2.2
+assignees = [
+  "example-reviewer-one", "example-reviewer-two", "example-reviewer-three", "another-example",
+  "example-reviewer-four", "sample-contributor", "example-reviewer-five",
+]
+shape = { checks = "running", reviews = [["example-reviewer-one", "comment"], ["another-example", "commented"], ["example-reviewer-two", "comment"], ["example-reviewer-three", "comment"], ["sample-contributor", "commented"], ["example-reviewer-four", "comment"], ["example-reviewer-five", "comment"]] }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9104
+title = "Update translations"
+body = "Strings from the translation service."
+author = "example-helper[bot]"
+head_ref = "translations/weekly"
+base_ref = "dev"
+updated_hours_ago = 4
+assignees = ["example-helper[bot]"]
+labels = ["translations"]
+shape = { checks = "queued" }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9105
+title = "Settings search finds rows by their old names"
+body = "Searching for a renamed setting still finds it."
+author = "example-contributor"
+head_ref = "settings-search-aliases"
+base_ref = "dev"
+updated_hours_ago = 6
+assignees = ["example-contributor-with-a-very-long-nam"]
+shape = { checks = "none" }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9106
+title = "Fix the chart's time axis across a daylight saving change"
+body = "Labels the repeated hour once."
+author = "another-example"
+head_ref = "chart-dst-axis"
+base_ref = "dev"
+updated_hours_ago = 9
+# Approved: who is assigned no longer matters, so the list says nothing about it
+assignees = ["example-dev"]
+shape = { checks = "passed", reviews = [["example-dev", "approved"]] }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9107
+title = "Carb entry: remember the last meal presets"
+body = "Keeps the three presets used most recently at the top."
+author = "example-contributor"
+head_ref = "recent-meal-presets"
+base_ref = "dev"
+updated_hours_ago = 12
+assignees = ["sample-contributor"]
+# Approved, then dismissed by a later push: review is required again
+shape = { checks = "passed", reviews = [["example-dev", "approved"], ["example-dev", "dismissed"]] }
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9108
+draft = true
+title = "Draft: move every settings screen to the new navigation, including Devices, Algorithm, Notifications, Services and the hidden developer screens, without changing what any of them does"
+body = "A very large change, not ready for review."
+author = "example-contributor-with-a-very-long-nam"
+head_ref = "refactor/settings-navigation-migration-devices-algorithm-notifications-services-developer-screens-part-1-of-3"
+base_ref = "dev"
+updated_hours_ago = 20
+labels = ["ui", "refactor", "do not merge"]
+shape = { checks = "failed", diff = [48213, 12907] }
+
+# ---------------------------------------------------------------- other projects
+
+[[pulls]]
+repo = "LoopKit/Loop"
+number = 9110
+title = "Override picker: show the time remaining"
+body = "The picker says how long the running override has left."
+author = "example-contributor"
+head_ref = "override-time-remaining"
+base_ref = "dev"
+updated_hours_ago = 1
+assignees = ["another-example"]
+shape = { checks = "passed" }
+
+[[pulls]]
+repo = "LoopKit/LoopWorkspace"
+number = 9111
+title = "Bump submodules for the next development build"
+body = "Moves each submodule to its latest development commit."
+author = "another-example"
+head_ref = "bump-submodules"
+base_ref = "dev"
+updated_hours_ago = 7
+shape = { checks = "passed", reviews = [["example-dev", "comment"]] }
+
+[[pulls]]
+repo = "LoopKit/pod"
+number = 9112
+title = "Simulated pod: report a low reservoir on request"
+body = "Adds a command that sets the reservoir low."
+author = "example-dev"
+head_ref = "low-reservoir-command"
+updated_hours_ago = 15
+assignees = ["sample-contributor"]
+shape = { checks = "failed" }
+
+[[pulls]]
+repo = "jwoglom/faketandem"
+number = 9113
+title = "Emulator: keep its pairing across restarts"
+body = "Saves the pairing to a file."
+author = "sample-contributor"
+head_ref = "persist-pairing"
+updated_hours_ago = 33
+shape = { checks = "none" }
+
+[[pulls]]
+repo = "nightscout/nocturne"
+number = 9114
+title = "Alert rules: copy a rule to another profile"
+body = "A Copy button on each rule."
+author = "example-contributor"
+head_ref = "copy-alert-rule"
+updated_hours_ago = 2.5
+assignees = ["sample-contributor"]
+shape = { checks = "awaiting" }
+
+[[pulls]]
+repo = "Nascence-Biomed/rockit"
+number = 9115
+title = "Invented: tidy the pairing screen"
+body = "An invented change in a private repository."
+author = "example-dev"
+head_ref = "tidy-pairing-screen"
+updated_hours_ago = 11
+assignees = ["example-dev"]
+shape = { checks = "passed" }
+
+[[pulls]]
+repo = "open-source-aid/guidelines"
+number = 9116
+title = "Guidelines: how to report a problem"
+body = "A page on what to put in a report."
+author = "example-contributor"
+head_ref = "reporting-problems"
+updated_hours_ago = 40
+shape = { checks = "none", reviews = [["sample-contributor", "approved"]] }
+
+# ---------------------------------------------------------------- closed: found by search
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9120
+state = "closed"
+merged = true
+title = "Snooze button on the alarm banner"
+body = "Adds a snooze button."
+author = "another-example"
+head_ref = "banner-snooze"
+base_ref = "dev"
+updated_hours_ago = 75
+assignees = ["example-dev"]
+
+[[pulls]]
+repo = "nightscout/Trio"
+number = 9121
+state = "closed"
+title = "Snooze all alarms at once"
+body = "Closed in favour of snoozing each alarm separately."
+author = "example-contributor"
+head_ref = "snooze-all"
+base_ref = "dev"
+updated_hours_ago = 140
+assignees = ["sample-contributor", "another-example"]

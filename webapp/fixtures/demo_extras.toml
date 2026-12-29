@@ -1,0 +1,167 @@
+# What `seed_demo` keeps about the pull requests of github_demo.toml, besides runs
+# (seed_runs_demo.toml): read by accounts/demo_extras.py, in the offline mode only. Everything here
+# is invented. Pull requests are "owner/repo#number".
+
+# The pull request whose absence means the invented pull requests are not loaded
+marker = "nightscout/Trio#9101"
+# Closed pull requests, saved so that search finds them (a list of open ones never holds them)
+closed = ["nightscout/Trio#9120", "nightscout/Trio#9121"]
+
+# ---------------------------------------------------------------- agentic reviews
+# status: queued | running | succeeded | failed | skipped. `sha` is an earlier head commit
+# (default: the current one). `findings` names a list below.
+
+[[reviews]]
+pull = "nightscout/Trio#9101"
+project = "trio"
+status = "failed"
+minutes_ago = 30
+error = "The model did not answer in time."
+
+[[reviews]]
+pull = "nightscout/Trio#9102"
+project = "trio"
+status = "succeeded"
+minutes_ago = 50
+tier = "high"
+findings = "several"
+
+[[reviews]]
+pull = "nightscout/Trio#9103"
+project = "trio"
+status = "queued"
+minutes_ago = 2
+
+[[reviews]]
+pull = "nightscout/Trio#9105"
+project = "trio"
+status = "running"
+minutes_ago = 3
+
+[[reviews]]
+pull = "nightscout/Trio#9106"
+project = "trio"
+status = "succeeded"
+minutes_ago = 300
+tier = "low"
+
+[[reviews]]
+pull = "nightscout/Trio#9107"
+project = "trio"
+status = "skipped"
+minutes_ago = 600
+
+# of an earlier commit of the pull request with the hand-written history
+[[reviews]]
+pull = "jwoglom/TandemKit#9004"
+project = "trio"
+status = "succeeded"
+minutes_ago = 4400
+sha = "e02d6b1c9a47f3d85b0a6c21e4f79d83a5b0c612"
+tier = "medium"
+findings = "small"
+
+[[findings.several]]
+label = "important"
+summary = "A snoozed alarm stays silent after its snooze has ended."
+file = "README.md"
+line = 12
+failure_scenario = "Snooze an alarm for one minute and wait: it does not sound again."
+
+[[findings.several]]
+label = "important"
+summary = "Snoozing one alarm clears the snooze of another."
+file = "README.md"
+line = 20
+failure_scenario = "Snooze two alarms in turn: the first sounds at once."
+
+[[findings.several]]
+label = "nit"
+summary = "The new row's label is not translated."
+file = "README.md"
+
+[[findings.several]]
+label = "pre-existing"
+summary = "The list has no empty state."
+file = "README.md"
+
+[[findings.small]]
+label = "nit"
+summary = "The row's wording differs from its neighbours'."
+file = "README.md"
+
+# ---------------------------------------------------------------- autofills
+# Only the person who asked sees one. status: queued | running | succeeded | failed.
+
+[[autofills]]
+pull = "nightscout/Trio#9101"
+project = "trio"
+strategy = "simulator"
+status = "succeeded"
+minutes_ago = 40
+
+[[autofills]]
+pull = "nightscout/Trio#9102"
+project = "trio"
+strategy = "simulator"
+status = "running"
+minutes_ago = 1
+
+[[autofills]]
+pull = "nightscout/Trio#9103"
+project = "trio"
+strategy = "simulator"
+status = "failed"
+minutes_ago = 90
+
+[[autofills]]
+pull = "nightscout/Trio#9104"
+project = "trio"
+strategy = "simulator"
+status = "queued"
+minutes_ago = 1
+
+# what a finished one answered
+[autofill_values]
+agent_instructions = "1. Open the changed screen. Expect what the description says. Screenshot it."
+pump = "simulator"
+devices = "phone"
+agent_minutes = "30"
+claude_model = "sonnet"
+
+# ---------------------------------------------------------------- one person's tabs
+# Every other demo user keeps the tabs everyone starts with.
+
+[arranged]
+login = "sample-contributor"
+involved = ["trio", "nocturne"]
+shown = ["mine", "trio", "g:1", "g:2"]   # Nocturne's tab is hidden
+choices = { loop = true, nocturne = false }   # Your projects: always in, left out
+
+# a group of projects, with some repositories left out
+[[arranged.groups]]
+name = "Pump drivers"
+projects = ["trio", "loop"]
+leave_out = ["nightscout/Trio", "LoopKit/Loop", "LoopKit/LoopWorkspace"]
+
+# a group of single repositories
+[[arranged.groups]]
+name = "Test gear"
+repos = ["jwoglom/faketandem", "LoopKit/pod", "nightscout/ESP-Sim"]
+
+# a project's tab without some of its repositories
+[[arranged.tab_repos]]
+tab = "trio"
+mode = "exclude"
+repos = ["loopandlearn/LibreTransmitter", "jwoglom/TandemKit"]
+
+# in Your projects, the usual repositories all the same
+[[arranged.tab_repos]]
+tab = "yours:trio"
+mode = "usual"
+
+# in Your projects, only these
+[[arranged.tab_repos]]
+tab = "yours:loop"
+mode = "only"
+repos = ["LoopKit/Loop", "LoopKit/LoopWorkspace"]

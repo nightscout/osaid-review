@@ -33,6 +33,7 @@ OUTCOME_CHOICES = (
     ("no-verdict", "No verdict"),
     ("failed", "Failed"),
     ("could-not-start", "Could not start"),
+    ("timed-out", "Timed out"),
 )
 # What the run page says of a run the stand-in played (and only of such a run): its verdict,
 # steps and report are invented

@@ -71,7 +71,7 @@ All are `.venv/bin/python manage.py <command>`.
 
 | Command | What it does |
 |---|---|
-| `seed_demo` | Loads the pull requests and, offline, one invented run in every state and verdict. Safe to repeat; both scripts run it |
+| `seed_demo` | Loads the pull requests and, offline, the invented runs, agentic reviews, autofills and tabs of "Where to see each feature". Safe to repeat; both scripts run it |
 | `sync_prs [project]` | Reads the open pull requests now instead of when a page needs them |
 | `advance_run <id>` | Moves a stand-in run on by one step (the demo runs are held where they are until you do) |
 | `collect_results <id>` | Reads a finished run's result again |
@@ -103,7 +103,38 @@ so that the user exists, or add them under Users), then switch to `no-access-exa
 let in, and Test strategies says an administrator added them to the group.
 
 Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fresh database
-(`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/16/`, listed at the end.
+(`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/24/`, listed at the end.
+
+## Where to see each feature
+
+All of it is there on a fresh offline start, and a data folder that already exists gets it at its
+next start (its new runs then have other numbers). Times are relative to now. The extra pull
+requests are in `webapp/fixtures/github_demo.toml`, what is kept about them in
+`seed_runs_demo.toml` and `demo_extras.toml` beside it. None of it is loaded with real GitHub data.
+
+| To see | Where (as `example-dev` unless it says) |
+|---|---|
+| Assignee line: you, several, more than five | `/all/`: #9101, #9102, #9103 |
+| Assignee: a bot, a very long login, nobody | #9104, #9105, #9001 |
+| Approved (no assignee line) · approval dismissed | #9106 · #9107 |
+| Changes requested · more than five reviewers · no review | #9102 · #9103 · #9108 |
+| CI passed · failed · partly running · all queued · none · held for approval | #9101 · #9102 · #9103 · #9104 · #9105 · #9114 |
+| Draft, very long title and branch, very large diff | #9108 |
+| Merged and closed pull requests, with assignees | search `snooze` |
+| Waited hours for a runner, just started · still queued after hours | `/runs/17/` · `/runs/18/` |
+| Queued but GitHub has not shown it · "Could not check just now" | `/runs/19/` · `/runs/20/` |
+| Timed out · given up while starting | `/runs/21/` · `/runs/22/` |
+| A Loop run in progress · one with the bot's comment posted (nothing was) | `/runs/23/` · `/runs/24/` |
+| Public run page | "Public page" on a run's page |
+| Agentic review: findings, its public page · clean | the Agentic review tab of Trio #9102 · #9106 |
+| Agentic review: failed · queued · running · skipped · of an earlier commit | #9101 · #9103 · #9105 · #9107 · TandemKit #9004 |
+| Autofill: ready · running · failed · waiting | the Agentic testing tab of #9101 · #9102 · #9103 · #9104 |
+| Groups (some repositories left out; single repositories), a hidden tab, adjusted tabs, per-project choices and repository overrides in Your projects | switch to `sample-contributor` |
+| Tabs as everyone starts with them | `example-dev` (Trio), `another-example` (Loop) |
+
+The run that "could not be checked" (#20) is one the stand-in refuses to answer for, so the
+server's log has a "Could not check run" traceback for it now and then. That is expected. The
+queued and running reviews and autofills stay as they are: nothing runs them.
 
 **Sign in**
 - [ ] Access denied, on any page: switch to `no-access-example`.
@@ -113,7 +144,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 **Pull requests** (`/all/`, `/p/trio/`)
 - [ ] One row per pull request, newest update first, with a First-time contributor tag (Trio #9002; pull requests from forks, the usual kind, carry no tag), Draft (#9003), a repository in two projects (TandemKit and OmnipodKit: one row, one cell for each project), each state and verdict as the latest test: `example-dev`, `/all/`.
 - [ ] Reviews (the review decision, then everyone other than the author who reviewed or commented: ✓ approved, ✕ asked for changes, a speech bubble for the rest; five named, the others counted), CI checks ("None" when the head commit has none), sizes and comment counts: invented offline, real in live read. They are read with the list when it changed (a pull request new, updated or at another head commit), and otherwise once they are ten minutes old (`PULLS_FACTS_SECONDS`), since a check finishing changes nothing in the list; Refresh reads them at once. A repository with nothing open is not asked. Facts about an older head commit are not shown.
-- [ ] "Needs a test": the box in the Filter menu, and "Needs a test first" in Sort (the rows carry no label). In the demo the box keeps only Trio #9002 (its one started test is of an older commit, and the other was never started). Start a test on it and it drops out. Drafts never need one.
+- [ ] "Needs a test": the box in the Filter menu, and "Needs a test first" in Sort (the rows carry no label). In the demo it keeps the pull requests never tested, and Trio #9002 (its one test that started is of an older commit). Start a test on one and it drops out. Drafts never need one.
 - [ ] "Mine" (the signed-in person's pull requests) and "Hide drafts", in the Filter menu, whose button counts the boxes ticked; the Repository and Assignee menus (Anyone, Me, Nobody, or one of the people assigned: `&assignee=@me`, `@none` or a login). All of it is in the address (`/?mine=1&needs=1&sort=needs`).
 - [ ] Sort: "Updated date", "Created date" or "Needs a test first", and the arrow next to it turns the order round (`&dir=asc`: oldest first).
 - [ ] Group by: Project, Repository, Assignee, Author or Status puts the rows under headings (`&group=status`: Approved, Changes requested, Review required, No review). By project, a pull request of a repository two projects share is under each; by assignee, one assigned to several people is under each of them, and "Not assigned" comes last.
@@ -134,7 +165,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
   - `https://github.com/nightscout/Trio/pull/424242`: not found. `https://example.com/x`: not a pull request link.
 
 **Your tabs** (the bar over every pull request list). Each person arranges their own; nobody else's changes.
-- [ ] As `example-dev`, who has never changed anything: Your projects (★, the home page opens on it) and Trio. The caret on the right lists the hidden ones: All projects and the other projects. As `sample-contributor`: Your projects, Trio and Nocturne.
+- [ ] As `example-dev`, who has never changed anything: Your projects (★, the home page opens on it) and Trio. The caret on the right lists the hidden ones: All projects and the other projects. `sample-contributor` has arranged theirs: Your projects, Trio and two groups, with Nocturne hidden.
 - [ ] Drag a tab along the bar with the mouse, or drag it into the open caret panel's Hidden list; drag a hidden one back up. The order is kept after a reload. On a phone (or without JavaScript), the panel's ↑ ↓, Hide and Show buttons do the same; the panel's grips drag by touch.
 - [ ] "Opens first" in the panel: choose Loop and `/` shows Loop's pull requests, its tab marked ★; Your projects is then at `/mine/`.
 - [ ] `+`: a name and some projects make a tab of your own at `/g/<number>/`, listing their pull requests (as Your projects does, with or without a test); Edit and Delete it under "Your groups" in the panel. Another person gets "not found" at its address.
@@ -208,6 +239,7 @@ Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fre
 | 11, 12, 13 | TandemKit #9004: running, not working with newer commits, report too large |
 | 14, 15 | OmnipodKit #9005: failed, retired Smoke test |
 | 5, 8, 9, 10, 16 | Nocturne #9020: starting, queued, running, works, report only |
+| 17 to 24 | Trio #9101 to #9107 and Loop #9110 and #9111: see "Where to see each feature" |
 
 ## What was checked against what
 

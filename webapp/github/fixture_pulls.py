@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import people
+from .fixture_demo import shaped
 from .fixture_hand import build_hand_record
 from .fixture_media import FixtureMedia
 from .fixture_records import PullRecord, rollup, tally
@@ -124,6 +125,7 @@ class FixturePullReads:
     ) -> None:
         data = pull_data or {}
         self._now = now
+        self._shapes: dict[str, dict[str, Any]] = {}
         self._records: dict[PullInfo, PullRecord] = {}
         self._hand: dict[str, dict[str, Any]] = {}
         tables = {
@@ -148,6 +150,8 @@ class FixturePullReads:
             record = build_hand_record(info, self._hand[key], self._now)
         else:
             record = synthesize_record(info, self._now)
+        if key in self._shapes:
+            record = shaped(record, self._shapes[key], self._now)
         if key in self._approvals:
             row = self._approvals[key]
             record = awaiting_approval(record, int(row["workflows"]), row["url"])

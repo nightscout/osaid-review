@@ -68,6 +68,9 @@ from .settings import *  # noqa: E402
 # Never written to a file or a log; read from the environment only. Read through
 # github.personal, which takes the GitHub CLI's session instead when LOCAL_GITHUB_AUTH is gh.
 GITHUB_TOKEN = _github_token
+# Invented pull requests in every state, beside fixtures/github.toml (read only where GitHub is
+# not: the offline mode)
+GITHUB_DEMO_FIXTURES_FILE = BASE_DIR / "fixtures" / "github_demo.toml"
 LOCAL_GITHUB_AUTH = _github_auth
 # Tests on this computer (a runner with the local_process driver) are offered unless LOCAL_RUNS=0.
 # Over offline fixtures the stand-in runs them, as it runs everything else there; over real data

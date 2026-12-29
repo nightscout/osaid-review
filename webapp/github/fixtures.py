@@ -139,11 +139,16 @@ class FixtureGateway(FixturePullReads):
         identities: dict[str, Identity],
         now: datetime | None = None,
         pulls_path: Path | None = None,
+        demo_path: Path | None = None,
     ) -> "FixtureGateway":
         """`pulls_path` is the file of hand-written pull request histories; without it every
-        history is invented from the pull request's name. Its media are in `media/` beside it."""
+        history is invented from the pull request's name. Its media are in `media/` beside it.
+        `demo_path` holds more pull requests (fixtures/github_demo.toml)."""
         with Path(path).open("rb") as handle:
             data = tomllib.load(handle)
+        if demo_path is not None:
+            with Path(demo_path).open("rb") as handle:
+                data["pulls"] = [*data.get("pulls", []), *tomllib.load(handle).get("pulls", [])]
         pull_data = None
         if pulls_path is not None:
             with Path(pulls_path).open("rb") as handle:
@@ -196,6 +201,11 @@ class FixtureGateway(FixturePullReads):
         gateway = cls(repos, [], orgs, identities, pull_data, media_dir, now)
         gateway._renamed = renamed
         gateway.pulls = [gateway._pull(row, now) for row in data.get("pulls", [])]
+        gateway._shapes = {
+            f"{pull.repo}#{pull.number}".lower(): row["shape"]
+            for pull, row in zip(gateway.pulls, data.get("pulls", []), strict=True)
+            if "shape" in row
+        }
         return gateway
 
     @staticmethod

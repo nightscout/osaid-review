@@ -7,6 +7,7 @@ Everything it needs is in the run's `driver_state` (it keeps nothing of its own)
               could-not-start (the default is works)
     started   when `start` ran, in seconds since the epoch
     advance   whole steps added by hand (the `advance_run` command)
+    unreachable  when true, asking about the run fails (demo data: "Could not check just now")
     hold      when true, the run stays where `advance` has put it and the clock does not move it
               (seeded demo runs: they stay in the state they were seeded in)
     step_seconds  optional list: how long each completed step took, in seconds
@@ -46,6 +47,7 @@ OUTCOMES = (
     "no-verdict",
     "failed",
     "could-not-start",
+    "timed-out",
     "report-only",  # demo data: a result with a report and no verdict
 )
 DEFAULT_OUTCOME = "works"
@@ -143,11 +145,14 @@ class FakeDriver:
 
     def sync(self, run: Run) -> Status:
         state = run.driver_state
+        if state.get("unreachable"):
+            raise OSError("The stand-in was told it cannot be reached.")
         names = step_names(run.project_key, run.strategy_key)
         count = len(names)
         tick = self._tick(run)
         cancelled = bool(state.get("cancelled"))
-        failing = _failing_step(names) if self._outcome(run) == "failed" else None
+        outcome = self._outcome(run)
+        failing = _failing_step(names) if outcome in ("failed", "timed-out") else None
 
         # `current` is the step in progress (0-based), `count` once they are all done
         current = min(max(tick - 1, -1), count)
@@ -192,6 +197,8 @@ class FakeDriver:
             conclusion, run_state = "cancelled", "completed"
         elif done:
             conclusion = "failure" if failing is not None else "success"
+            if outcome == "timed-out":
+                conclusion = "timed_out"
             run_state = "completed"
         elif current >= 0:
             conclusion, run_state = None, "in_progress"

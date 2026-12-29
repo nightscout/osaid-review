@@ -1,0 +1,110 @@
+# More invented runs, on the pull requests of github_demo.toml: the states seed_runs.toml has none
+# of. Read after it, by accounts/demo_extras.py; the fields are the ones it describes. None runs on
+# this computer, and none is example-dev's recent one (six in six hours is the limit).
+
+# Waited hours for a self-hosted runner, and has just started
+[[runs]]
+key = "waited-then-started"
+pull = "nightscout/Trio#9101"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "running"
+at_step = 0
+queued_minutes = 190
+running_minutes = 2
+instructions = "Enter 30 g of carbohydrate and check the suggested bolus is a whole step."
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+[[runs]]
+key = "queued-for-hours"
+pull = "nightscout/Trio#9102"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "queued"
+hours_ago = 5
+options = [{ label = "Devices", value_label = "iPhone and Apple Watch" }]
+field_values = { devices = "phone+watch" }
+
+[[runs]]
+key = "overdue"
+pull = "nightscout/Trio#9103"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "queued"
+match_overdue = true
+hours_ago = 1.5
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+[[runs]]
+key = "could-not-check"
+pull = "nightscout/Trio#9105"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "running"
+unreachable = true
+at_step = 2
+queued_minutes = 5
+running_minutes = 40
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+[[runs]]
+key = "timed-out"
+pull = "nightscout/Trio#9106"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "failed"
+outcome = "timed-out"
+hours_ago = 28
+queued_minutes = 3
+took_minutes = 180
+options = [{ label = "Agent time limit", value_label = "60 minutes" }]
+field_values = { agent_minutes = "60" }
+
+# Still "starting" when it was given up on: the request may have gone through
+[[runs]]
+key = "start-unfinished"
+pull = "nightscout/Trio#9107"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "start_failed"
+failure_reason = "The request to start did not finish. Check the strategy's own page before starting it again."
+hours_ago = 10
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }
+
+[[runs]]
+key = "loop-running"
+pull = "LoopKit/Loop#9110"
+project = "loop"
+strategy = "simulator"
+user = "another-example"
+state = "running"
+at_step = 3
+queued_minutes = 8
+running_minutes = 17
+options = [{ label = "Pump", value_label = "Pump Simulator" }]
+field_values = { pump = "simulator" }
+
+[[runs]]
+key = "loop-works-commented"
+pull = "LoopKit/LoopWorkspace#9111"
+project = "loop"
+strategy = "simulator"
+user = "another-example"
+state = "finished"
+outcome = "works"
+comment_posted = true
+hours_ago = 26
+queued_minutes = 12
+took_minutes = 49
+options = [{ label = "Pump", value_label = "Pump Simulator" }]
+field_values = { pump = "simulator" }

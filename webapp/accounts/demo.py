@@ -36,6 +36,8 @@ from runs.sync import sync_run
 # Invented identifiers: the log link of a demo run points at a repository that does not exist
 RUN_ID_BASE = 100_000_000_000
 LOG_BASE = "https://github.com/example-org/runner/actions/runs"
+# How long ago a demo run that "could not be checked" was last checked
+UNCHECKED_FOR = timedelta(minutes=6)
 
 SNAPSHOT_DEFAULTS = {
     "summary": "",
@@ -114,6 +116,8 @@ def _driver_state(spec: dict, count: int, running_at, completed_at) -> dict:
     if kind == "cancelled":
         state["cancelled"] = True
         state["cancelled_tick"] = state["advance"]
+    if spec.get("match_overdue"):
+        state["match_overdue"] = True
     if "step_seconds" in spec:
         state["step_seconds"] = list(spec["step_seconds"])
     return state
@@ -195,6 +199,16 @@ def _create(spec: dict, now, position: int) -> TestRun | None:
             run.save(update_fields=["results_state"])
             results.collect(run, source=_source(spec))
     updates = {"created_at": created}
+    if spec.get("unreachable"):
+        # from here on, asking about it fails, and what is saved was checked a while ago
+        run.driver_state["unreachable"] = True
+        updates |= {"driver_state": run.driver_state, "synced_at": now - UNCHECKED_FOR}
+    if spec.get("comment_posted"):
+        updates |= {
+            "comment_url": f"{pull.html_url}#issuecomment-{RUN_ID_BASE + position}",
+            "comment_login": run.requested_login,
+            "comment_at": completed_at,
+        }
     if kind == "cancelled":
         updates["cancelled_at"] = completed_at
     TestRun.objects.filter(pk=run.pk).update(**updates)
@@ -213,11 +227,13 @@ def _refresh(run: TestRun, spec: dict, now) -> None:
     run.driver_state.pop("step_began", None)
     run.save(update_fields=["driver_state"])
     TestRun.objects.filter(pk=run.pk).update(created_at=created)
-    if run.state != STARTING:
+    if run.driver_state.get("unreachable"):
+        TestRun.objects.filter(pk=run.pk).update(synced_at=now - UNCHECKED_FOR)
+    elif run.state != STARTING:
         sync_run(run)
 
 
-def seed_runs(path: Path | None = None) -> tuple[int, int]:
+def seed_runs(path: Path | None = None, first: int = 0) -> tuple[int, int]:
     """Create the demo runs that do not exist yet. Returns (created, already there). Offline
     only: anywhere else it creates nothing and returns (0, 0)."""
     if not stand_in_executes():
@@ -235,6 +251,6 @@ def seed_runs(path: Path | None = None) -> tuple[int, int]:
             if found.state in ACTIVE_STATES:
                 _refresh(found, spec, now)
             continue
-        if _create(spec, now, position) is not None:
+        if _create(spec, now, first + position) is not None:
             created += 1
     return created, len(existing)

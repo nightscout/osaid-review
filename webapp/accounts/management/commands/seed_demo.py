@@ -1,6 +1,7 @@
 from django.core.management.base import BaseCommand
 
 from accounts.demo import seed_runs
+from accounts.demo_extras import seed_extras
 from housekeeping.run import run as housekeeping
 from pulls.management.commands.sync_prs import sync_projects
 from pulls.models import PullRequest
@@ -27,3 +28,6 @@ class Command(BaseCommand):
             return
         created, there = seed_runs()
         self.stdout.write(f"Demo runs: {created} created, {there} already there.")
+        extras = seed_extras()
+        if extras:
+            self.stdout.write(f"More demo data: {extras}.")
