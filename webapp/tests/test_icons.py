@@ -13,11 +13,19 @@ def test_each_size_is_a_static_file(size):
     assert finders.find(f"img/logo-dark-{size}.png")
 
 
+def test_the_tab_icons_are_the_ones_drawn_for_small_sizes():
+    html = render_to_string("partials/icons.html")
+    for size in ("16", "32", "48", "64"):
+        assert finders.find(f"img/favicon-{size}.png")
+        assert f'sizes="{size}x{size}" href="/static/img/favicon-{size}.png"' in html
+    assert html.count('rel="icon"') == 4
+
+
 @pytest.mark.django_db
 def test_favicon_ico_answers_signed_out(client):
     response = client.get("/favicon.ico")
     assert response.status_code == 302
-    assert response["Location"] == "/static/img/logo-32.png"
+    assert response["Location"] == "/static/img/favicon-32.png"
 
 
 @pytest.mark.parametrize(

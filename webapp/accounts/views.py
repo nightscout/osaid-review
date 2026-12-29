@@ -16,7 +16,7 @@ def safe_next(request: HttpRequest, value: str) -> str:
 def favicon(request: HttpRequest) -> HttpResponse:
     """For what asks for /favicon.ico rather than reading a page's icon link: reports, JSON and
     error pages."""
-    return HttpResponseRedirect(static("img/logo-32.png"))
+    return HttpResponseRedirect(static("img/favicon-32.png"))
 
 
 @require_safe
