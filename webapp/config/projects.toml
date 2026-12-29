@@ -41,17 +41,17 @@ forks = false
 comment = true
 
 # A finished test's comment may be posted on the pull request, by the bot. Its screenshots are
-# uploaded to the private harness repository, so they are inline only on jwoglom's pull requests
+# uploaded to the harness repository, which is public, so they are inline on every pull request
 [projects.trio.run_comments]
 post = true
-inline_images = ["jwoglom"]
+inline_images = ["*"]
 
 # The bot comments on the pull request when a test or a review that someone started ends, linking a
-# page anyone can open (docs/public-runs.md). post = false stops it. The harness is private, so its
-# report and log stay off that page
+# page anyone can open (docs/public-runs.md). post = false stops it. The harness is public, so that
+# page shows its report, screenshots included, and links its log
 [projects.trio.status_comments]
 post = true
-report = false
+report = true
 
 [projects.trio.strategies.simulator]
 label = "Simulator test"
@@ -252,13 +252,13 @@ forks = false                       # as Trio's: the same harness builds its pul
 [projects.loop.review]
 comment = true
 
-[projects.loop.run_comments]          # as Trio's: the same harness and its private uploads
+[projects.loop.run_comments]          # as Trio's: the same harness and its uploads
 post = true
-inline_images = ["jwoglom"]
+inline_images = ["*"]
 
 [projects.loop.status_comments]        # as Trio's
 post = true
-report = false
+report = true
 
 # The same harness and machines as Trio's, in its Loop mode (app = "loop"): it builds
 # LoopWorkspace with the pull request, or with the submodule pull request on the LoopWorkspace

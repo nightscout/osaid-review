@@ -12,6 +12,8 @@ the comment was asked for, and the caller saves it.
 """
 
 import logging
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from django.conf import settings
@@ -41,6 +43,11 @@ class Posted:
 
     url: str = ""
     error: str = ""
+
+
+COMMENT_ID = re.compile(r"#issuecomment-(\d+)$")
+MINIMIZE = """mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) {
+  minimizedComment { isMinimized } } }"""
 
 
 def bot_app():
@@ -101,3 +108,47 @@ def post(repo: str, number: int, body: str) -> Posted:
     except Exception as problem:  # the caller's work stands whatever happens to its comment
         logger.warning("comment on %s#%s failed: %s", repo, number, type(problem).__name__)
         return Posted(error=FAILED)
+
+
+def _comment_id(url: str) -> int:
+    found = COMMENT_ID.search(url)
+    return int(found[1]) if found else 0
+
+
+def hide_earlier(repo: str, posted_url: str, urls: Iterable[str]) -> None:
+    """Hides as outdated, with GitHub's own Hide, the comments at `urls` that are older than the
+    one just posted at `posted_url`. Their words stay as they are. Never raises: the new comment
+    is already up, so a failure is only logged."""
+    newest = _comment_id(posted_url)
+    older = sorted({n for n in map(_comment_id, urls) if 0 < n < newest})
+    app = bot_app()
+    if not older or app is None or getattr(settings, "LOCAL_MODE", None):
+        return
+    try:
+        token = app.token_for_repo(repo)
+        if not token:
+            return
+        for comment_id in older:
+            found = app._send(
+                "GET",
+                f"/repos/{repo}/issues/comments/{comment_id}",
+                token,
+                raise_on_trouble=False,
+            )
+            if found.status_code == 404:  # deleted since
+                continue
+            if found.status_code != 200:
+                logger.warning("comment %s of %s: %s", comment_id, repo, found.status_code)
+                return
+            hidden = app._send(
+                "POST",
+                "/graphql",
+                token,
+                json={"query": MINIMIZE, "variables": {"id": found.json()["node_id"]}},
+                raise_on_trouble=False,
+            )
+            # GraphQL answers 200 to a refusal, and says so in `errors`
+            if hidden.status_code != 200 or hidden.json().get("errors"):
+                logger.warning("could not hide comment %s of %s", comment_id, repo)
+    except Exception as problem:
+        logger.warning("hiding comments on %s failed: %s", repo, type(problem).__name__)

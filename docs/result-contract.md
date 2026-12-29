@@ -44,7 +44,7 @@ tests (GitHub is asked again before it posts). The bot App posts it once, in
 [the form all its comments about runs have](public-runs.md#the-comment): a line with who started the
 test and the verdict, and this text folded under it. In the text, @mentions are broken, a tag that
 would end the fold early is defused, and images are left out, keeping their captions, unless the pull
-request's account is in `inline_images` (screenshots a test uploads to a private repository show as
+request's account is in `inline_images`, or it is `["*"]` (screenshots a test uploads to a private repository show as
 broken images to everyone else). The run's page then links the comment. Every post and refusal is in
 the audit log, as `run_comment` and `comment_refused`.
 
