@@ -414,6 +414,10 @@ class TestCorrelation:
 # ---------------------------------------------------------------- sync
 
 
+# a job a runner has taken, for the tests that are not about the wait for one
+RUNNING_JOB = {"name": "e2e", "status": "in_progress", "started_at": "2026-11-25T12:02:00Z"}
+
+
 def known_run() -> StandIn:
     run = make_run()
     run.driver_state["run_id"] = "900"
@@ -447,7 +451,7 @@ class TestSync:
     @pytest.mark.parametrize(("status", "conclusion", "state", "mapped"), CASES)
     def test_state_and_conclusion_mapping(self, mocked, status, conclusion, state, mapped):
         mock_run(mocked, status=status, conclusion=conclusion)
-        mocked.get(f"{RUNS}/900/jobs", json={"jobs": []})
+        mocked.get(f"{RUNS}/900/jobs", json={"jobs": [RUNNING_JOB]})
         result = driver.sync(known_run())
         assert (result.state, result.conclusion) == (state, mapped)
 
@@ -463,9 +467,10 @@ class TestSync:
             run_started_at="2026-11-25T12:01:00Z",
             updated_at="2026-11-25T12:41:30Z",
         )
-        mocked.get(f"{RUNS}/900/jobs", json={"jobs": []})
+        done = {**RUNNING_JOB, "status": "completed", "runner_name": "mac"}
+        mocked.get(f"{RUNS}/900/jobs", json={"jobs": [done]})
         result = driver.sync(known_run())
-        assert result.started_at == datetime(2026, 11, 25, 12, 1, tzinfo=UTC)
+        assert result.started_at == datetime(2026, 11, 25, 12, 2, tzinfo=UTC)
         assert result.completed_at == datetime(2026, 11, 25, 12, 41, 30, tzinfo=UTC)
 
     def test_a_running_run_has_no_completion_time(self, mocked):
@@ -475,7 +480,7 @@ class TestSync:
             run_started_at="2026-11-25T12:01:00Z",
             updated_at="2026-11-25T12:05:00Z",
         )
-        mocked.get(f"{RUNS}/900/jobs", json={"jobs": []})
+        mocked.get(f"{RUNS}/900/jobs", json={"jobs": [RUNNING_JOB]})
         result = driver.sync(known_run())
         assert result.started_at is not None and result.completed_at is None
 
@@ -490,6 +495,7 @@ class TestSync:
             {"name": "prepare", "steps": [{"name": "nope", "status": "completed", "number": 1}]},
             {
                 "name": "e2e",
+                "status": "in_progress",
                 "steps": [
                     {
                         "name": "Test",
@@ -536,7 +542,7 @@ class TestSync:
         assert result.steps == (
             Step("Set up", "completed", "success", 7),
             Step("Build", "completed", "skipped", 0),
-            Step("Test", "in_progress", None, None),
+            Step("Test", "in_progress", None, None, datetime(2026, 11, 25, 12, 2, tzinfo=UTC)),
             Step("Later", "queued", None, None),
             Step("Odd", "completed", "failure", 0),  # a clock that ran backwards is not negative
         )
@@ -975,7 +981,7 @@ def test_a_test_configs_strategy_dispatches_follows_and_collects_a_result(mocked
     )
     mocked.get(
         f"{RUNS}/900/jobs",
-        json={"jobs": [{"name": "e2e", "steps": [{"name": "Test", "status": "in_progress"}]}]},
+        json={"jobs": [{**RUNNING_JOB, "steps": [{"name": "Test", "status": "in_progress"}]}]},
     )
     mocked.get(
         f"{RUNS}/900/jobs",
@@ -983,6 +989,8 @@ def test_a_test_configs_strategy_dispatches_follows_and_collects_a_result(mocked
             "jobs": [
                 {
                     "name": "e2e",
+                    "status": "completed",
+                    "runner_name": "mac",
                     "steps": [
                         {
                             "name": "Test",
@@ -1025,3 +1033,101 @@ def test_a_test_configs_strategy_dispatches_follows_and_collects_a_result(mocked
     # nothing but the run's own connection token was ever sent to GitHub
     api_calls = [c for c in mocked.calls if c.request.url.startswith(API)]
     assert {c.request.headers["Authorization"] for c in api_calls} == {f"Bearer {TOKEN}"}
+
+
+# ---- the wait for a runner is never a run's or a step's time
+
+
+def queued_job(**fields) -> dict:
+    """A job no runner has taken: GitHub gives it a `started_at` all the same."""
+    return {
+        "name": "e2e / e2e",
+        "status": "queued",
+        "started_at": "2026-12-28T22:30:20Z",
+        "steps": [],
+        **fields,
+    }
+
+
+BUILD = "Build, install, launch, smoke (trio-test-e2e)"
+TAKEN_JOB = queued_job(
+    status="in_progress",
+    started_at="2026-12-29T01:26:07Z",
+    runner_name="vm2-2120",
+    steps=[
+        {
+            "number": 1,
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "started_at": "2026-12-29T01:26:08Z",
+            "completed_at": "2026-12-29T01:26:10Z",
+        },
+        {
+            "number": 8,
+            "name": BUILD,
+            "status": "in_progress",
+            "started_at": "2026-12-29T01:26:17Z",
+        },
+    ],
+)
+
+
+def synced_with(mocked, jobs, status="in_progress", **fields) -> Status:
+    mock_run(mocked, status=status, run_started_at="2026-12-28T22:30:18Z", **fields)
+    mocked.get(f"{RUNS}/900/jobs", json={"jobs": jobs})
+    return driver.sync(known_run())
+
+
+def at(text: str) -> datetime:
+    return datetime.fromisoformat(text)
+
+
+class TestWaitingForARunner:
+    def test_a_run_whose_jobs_are_all_queued_is_queued(self, mocked):
+        result = synced_with(mocked, [queued_job()])
+        assert (result.state, result.started_at, result.not_started) == ("queued", None, True)
+        assert result.steps == ()
+
+    def test_it_started_when_the_runner_took_the_job(self, mocked):
+        result = synced_with(mocked, [TAKEN_JOB])
+        assert result.state == "in_progress"
+        assert result.started_at == at("2026-12-29T01:26:07Z")
+        assert result.steps[-1].started_at == at("2026-12-29T01:26:17Z")
+
+    def test_a_quicker_job_does_not_start_the_configured_one(self, mocked):
+        prepare = {
+            "name": "prepare",
+            "status": "completed",
+            "conclusion": "success",
+            "runner_name": "ubuntu",
+            "started_at": "2026-12-28T22:30:25Z",
+        }
+        assert synced_with(mocked, [prepare, queued_job()]).state == "queued"
+        mocked.reset()
+        result = synced_with(mocked, [prepare, TAKEN_JOB])
+        assert result.started_at == at("2026-12-29T01:26:07Z")
+
+    def test_without_the_configured_job_the_earliest_that_ran_counts(self, mocked):
+        jobs = [
+            {"name": "b", "status": "in_progress", "started_at": "2026-12-28T23:00:00Z"},
+            {"name": "a", "status": "in_progress", "started_at": "2026-12-28T22:45:00Z"},
+            queued_job(name="c"),
+        ]
+        assert synced_with(mocked, jobs).started_at == at("2026-12-28T22:45:00Z")
+
+    def test_cancelled_before_any_runner_took_it_has_no_start(self, mocked):
+        job = queued_job(status="completed", conclusion="cancelled", runner_name="")
+        result = synced_with(mocked, [job], status="completed", conclusion="cancelled")
+        assert (result.state, result.started_at, result.not_started) == ("completed", None, True)
+
+    def test_a_job_kept_from_an_earlier_attempt_does_not_date_this_one(self, mocked):
+        old = {**TAKEN_JOB, "status": "completed", "started_at": "2026-12-28T20:00:00Z"}
+        later = {"name": "report", "status": "in_progress", "started_at": "2026-12-28T22:31:00Z"}
+        assert synced_with(mocked, [old, later]).started_at == at("2026-12-28T22:31:00Z")
+
+    def test_jobs_that_cannot_be_read_leave_the_start_unknown(self, mocked):
+        mock_run(mocked, status="in_progress", run_started_at="2026-12-28T22:30:18Z")
+        mocked.get(f"{RUNS}/900/jobs", status=500)
+        result = driver.sync(known_run())
+        assert (result.state, result.started_at, result.not_started) == ("in_progress", None, False)

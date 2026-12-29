@@ -8,6 +8,7 @@ import signal
 import stat
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -280,3 +281,14 @@ def test_the_runner_is_this_computer_with_its_own_limits():
     assert (runner.label, runner.driver) == ("This computer", "local_process")
     assert runner.max_per_user == 3
     assert Path(local_process.directory(runner.options)) == Path("~/somewhere").expanduser()
+
+
+def test_a_running_step_is_timed_only_from_its_own_start(tmp_path):
+    path = tmp_path / "steps.json"
+    path.write_text(
+        '{"steps": [{"name": "a", "status": "in_progress"},'
+        ' {"name": "b", "status": "in_progress", "started_at": "2026-12-29T01:26:17Z"}]}'
+    )
+    plain, timed = local_process.read_steps(path)
+    assert plain.started_at is None
+    assert timed.started_at == datetime(2026, 12, 29, 1, 26, 17, tzinfo=UTC)

@@ -58,14 +58,25 @@ def now() -> datetime:
     return timezone.now()
 
 
+def _step_row(step) -> dict:
+    """A step as it is kept on the row: JSON, with a start time only where one is known."""
+    row = dataclasses.asdict(step)
+    began = row.pop("started_at", None)
+    if began is not None:
+        row["started_at"] = began.isoformat()
+    return row
+
+
 def apply_status(run: TestRun, status) -> None:
     run.state = status.state
     run.conclusion = status.conclusion or ""
     if status.steps is not None:
-        run.steps = [dataclasses.asdict(step) for step in status.steps]
+        run.steps = [_step_row(step) for step in status.steps]
     started = getattr(status, "started_at", None)
     completed = getattr(status, "completed_at", None)
-    if started is not None:
+    if status.state == QUEUED or getattr(status, "not_started", False):
+        run.started_at = None  # an earlier attempt's, or saved while it was still waiting
+    elif started is not None:
         run.started_at = started
     if completed is not None:
         run.completed_at = completed

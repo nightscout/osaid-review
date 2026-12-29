@@ -14,7 +14,8 @@ The contract:
     strategy's result adapter;
   - `steps.json`, kept current while it runs: `{"steps": [{"name", "status", "conclusion"}]}`
     with status queued, in_progress or completed, and conclusion success, failure, skipped,
-    cancelled or null.
+    cancelled or null. A step in progress may also give `started_at` (ISO 8601 with a zone);
+    without it the page shows no time for that step.
 * Exit code 0 is success, anything else failure. SIGTERM to its process group stops it.
 
 How it is run: detached in a session of its own, through `sh -c '"$@"; echo $? > "$EXIT"'`,
@@ -152,6 +153,7 @@ def read_steps(path: Path) -> tuple[Step, ...] | None:
                 name=_text(row.get("name")) or "(unnamed step)",
                 state=state,
                 conclusion=conclusion if state == "completed" else None,
+                started_at=_parse(row.get("started_at")) if state == "in_progress" else None,
             )
         )
     return tuple(steps)

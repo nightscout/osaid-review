@@ -210,6 +210,7 @@ def _refresh(run: TestRun, spec: dict, now) -> None:
     created, running_at, _ = _times(spec, now)
     if "running_at" in run.driver_state:
         run.driver_state["running_at"] = running_at.timestamp()
+    run.driver_state.pop("step_began", None)
     run.save(update_fields=["driver_state"])
     TestRun.objects.filter(pk=run.pk).update(created_at=created)
     if run.state != STARTING:

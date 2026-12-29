@@ -100,6 +100,13 @@ def _failing_step(names: list[str]) -> int:
     return min(2, len(names) - 1)
 
 
+def _step_time(timings, index: int) -> int:
+    """How long a stand-in step takes: as the run says, else longer the later it comes."""
+    if isinstance(timings, list) and index < len(timings):
+        return int(timings[index])
+    return 5 * (index + 1)
+
+
 class FakeDriver:
     key = "fake"
     label = "Stand-in"
@@ -152,11 +159,17 @@ class FakeDriver:
             state["completed_at"] = now()
 
         timings = state.get("step_seconds")
+        began = None
+        if 0 <= current < count and not done:
+            if state.get("step_began", [None])[0] != current:
+                # A run first looked at late (a seeded one) has been through the earlier steps'
+                # times; one that is followed as it goes reaches this step about now
+                earlier = sum(_step_time(timings, i) for i in range(current))
+                state["step_began"] = [current, min(now(), state["running_at"] + earlier)]
+            began = _when(state["step_began"][1])
         steps = []
         for index, name in enumerate(names):
-            seconds = 5 * (index + 1)
-            if isinstance(timings, list) and index < len(timings):
-                seconds = int(timings[index])
+            seconds = _step_time(timings, index)
             if cancelled:
                 if index < current:
                     steps.append(Step(name, "completed", "success", seconds))
@@ -171,7 +184,7 @@ class FakeDriver:
             elif index < current:
                 steps.append(Step(name, "completed", "success", seconds))
             elif index == current:
-                steps.append(Step(name, "in_progress", None, None))
+                steps.append(Step(name, "in_progress", None, None, began))
             else:
                 steps.append(Step(name, "queued", None, None))
 

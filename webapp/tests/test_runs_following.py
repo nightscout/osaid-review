@@ -230,7 +230,7 @@ def test_status_json_has_what_the_page_needs(client, me, fake_pair):
         steps=(
             Step("Validate inputs", "completed", "success", 4),
             Step("<b>Build</b>", "completed", "success", 1060),
-            Step("Test", "in_progress"),
+            Step("Test", "in_progress", started_at=timezone.now() - timedelta(seconds=75)),
             Step("Upload", "queued"),
         ),
         started_at=timezone.now() - timedelta(minutes=22),
@@ -246,7 +246,7 @@ def test_status_json_has_what_the_page_needs(client, me, fake_pair):
         ("Validate inputs", "completed", "0:04"),
         ("<b>Build</b>", "completed", "17:40"),
     ]
-    assert data["steps"][2]["mark"] == "▸" and data["steps"][2]["time"].count(":") == 1
+    assert data["steps"][2]["mark"] == "▸" and data["steps"][2]["time"] in ("1:15", "1:16")
     assert data["steps"][3]["time"] == ""
     assert data["checked_seconds_ago"] == 0 and data["checked"] == "Checked 0 seconds ago."
     assert data["could_not_check"] is False
@@ -513,3 +513,53 @@ def test_the_json_never_carries_a_secret(client, me, fake_pair):
     run = make_run(me, driver_state={"token": "ghp_SECRET"})
     assert "ghp_SECRET" not in json.dumps(client.get(f"/runs/{run.pk}/status.json").json())
     assert "ghp_SECRET" not in body(client.get(run.path))
+
+
+# ---------------------------------------------------------------- the wait is not run time
+
+
+def test_a_long_wait_for_a_runner_is_on_neither_the_step_nor_the_run(
+    client, me, fake_pair, monkeypatch
+):
+    driver, _ = fake_pair
+    checked = datetime(2026, 12, 29, 1, 28, 0, tzinfo=UTC)
+    monkeypatch.setattr(timezone, "now", lambda: checked)
+    build = "Build, install, launch, smoke (trio-test-e2e)"
+    driver.status = Status(
+        state="in_progress",
+        steps=(
+            Step("Set up job", "completed", "success", 2),
+            Step(build, "in_progress", started_at=datetime(2026, 12, 29, 1, 26, 17, tzinfo=UTC)),
+        ),
+        started_at=datetime(2026, 12, 29, 1, 26, 7, tzinfo=UTC),
+    )
+    run = make_run(me)
+    data = client.get(f"/runs/{run.pk}/status.json").json()
+    assert data["steps"][1]["time"] == "1:43"
+    assert data["line"].startswith("Running 1 minute")
+
+
+def test_a_start_saved_while_the_run_still_waited_is_taken_back(client, me, fake_pair):
+    driver, _ = fake_pair
+    asked = datetime(2026, 12, 28, 22, 30, 18, tzinfo=UTC)
+    run = make_run(me, state="in_progress", started_at=asked)
+    driver.status = Status(state="queued", steps=())
+    client.get(run.path)
+    run.refresh_from_db()
+    assert (run.state, run.started_at, run.steps) == ("queued", None, [])
+    driver.status = Status(state="completed", conclusion="cancelled", not_started=True)
+    TestRun.objects.filter(pk=run.pk).update(started_at=asked)
+    synced(run, 60)
+    client.get(run.path)
+    run.refresh_from_db()
+    assert (run.state, run.started_at, run.took_seconds) == ("completed", None, None)
+
+
+def test_without_its_own_start_a_running_step_shows_no_time(client, me, fake_pair):
+    driver, _ = fake_pair
+    driver.status = Status(state="in_progress", steps=(Step("Build", "in_progress"),))
+    run = make_run(me)
+    TestRun.objects.filter(pk=run.pk).update(created_at=timezone.now() - timedelta(hours=3))
+    data = client.get(f"/runs/{run.pk}/status.json").json()
+    assert data["steps"][0]["time"] == ""
+    assert data["line"] == "Running" or data["line"].startswith("Running · usually")

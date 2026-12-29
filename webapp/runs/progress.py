@@ -9,6 +9,7 @@ or driver it is.
 from typing import Any
 
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from registry.describe import minutes_words
 
@@ -49,18 +50,16 @@ def _duration(seconds: float | int) -> str:
 def step_rows(run: TestRun) -> list[dict[str, str]]:
     """The run's steps for display: a mark, the name, and the time (or how it ended)."""
     rows = []
-    started = run.started_at
-    done_seconds = sum(
-        int(step.get("seconds") or 0) for step in run.steps if step.get("state") == "completed"
-    )
     for step in run.steps or ():
         state = str(step.get("state", ""))
         conclusion = str(step.get("conclusion") or "")
         if state == "in_progress":
             mark = "▸"
             elapsed = None
-            if started is not None and run.state == IN_PROGRESS:
-                elapsed = max(0, (timezone.now() - started).total_seconds() - done_seconds)
+            # Only the step's own start: counted from the run's, a wait would land on the step
+            began = parse_datetime(str(step.get("started_at") or ""))
+            if began is not None and run.state == IN_PROGRESS:
+                elapsed = max(0, (timezone.now() - began).total_seconds())
             note = _clock(elapsed)
         elif state == "completed":
             mark = _MARKS.get(conclusion, "·") if conclusion != "skipped" else "·"
@@ -89,10 +88,11 @@ def status_line(run: TestRun) -> str:
     if run.state == QUEUED:
         return f"{WAITING} · {_duration((now - run.created_at).total_seconds())}"
     if run.state == IN_PROGRESS:
-        since = run.started_at or run.created_at
         least, most = run.snapshot.get("typical_minutes", (0, 0)) or (0, 0)
         usual = f" · usually {minutes_words(least, most)}" if most else ""
-        return f"Running {_duration((now - since).total_seconds())}{usual}"
+        if run.started_at is None:  # not the time since it was asked for: that has the wait in it
+            return f"Running{usual}"
+        return f"Running {_duration((now - run.started_at).total_seconds())}{usual}"
     return ""
 
 

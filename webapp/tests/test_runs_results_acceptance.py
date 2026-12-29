@@ -149,7 +149,14 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
     github.get(
         f"{RUNNER}/actions/runs/900/jobs",
         json={
-            "jobs": [{"name": "test", "steps": [{"name": "Test <it>", "status": "in_progress"}]}]
+            "jobs": [
+                {
+                    "name": "test",
+                    "status": "in_progress",
+                    "started_at": "2026-11-25T12:00:00Z",
+                    "steps": [{"name": "Test <it>", "status": "in_progress"}],
+                }
+            ]
         },
     )
     page = body(client.get(run.path))
@@ -174,6 +181,8 @@ def test_3_a_workflow_strategy_is_followed_to_a_result_end_to_end(
             "jobs": [
                 {
                     "name": "test",
+                    "status": "completed",
+                    "runner_name": "mac",
                     "steps": [
                         {
                             "name": "Test <it>",

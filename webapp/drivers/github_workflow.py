@@ -108,6 +108,8 @@ _STEP_CONCLUSION = {
     "timed_out": "failure",
 }
 
+# A re-run lists the jobs it did not run again with the times they had before
+_ATTEMPT_SKEW = timedelta(minutes=1)
 _RUN_ID = re.compile(r"/actions/runs/(\d+)/?")
 _MESSAGE_LIMIT = 200
 _NAME_LIMIT = 200
@@ -503,17 +505,32 @@ class GithubWorkflowDriver:
         state = _lookup(_STATE, data.get("status"), "queued")
         conclusion = None
         completed_at = None
+        # when this attempt was asked for, which is before any of its jobs has a machine
+        attempted_at = _parse(data.get("run_started_at"))
         if state == "completed":
             conclusion = _lookup(_CONCLUSION, data.get("conclusion"), "failure")
             completed_at = _parse(data.get("updated_at"))
-        steps = None
-        if state != "queued" and config.job:
-            steps = self._steps(run_path, token, config.job)
+        steps, started_at, not_started = None, None, False
+        if state != "queued":
+            jobs = self._jobs(run_path, token)
+            if jobs is not None:
+                job = _job_named(jobs, config.job)
+                steps = _steps(job)
+                began = _began(jobs, job, attempted_at)
+                if began:
+                    times = [t for t in map(_job_started_at, began) if t]
+                    started_at = min(times, default=None)
+                else:
+                    # GitHub calls a run "in_progress" while its jobs still wait for a runner
+                    not_started = True
+                    if state == "in_progress":
+                        state = "queued"
         return Status(
             state=state,
             conclusion=conclusion,
             steps=steps,
-            started_at=_parse(data.get("run_started_at")),
+            started_at=started_at,
+            not_started=not_started,
             completed_at=completed_at,
             external_id=run_id if found else None,
             external_url=_html_url(config.full_name, run_id, data.get("html_url"))
@@ -522,7 +539,8 @@ class GithubWorkflowDriver:
         )
 
     @staticmethod
-    def _steps(run_path: str, token: str, job_name: str) -> tuple[Step, ...] | None:
+    def _jobs(run_path: str, token: str) -> list[dict] | None:
+        """The latest attempt's jobs, or None when GitHub cannot say."""
         try:
             response = _api._send(
                 "GET", f"{run_path}/jobs", token, params={"per_page": 100, "filter": "latest"}
@@ -532,31 +550,7 @@ class GithubWorkflowDriver:
         jobs = _json_object(response).get("jobs") if response.status_code == 200 else None
         if not isinstance(jobs, list):
             return None
-        job = _job_named(jobs, job_name)
-        if job is None or not isinstance(job.get("steps"), list):
-            return None
-        rows = [row for row in job["steps"] if isinstance(row, dict)]
-        rows.sort(key=lambda row: row.get("number") if isinstance(row.get("number"), int) else 0)
-        steps = []
-        for row in rows:
-            state = _lookup(_STEP_STATE, row.get("status"), "queued")
-            steps.append(
-                Step(
-                    name=_text(row.get("name")) or "(unnamed step)",
-                    state=state,
-                    conclusion=(
-                        _lookup(_STEP_CONCLUSION, row.get("conclusion"), "failure")
-                        if state == "completed"
-                        else None
-                    ),
-                    seconds=(
-                        _seconds(_parse(row.get("started_at")), _parse(row.get("completed_at")))
-                        if state == "completed"
-                        else None
-                    ),
-                )
-            )
-        return tuple(steps)
+        return [job for job in jobs if isinstance(job, dict)]
 
     def cancel(self, run: Run) -> None:
         """Ask GitHub to cancel. 202 is accepted and 409 (already over) is fine; anything else
@@ -596,6 +590,67 @@ def _job_named(jobs: list, name: str) -> dict | None:
     rows = [j for j in jobs if isinstance(j, dict) and isinstance(j.get("name"), str)]
     exact = next((j for j in rows if j["name"] == name), None)
     return exact or next((j for j in rows if j["name"].endswith(f" / {name}")), None)
+
+
+def _steps(job: dict | None) -> tuple[Step, ...] | None:
+    if job is None or not isinstance(job.get("steps"), list):
+        return None
+    rows = [row for row in job["steps"] if isinstance(row, dict)]
+    rows.sort(key=lambda row: row.get("number") if isinstance(row.get("number"), int) else 0)
+    steps = []
+    for row in rows:
+        state = _lookup(_STEP_STATE, row.get("status"), "queued")
+        done = state == "completed"
+        steps.append(
+            Step(
+                name=_text(row.get("name")) or "(unnamed step)",
+                state=state,
+                conclusion=(
+                    _lookup(_STEP_CONCLUSION, row.get("conclusion"), "failure") if done else None
+                ),
+                seconds=(
+                    _seconds(_parse(row.get("started_at")), _parse(row.get("completed_at")))
+                    if done
+                    else None
+                ),
+                started_at=_parse(row.get("started_at")) if state == "in_progress" else None,
+            )
+        )
+    return tuple(steps)
+
+
+def _ran(job: dict) -> bool:
+    """Whether a job has been on a machine. Its `started_at` does not say: GitHub fills that in
+    for a job that is still queued, and for one cancelled before any runner took it."""
+    status = job.get("status")
+    if status == "in_progress":
+        return True
+    if status != "completed" or job.get("conclusion") == "skipped":
+        return False
+    return bool(job.get("steps") or job.get("runner_name"))
+
+
+def _job_started_at(job: dict) -> datetime | None:
+    return _parse(job.get("started_at"))
+
+
+def _began(jobs: list[dict], job: dict | None, attempted_at: datetime | None) -> list[dict]:
+    """The jobs whose start is the run's: the configured job, so that the wait for its machine
+    is not counted when a quicker job went first. Every job that ran stands in when the
+    configured one is not listed, was skipped, or is left over from an earlier attempt."""
+
+    def this_attempt(row: dict) -> bool:
+        began = _job_started_at(row)
+        if not _ran(row):
+            return False
+        return not (began and attempted_at and began < attempted_at - _ATTEMPT_SKEW)
+
+    if job is not None and job.get("conclusion") != "skipped":
+        if this_attempt(job):
+            return [job]
+        if job.get("status") != "completed" or not _ran(job):
+            return []  # still to run
+    return [row for row in jobs if this_attempt(row)]
 
 
 def _placeholder_values(

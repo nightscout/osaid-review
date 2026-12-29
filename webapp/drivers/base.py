@@ -39,6 +39,8 @@ class Step:
     state: str  # queued, in_progress, completed
     conclusion: str | None = None  # success, failure, cancelled, skipped
     seconds: int | None = None
+    # When a step in progress began (timezone-aware): what its running time is counted from
+    started_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -46,12 +48,16 @@ class Status:
     state: str  # queued, in_progress, completed
     conclusion: str | None = None  # success, failure, cancelled, timed_out
     steps: tuple[Step, ...] | None = None  # None when the driver cannot report steps
-    started_at: datetime | None = None  # timezone-aware, when the run began executing
+    # timezone-aware, when the run began executing on a machine: never when it was asked for or
+    # queued, and None when that is not known
+    started_at: datetime | None = None
     completed_at: datetime | None = None  # timezone-aware, when it finished
     # Set when the driver learned the run's identity after `start` (a dispatch GitHub answered
     # without one), so the caller can save it on the run.
     external_id: str | None = None
     external_url: str | None = None
+    # Nothing has executed, so a start time saved earlier is wrong (a queued state says it too)
+    not_started: bool = False
 
 
 class ArtifactTooLarge(Exception):
