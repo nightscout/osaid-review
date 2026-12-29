@@ -57,7 +57,7 @@ def test_the_page_names_everyone_from_its_conversation_with_githubs_decision():
         ("third-example", "commented"),
         ("fourth-example", "commented"),
     ]
-    assert found.more == 0
+    assert [group.more for group in found.groups] == [0]  # all four, uncapped
     assert [p.word for p in found.people[:2]] == ["approved", "asked for changes"]
 
 
@@ -76,12 +76,20 @@ def test_without_the_conversation_the_page_falls_back_to_the_saved_people():
     assert (found.decision, [p.login for p in found.people]) == ("Approved", ["another-example"])
 
 
-def test_a_row_names_five_and_counts_the_rest_and_says_nothing_about_an_older_head():
-    many = [[f"person-{n}", "commented"] for n in range(7)]
+def test_a_row_names_three_of_each_and_counts_the_rest_and_says_nothing_about_an_older_head():
+    many = [
+        *([f"ok-{n}", "approved"] for n in range(3)),
+        *([f"no-{n}", "changes_requested"] for n in range(2)),
+        *([f"person-{n}", "commented"] for n in range(7)),
+    ]
     found = reviews.for_row(current(review_decision="", people=many))
     assert (found.decision, found.css) == ("No review", "none")
-    assert [p.login for p in found.people] == [f"person-{n}" for n in range(5)]
-    assert found.more == 2
+    reviewers, commenters = found.groups
+    # changes asked for before approvals
+    assert [p.login for p in reviewers.people] == ["no-0", "no-1", "ok-0"]
+    assert reviewers.hidden == ("ok-1", "ok-2")
+    assert [p.login for p in commenters.people] == [f"person-{n}" for n in range(3)]
+    assert commenters.more == 4
     assert reviews.for_row(pull(facts_sha="b" * 40, facts_at=T0, people=many)) is None
     odd = current(
         people=[["ok-example", "commented"], ["bad", "shrugged"], "junk", [3, "approved"]]

@@ -9,7 +9,7 @@
         <p class="facts prrow-facts">
           <span><span class="mono">{% repo_label pr.repo %}</span>{% if row.fork %} <span class="tag">{% fork_label pr.repo %}</span>{% endif %}</span>
           <span>{{ pr.author_login }}</span>
-{% if pr.assignees and not row.assignee_line %}          <span class="prrow-assigned">assigned to {{ pr.assignees|join:", " }}</span>
+{% if pr.assignees and not row.assignee_line %}          <span class="prrow-assigned">{% with who=row.assigned %}assigned to {{ who.names|join:", " }}{% if who.more %} <span title="{{ who.hidden|join:', ' }}">+{{ who.more }} more</span>{% endif %}{% endwith %}</span>
 {% endif %}          <span>updated {{ row.updated }}</span>
 {% if pr.facts_current %}
           <span class="prrow-size"><span class="file-counts"><span class="add">+{{ pr.additions }}</span> <span class="del">−{{ pr.deletions }}</span></span>
@@ -22,7 +22,7 @@
           <span class="prrow-assignee-head"><span class="prrow-assignee-mark" aria-hidden="true">📋</span>Assignee{% if line.several %}s{% endif %}:</span>
           <ul class="prrow-assignees">
 {% for login in line.names %}            <li title="{{ login }}">{{ login }}</li>
-{% endfor %}{% if line.more %}            <li class="prrow-assignees-more">+{{ line.more }} more</li>
+{% endfor %}{% if line.more %}            <li class="prrow-assignees-more" title="{{ line.hidden|join:', ' }}">+{{ line.more }} more</li>
 {% endif %}          </ul>
         </div>
 {% else %}        <span class="prrow-assignee prrow-assignee-none">No assignee</span>

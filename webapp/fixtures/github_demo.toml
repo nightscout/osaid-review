@@ -51,7 +51,7 @@ assignees = [
   "example-reviewer-one", "example-reviewer-two", "example-reviewer-three", "another-example",
   "example-reviewer-four", "sample-contributor", "example-reviewer-five",
 ]
-shape = { checks = "running", reviews = [["example-reviewer-one", "comment"], ["another-example", "commented"], ["example-reviewer-two", "comment"], ["example-reviewer-three", "comment"], ["sample-contributor", "commented"], ["example-reviewer-four", "comment"], ["example-reviewer-five", "comment"]] }
+shape = { checks = "running", reviews = [["example-reviewer-one", "comment"], ["another-example", "commented"], ["example-reviewer-two", "comment"], ["example-reviewer-three", "comment"], ["sample-contributor", "commented"], ["example-reviewer-four", "comment"], ["example-reviewer-five", "comment"], ["example-maintainer-one", "approved"], ["example-maintainer-two", "approved"], ["example-maintainer-three", "approved"], ["example-maintainer-four", "changes_requested"]] }
 
 [[pulls]]
 repo = "nightscout/Trio"

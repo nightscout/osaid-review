@@ -1,5 +1,7 @@
 """The offline demo shows every state: what `seed_demo` writes with the demo pull requests."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -94,7 +96,9 @@ def test_the_pages_open_and_held_tasks_stay_held(demo, local_client):
             assert local_client.get(review.public_path).status_code == 200
     html = body(local_client.get("/all/"))
     assert "Assignees:</span>" in html and "No assignee" in html
-    assert '<li class="prrow-assignees-more">+2 more</li>' in html
+    assert re.search(r'<li class="prrow-assignees-more" title="[^"]+">\+4 more</li>', html)
+    assert re.search(r'<li class="who-more" title="[^"]+">\+4 more</li>', html)  # commenters
+    assert re.search(r'<li class="who-more" title="example-maintainer-three">\+1 more</li>', html)
 
 
 def test_one_person_is_arranged_once_and_the_others_are_left_alone(demo):

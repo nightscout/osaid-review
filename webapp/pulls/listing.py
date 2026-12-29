@@ -212,10 +212,14 @@ class Cell:
 
 @dataclass(frozen=True)
 class AssigneeLine:
-    """The bold first line of a list row's Reviews cell."""
+    """Who a list row says the pull request is assigned to."""
 
     names: tuple[str, ...]  # none: assigned to nobody
-    more: int = 0  # assignees not named
+    hidden: tuple[str, ...] = ()  # assignees counted, not named
+
+    @property
+    def more(self) -> int:
+        return len(self.hidden)
 
     @property
     def several(self) -> bool:
@@ -268,8 +272,15 @@ class Row:
         return "Checks passed"
 
     @property
+    def assigned(self) -> AssigneeLine:
+        """The assignees a row names, the viewer first."""
+        me = self.viewer.lower()
+        names = sorted(self.pr.assignees, key=lambda name: name.lower() != me)
+        return AssigneeLine(tuple(names[:ROW_PEOPLE]), tuple(names[ROW_PEOPLE:]))
+
+    @property
     def assignee_line(self) -> AssigneeLine | None:
-        """Who the pull request is assigned to, the viewer first. None when there is nothing to
+        """The bold first line of the row's Reviews cell. None when there is nothing to
         say: it is closed, or approved (who is assigned no longer matters; only an approval
         known to stand at the head commit counts), or the assignees are not known."""
         pr = self.pr
@@ -279,9 +290,7 @@ class Row:
         # (migration 0015 forgot them all), so an empty list there may only be a missing one
         if not pr.assignees and not pr.repository.etag:
             return None
-        me = self.viewer.lower()
-        names = sorted(pr.assignees, key=lambda name: name.lower() != me)
-        return AssigneeLine(tuple(names[:ROW_PEOPLE]), max(0, len(names) - ROW_PEOPLE))
+        return self.assigned
 
     @property
     def reviews(self) -> Reviews | None:

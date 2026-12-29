@@ -110,12 +110,14 @@ NOBODY = '<span class="prrow-assignee prrow-assignee-none">No assignee</span>'
 MARK = '<span class="prrow-assignee-mark" aria-hidden="true">\U0001f4cb</span>'
 
 
-def named(*logins, more=0):
+def named(*logins, hidden=()):
     """The assignee block of a Reviews cell, as `lines` gives a cell's."""
+    more = len(hidden)
     heading = "Assignees:" if len(logins) + more > 1 else "Assignee:"
     items = [f'<li title="{login}">{login}</li>' for login in logins]
     if more:
-        items.append(f'<li class="prrow-assignees-more">+{more} more</li>')
+        title = ", ".join(hidden)
+        items.append(f'<li class="prrow-assignees-more" title="{title}">+{more} more</li>')
     return (
         f'<div class="prrow-assignee"><span class="prrow-assignee-head">{MARK}{heading}</span>'
         f'<ul class="prrow-assignees">{"".join(items)}</ul></div>'
@@ -195,8 +197,18 @@ def test_many_assignees_are_counted_and_the_viewer_is_never_one_of_those(local_c
     github_assigns(spy, 9001, *(f"person-{n}" for n in range(8)), "example-dev")
     facts(spy, 9001)
     found = cell(page(local_client, "/all/"), 9001)
-    words = ("example-dev", "person-0", "person-1", "person-2", "person-3")
-    assert named(*words, more=4) in found
+    hidden = [f"person-{n}" for n in range(2, 8)]
+    assert named("example-dev", "person-0", "person-1", hidden=hidden) in found
+
+
+def test_the_quiet_line_beside_the_author_is_capped_too(local_client, spy):
+    github_assigns(spy, 9001, *(f"person-{n}" for n in range(4)), "example-dev")
+    facts(spy, 9001, "approved")
+    found = row(page(local_client, "/all/"), 9001)
+    assert (
+        "assigned to example-dev, person-0, person-1 "
+        '<span title="person-2, person-3">+2 more</span></span>'
+    ) in found
 
 
 def test_an_empty_list_that_may_only_be_unread_is_not_called_nobody(local_client, spy):

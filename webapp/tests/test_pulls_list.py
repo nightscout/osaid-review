@@ -229,8 +229,9 @@ def test_the_reviews_column_names_who_reviewed_or_commented_and_where_they_stand
     assert '<span class="sr-only">commented: </span>example-reviewer</li>' in reviews
     assert "Checks passed" in first.split('class="prrow-checks">')[1]
     second = row(html, 9002)
-    assert second.count('<li class="who-commented">') == 5 and "+2 more</li>" in second
-    assert "person-4<" in second and "person-5<" not in second
+    assert second.count('<li class="who-commented">') == 3
+    assert 'title="person-3, person-4, person-5, person-6">+4 more</li>' in second
+    assert "person-2<" in second and "person-3<" not in second
     checks = second.split('class="prrow-checks">')[1].split("</div>")[0]
     assert '<span class="muted">No checks</span>' in checks  # read, and there are no checks
 

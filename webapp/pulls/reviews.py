@@ -24,7 +24,8 @@ STANCE_WORDS = {
     "changes_requested": ("asked for changes", "changes"),
     "commented": ("commented", "commented"),
 }
-ROW_PEOPLE = 5  # people named in a list row; the rest are counted
+# How many a list row names of each kind (assignees, reviewers, commenters); the rest are counted
+ROW_PEOPLE = 3
 
 
 @dataclass(frozen=True)
@@ -35,11 +36,27 @@ class Person:
 
 
 @dataclass(frozen=True)
+class Group:
+    """People named together, and those counted after them as "+N more"."""
+
+    people: tuple[Person, ...]
+    hidden: tuple[str, ...] = ()  # the logins not named
+
+    @property
+    def more(self) -> int:
+        return len(self.hidden)
+
+
+@dataclass(frozen=True)
 class Reviews:
     decision: str  # "Approved"
     css: str  # its `rv-` class suffix
-    people: tuple[Person, ...]
-    more: int = 0  # people not named
+    groups: tuple[Group, ...]
+
+    @property
+    def people(self) -> tuple[Person, ...]:
+        """Those named."""
+        return tuple(person for group in self.groups for person in group.people)
 
 
 def _people(found: Iterable[tuple[object, object]]) -> tuple[Person, ...]:
@@ -56,14 +73,23 @@ def _saved(pr: PullRequest) -> list[tuple[object, object]]:
     return [(e[0], e[1]) for e in entries if isinstance(e, list) and len(e) == 2]
 
 
+def _capped(people: list[Person]) -> Group:
+    return Group(tuple(people[:ROW_PEOPLE]), tuple(p.login for p in people[ROW_PEOPLE:]))
+
+
 def for_row(pr: PullRequest) -> Reviews | None:
     """A list row's: from the row facts, None when they are about an older head commit (as for
-    everything else they say)."""
+    everything else they say). Reviewers (those who asked for changes, then those who approved)
+    and then commenters, each named up to ROW_PEOPLE."""
     if not pr.facts_current:
         return None
     people = _people(_saved(pr))
     words, css = DECISIONS.get(pr.review_decision, NO_REVIEW)
-    return Reviews(words, css, people[:ROW_PEOPLE], max(0, len(people) - ROW_PEOPLE))
+    reviewers = sorted(
+        (p for p in people if p.css != "commented"), key=lambda p: p.css != "changes"
+    )
+    commenters = [p for p in people if p.css == "commented"]
+    return Reviews(words, css, (_capped(reviewers), _capped(commenters)))
 
 
 def for_page(pr: PullRequest, timeline: Timeline | None) -> Reviews:
@@ -80,4 +106,4 @@ def for_page(pr: PullRequest, timeline: Timeline | None) -> Reviews:
         stances = {stance for _, stance in found}
         decision = next((s for s in ("changes_requested", "approved") if s in stances), "")
     words, css = DECISIONS.get(decision, NO_REVIEW)
-    return Reviews(words, css, _people(found))
+    return Reviews(words, css, (Group(_people(found)),))
