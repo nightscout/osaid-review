@@ -177,9 +177,9 @@ code are the authority on what changed; these facts say where it can be seen.
   - Either, for a change in how Trio handles what a real CGM driver reports: gaps, late or backfilled
     readings, a lost sensor, warmup, a sensor's end. With no reason to prefer one, take the G7: every
     reading reaches Trio, the agent can check each one, and only it can report a reading without a
-    glucose. Take the Libre 3 for what a G7 does not do: a reading every minute (LibreLoop holds most
-    back from Trio, but the local Nightscout gets one a minute), or a link that stays up between
-    readings and drops.
+    glucose. Take the Libre 3 for what a G7 does not do: a reading every minute (LibreLoop passes only
+    about one in five on to Trio, so the others reach Nightscout only if the change itself uploads
+    them), or a link that stays up between readings and drops.
   - Pairing either adds a little to the setup. Neither does anything for other CGMs' drivers (Dexcom
     G6, Libre 2, Eversense) or for glucose from Dexcom Share, Nightscout or another app.
   - Each needs a driver that supports its emulator, or the run stops before it builds. Trio's dev and
