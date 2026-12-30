@@ -2,7 +2,7 @@
 
 A field left at its default is not sent, so its default must be the harness's, and GitHub refuses a
 value or an input a workflow does not declare. The harness lives in its own repository: the values
-here are its harness/models.py and workflow inputs as of its pull request 39 (30 December 2026).
+here are its harness/models.py and workflow inputs as of its pull request 42 (30 December 2026).
 """
 
 import re
@@ -25,6 +25,7 @@ PUMPS = ("simulator", "faketandem", "pod-dash", "pod-o5")
 ROOTS = {"trio": "nightscout/Trio", "loop": "LoopKit/LoopWorkspace"}
 CHOSEN = {"claude_model": "claude-opus-5-6", "claude_effort": "xhigh"}
 TANDEMKIT = "jwoglom/TandemKit"
+SENSORS = ("libre3", "g7")  # the emulated ones
 
 # What each workflow declares, of the inputs the forms can fill (its app's pull request is `trio` in
 # Trio's and `loop` in Loop's). The harness also has inputs no form offers: cherry_pick, xcode, ...
@@ -128,33 +129,36 @@ def test_each_workflow_is_sent_only_what_it_declares(project, pump):
 
 def test_the_cgm_and_the_nightscout_default_to_the_harnesss():
     cgm, nightscout = (_strategy("trio").field(n) for n in ("cgm", "nightscout"))
-    assert cgm.default == "simulator" and [c.value for c in cgm.choices] == ["simulator", "libre3"]
+    assert cgm.default == "simulator" and [c.value for c in cgm.choices] == ["simulator", *SENSORS]
     assert (nightscout.type, nightscout.default) == ("bool", False)
     for pump in PUMPS:
         assert not {"cgm", "nightscout"} & set(_inputs("trio", pump=pump, cgm="simulator"))
 
 
+@pytest.mark.parametrize("sensor", SENSORS)
 @pytest.mark.parametrize("pump", PUMPS)
-def test_every_runner_sends_the_nightscout_with_any_pump_and_the_libre_3_with_no_pod(pump):
-    form = _form("trio", pump=pump, cgm="libre3", nightscout="true")
+def test_every_runner_sends_the_nightscout_with_any_pump_and_a_sensor_with_no_pod(pump, sensor):
+    form = _form("trio", pump=pump, cgm=sensor, nightscout="true")
     takes_cgm = pump in ("simulator", "faketandem")
     assert ("cgm" in form.values()) is takes_cgm
     assert ("CGM" in {option["label"] for option in form.options()}) is takes_cgm
     for runner, sent in _sent("trio", form.inputs()).items():
         assert sent["nightscout"] == "true", runner
-        assert sent.get("cgm") == ("libre3" if takes_cgm else None), runner
+        assert sent.get("cgm") == (sensor if takes_cgm else None), runner
 
 
-def test_tandemkits_pull_requests_can_have_the_libre_3():
+@pytest.mark.parametrize("sensor", SENSORS)
+def test_tandemkits_pull_requests_can_have_an_emulated_sensor(sensor):
     # the pump is not asked there: its only choice decides whether the CGM is
-    assert _inputs("trio", TANDEMKIT, cgm="libre3") == {"pump": "faketandem", "cgm": "libre3"}
+    assert _inputs("trio", TANDEMKIT, cgm=sensor) == {"pump": "faketandem", "cgm": sensor}
 
 
-def test_loop_has_neither_the_libre_3_nor_the_nightscout():
+@pytest.mark.parametrize("sensor", SENSORS)
+def test_loop_has_neither_an_emulated_sensor_nor_the_nightscout(sensor):
     strategy = _strategy("loop")
     assert not {"cgm", "nightscout"} & strategy.input_names()
     for pump in PUMPS:
-        inputs = _inputs("loop", pump=pump, cgm="libre3", nightscout="true")
+        inputs = _inputs("loop", pump=pump, cgm=sensor, nightscout="true")
         for sent in _sent("loop", inputs).values():
             assert not {"cgm", "nightscout"} & set(sent)
 
