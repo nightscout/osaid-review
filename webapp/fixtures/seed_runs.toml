@@ -36,9 +36,10 @@ options = [
   { label = "Pump", value_label = "Pump Simulator" },
   { label = "Devices", value_label = "iPhone" },
   { label = "Agent time limit", value_label = "30 minutes" },
-  { label = "Model", value_label = "Sonnet" },
+  { label = "Model", value_label = "Sonnet 5.6" },
+  { label = "Thinking level", value_label = "Default" },
 ]
-field_values = { pump = "simulator", devices = "phone", agent_minutes = "30", claude_model = "sonnet" }
+field_values = { pump = "simulator", devices = "phone", agent_minutes = "30", claude_model = "claude-sonnet-5-6", claude_effort = "default" }
 
 [[runs]]
 key = "inconclusive"
@@ -197,9 +198,10 @@ options = [
   { label = "Pump setup", value_label = "Already paired" },
   { label = "Devices", value_label = "iPhone" },
   { label = "Agent time limit", value_label = "30 minutes" },
-  { label = "Model", value_label = "Sonnet" },
+  { label = "Model", value_label = "Sonnet 5.6" },
+  { label = "Thinking level", value_label = "Default" },
 ]
-field_values = { pump = "faketandem", pump_setup = "preseed", devices = "phone", agent_minutes = "30", claude_model = "sonnet" }
+field_values = { pump = "faketandem", pump_setup = "preseed", devices = "phone", agent_minutes = "30", claude_model = "claude-sonnet-5-6", claude_effort = "default" }
 
 [[runs]]
 key = "broken-newer-commits"

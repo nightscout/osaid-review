@@ -127,7 +127,8 @@ agent_instructions = "1. Open the changed screen. Expect what the description sa
 pump = "simulator"
 devices = "phone"
 agent_minutes = "30"
-claude_model = "sonnet"
+claude_model = "claude-sonnet-5-6"
+claude_effort = "default"
 
 # ---------------------------------------------------------------- one person's tabs
 # Every other demo user keeps the tabs everyone starts with.

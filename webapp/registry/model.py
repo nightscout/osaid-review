@@ -101,6 +101,7 @@ class Choice:
     only_repos: tuple[str, ...] = ()
     only_roles: tuple[str, ...] = ()
     except_repos: tuple[str, ...] = ()  # repositories it is not offered for
+    formerly: tuple[str, ...] = ()  # values it replaces, still read as this one
 
     def applies_to(self, repo: str, role: str) -> bool:
         return _applies(self.only_repos, self.only_roles, repo, role) and not _listed(

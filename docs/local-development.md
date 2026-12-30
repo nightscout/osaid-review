@@ -38,9 +38,9 @@ local mode unless `LOCAL_RUNS=0`, and when deployed only with `LOCAL_RUNS=1`. Of
 runs it, as everything else; in live read it is real: it checks out and builds the
 pull request on this machine, with your own git, GitHub CLI and Claude logins, and the confirm page
 says so in red. Each run's log, exit code and results are in `local-runs/<run id>/` in the mode's data folder.
-It needs the harness's `job run` command, which is still waiting to be merged into
-trio-test-harness. "Command to copy" gives the same command to run yourself, in any mode, to
-anyone who can see the pull request.
+A harness checkout from before 29 December 2026 needs a `git pull` to take a thinking level: its
+`job run` refuses the `claude_effort` input. "Command to copy" gives the same command to run
+yourself, in any mode, to anyone who can see the pull request.
 
 Real GitHub sign-in is phase 2 and is not described here.
 

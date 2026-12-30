@@ -195,7 +195,8 @@ def test_the_confirm_page_restates_everything_and_starts_nothing(local_client):
         "Pump: Emulated Tandem pump",
         "Pump setup: Agent pairs it",
         "Agent time limit: 45 minutes",
-        "Model: Sonnet",  # a field left at its default is still stated
+        "Model: Sonnet 5.6",  # a field left at its default is still stated
+        "Thinking level: Default",
         "Trio branch: feature/x",
         "Usually 30 to 90 minutes.",
     ):

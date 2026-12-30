@@ -396,6 +396,16 @@ def test_placeholders_outside_the_allowed_set_are_refused(old, new, expected):
             'except_repos[0]: "not a repo" must be a repository, owner/name',
         ),
         (
+            '{ value = "b", label = "B", only_roles = ["other"] }',
+            '{ value = "b", label = "B", formerly = ["a"] }',
+            'choices[1].formerly: "a" is already another value',
+        ),
+        (
+            '{ value = "b", label = "B", only_roles = ["other"] }',
+            '{ value = "b", label = "B", formerly = ["old", "old"] }',
+            'choices[1].formerly: "old" is already another value',
+        ),
+        (
             "typical_minutes = [1, 5]",
             "typical_minutes = [5, 1]",
             "typical_minutes: must be [least, most]",

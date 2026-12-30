@@ -104,9 +104,14 @@ credential to a test machine.
 
 Trio's and Loop's strategy shows all three: GitHub Actions on the harness's workflow for the app
 and pump (`trio-e2e-tandemkit.yml`, ...), each sent only the inputs it declares; this computer,
-through its trio-test-harness checkout's `job run` command; and that same command to copy. The
-`job run` command is still waiting to be merged into the harness, so until it is, those two need
-a harness that has it.
+through its trio-test-harness checkout's `job run` command; and that same command to copy. A
+checkout from before 29 December 2026 needs a `git pull` before those two can send a thinking level
+(`claude_effort`).
+
+A field left at its default is not sent, so its default must be the harness's own. Trio's and Loop's
+Model offers full model IDs from the harness's `harness/models.py`. When a choice's value changes,
+list the old one in the new choice's `formerly`: earlier runs, saved autofills and API requests that
+hold it are then read as the new choice (`sonnet` as `claude-sonnet-5-6`).
 
 ## 4. Autofill, optional
 

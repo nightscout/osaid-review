@@ -123,7 +123,7 @@ FIELD_TYPE_KEYS = {
     "bool": set(),
     "branch": set(),
 }
-CHOICE_KEYS = {"value", "label", "only_repos", "only_roles", "except_repos"}
+CHOICE_KEYS = {"value", "label", "only_repos", "only_roles", "except_repos", "formerly"}
 
 
 def config_dir() -> Path:
@@ -895,8 +895,15 @@ def _choices(p: _Problems, raw: object, location: str) -> tuple[Choice, ...]:
                 _repo_list(p, table, where, "only_repos"),
                 _str_list(p, table, where, "only_roles", choices=ROLES),
                 _repo_list(p, table, where, "except_repos"),
+                _str_list(p, table, where, "formerly"),
             )
         )
+    taken = {c.value for c in found}
+    for index, choice in enumerate(found):
+        for old in choice.formerly:
+            if old in taken:
+                p.add(f"{location}[{index}].formerly", f'"{old}" is already another value')
+            taken.add(old)
     return tuple(found)
 
 
