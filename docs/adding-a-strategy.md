@@ -106,7 +106,13 @@ Trio's and Loop's strategy shows all three: GitHub Actions on the harness's work
 and pump (`trio-e2e-tandemkit.yml`, ...), each sent only the inputs it declares; this computer,
 through its trio-test-harness checkout's `job run` command; and that same command to copy. A
 checkout from before 29 December 2026 needs a `git pull` before those two can send a thinking level
-(`claude_effort`).
+(`claude_effort`), and one from before 30 December 2026 before they can send Trio's emulated Libre 3
+(`cgm`) or local Nightscout (`nightscout`).
+
+Those two are Trio's only: Loop's workflows declare neither. `nightscout` is an input of all four of
+Trio's workflows, so it is in the runner's `inputs`. `cgm` is one of the simulator's and TandemKit's
+only, so it is in those workflows' own `inputs`, and the field's `show_if` hides it with a pod: a
+hidden field's value is dropped, whichever way the test runs.
 
 A field left at its default is not sent, so its default must be the harness's own. Trio's and Loop's
 Model offers full model IDs from the harness's `harness/models.py`. When a choice's value changes,

@@ -117,6 +117,28 @@ choices = [
   { value = "auto",         label = "Let the harness choose" },
 ]
 
+# This and the local Nightscout are Trio's only: Loop's workflows declare neither. The harness
+# refuses the emulated Libre 3 with a pod (each needs the app's one stand-in for Bluetooth), and the
+# pods' workflows have no `cgm`, so there the field is neither shown nor sent
+[[projects.trio.strategies.simulator.fields]]
+input = "cgm"
+label = "CGM"
+type = "choice"
+default = "simulator"
+show_if = { pump = ["simulator", "faketandem"] }
+help = "The emulated Libre 3 is paired and read by LibreLoop, Trio's driver for it. It needs a Trio whose LibreLoop supports the emulator, as dev's does."
+choices = [
+  { value = "simulator", label = "Glucose Simulator" },
+  { value = "libre3",    label = "Emulated Libre 3" },
+]
+
+[[projects.trio.strategies.simulator.fields]]
+input = "nightscout"
+label = "Local Nightscout"
+type = "bool"
+default = false
+help = "Runs a real, empty Nightscout beside the simulator, with Trio connected to it and uploading."
+
 [[projects.trio.strategies.simulator.fields]]
 input = "devices"
 label = "Devices"
@@ -191,13 +213,14 @@ job = "e2e"                         # the called job: GitHub names it "e2e / e2e
 workflow_input = "pump"
 inputs = [
   "trio", "submodules", "devices", "claude_model", "claude_effort", "agent_instructions",
-  "agent_minutes",
+  "agent_minutes", "nightscout",
 ]
 
 # Each workflow's own inputs, and its run name (a fallback, used only when GitHub does not say
 # which run a dispatch started): the app's pull request or branch, " + " and the submodule's
 [projects.trio.strategies.simulator.runners.actions.workflows.simulator]
 file = "trio-e2e-simulator.yml"
+inputs = ["cgm"]
 match_run_name = [
   "Trio simulator: {inputs.trio}{inputs.submodules}",
   "Trio simulator: {inputs.trio} + {inputs.submodules}",
@@ -205,7 +228,7 @@ match_run_name = [
 
 [projects.trio.strategies.simulator.runners.actions.workflows.faketandem]
 file = "trio-e2e-tandemkit.yml"
-inputs = ["pump_setup", "pump_scenario"]
+inputs = ["pump_setup", "pump_scenario", "cgm"]
 match_run_name = [
   "Trio TandemKit: {inputs.trio} ({inputs.pump_setup})",
   "Trio TandemKit: feat/tandem + {inputs.submodules} ({inputs.pump_setup})",
@@ -235,7 +258,7 @@ match_run_name = [
 driver = "local_process"
 label = "This computer"
 runs_on = "This computer's iOS Simulator, through its trio-test-harness checkout"
-help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names). A checkout from before 29 December 2026 needs a git pull to take a thinking level."
+help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names). A checkout from before 30 December 2026 needs a git pull to take the emulated Libre 3 or the local Nightscout."
 typical_minutes = [30, 90]
 max_per_user = 6
 limit_hours = 6
@@ -250,7 +273,7 @@ output_flag = "--output"
 driver = "command"
 label = "Command to copy"
 runs_on = "A Mac with Xcode, the GitHub CLI and Claude Code signed in (the harness's README lists the rest)"
-help = "Uses the harness's job run command. A trio-test-harness folder from before 29 December 2026 needs a git pull to take a thinking level."
+help = "Uses the harness's job run command. A trio-test-harness folder from before 30 December 2026 needs a git pull to take the emulated Libre 3 or the local Nightscout."
 setup = [
   "[ -d trio-test-harness ] || gh repo clone jwoglom/trio-test-harness",
   "cd trio-test-harness",
