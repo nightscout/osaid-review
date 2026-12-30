@@ -298,10 +298,12 @@ def test_the_whole_flow_from_the_page_to_the_run_page(local_client):
         "pump": "faketandem",
     }
     assert run.instructions == "look"
-    assert [o["label"] for o in run.options][:4] == [
+    assert [o["label"] for o in run.options][:6] == [
         "Pump",
         "Pump setup",
         "Pump history",
+        "CGM",
+        "Local Nightscout",
         "Devices",
     ]
     assert run.field_values["pump"] == "faketandem"

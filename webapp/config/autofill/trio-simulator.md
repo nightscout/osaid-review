@@ -11,8 +11,8 @@ code are the authority on what changed; these facts say where it can be seen.
    the run pick.
 2. Installs it on an iPhone simulator running iOS 26, and with the watch, on a paired Apple Watch
    simulator too.
-3. Marks onboarding complete, launches Trio, adds the Glucose Simulator as the CGM and the pump the
-   form chose, and leaves Trio on its home screen.
+3. Marks onboarding complete, launches Trio, adds the CGM and the pump the form chose, connects Trio
+   to the local Nightscout if the form asked for one, and leaves Trio on its home screen.
 4. Hands over to a testing agent for the agent time limit. That agent sees only "What to test" and
    the pull request (title, description, branches, commits). It reads screenshots, taps by visible
    label, types, swipes, waits, and reads the app's logs (Trio's own log, TandemKit's log, the
@@ -33,11 +33,14 @@ code are the authority on what changed; these facts say where it can be seen.
   - Settings ▸ Devices ▸ Insulin Pump: the pump. Tapping it opens the pump driver's own settings
     screen (for the Tandem pump, TandemKit's, titled "Tandem Mobi"; for an Omnipod, the pod's).
   - Settings ▸ Devices ▸ CGM (newer Trio calls the row "Continuous Glucose Monitor"): the Glucose
-    Simulator and its tuning (center value, amplitude, noise, scenario).
+    Simulator and its tuning (center value, amplitude, noise, scenario), or the Libre 3's own screens
+    (LibreLoop's), with "Pair new sensor".
   - Settings ▸ Devices ▸ Smart Watch: the watch's options.
   - Settings ▸ Therapy: units and limits (max bolus, max basal), basal rates, carb ratios, insulin
     sensitivities, glucose targets.
   - Settings ▸ Algorithm: the oref settings (autosens, SMB, dynamic settings and the rest).
+  - Settings ▸ Services ▸ Nightscout: Connect (URL, API secret), Upload ("Allow Uploading to
+    Nightscout", "Upload Glucose") and Fetch.
   - Settings ▸ Live Activity ▸ Enable Live Activity: off by default.
 - A bolus asks for Face ID.
 - Device picker rows are the only controls with accessibility identifiers; everything else is
@@ -55,13 +58,31 @@ code are the authority on what changed; these facts say where it can be seen.
 - Face ID: a face is enrolled, and the agent can answer a prompt with a match or a refusal.
 - The Apple Watch app, when Devices includes the watch: its screens, the Digital Crown, a bolus from
   the watch.
-- Out of reach: real Bluetooth (a real pump, sensor or pairing), Nightscout, Apple Health, and
-  anything only a build setting or a unit test exercises.
+- What Trio sends to Nightscout and its Nightscout settings, when "Local Nightscout" is on. Without
+  it there is no Nightscout to reach.
+- Out of reach: real Bluetooth (a real pump, sensor or pairing), NFC, a Nightscout on the internet,
+  Apple Health, and anything only a build setting or a unit test exercises.
 
 ## The fake devices
 
-- CGM: Trio's Glucose Simulator, a reading every few minutes along a wave (about 77 to 120 mg/dL as
-  set up).
+- CGM, by the form's "CGM" choice:
+  - Glucose Simulator: Trio's own simulated CGM, a reading every few minutes along a wave (about 77
+    to 120 mg/dL as set up). It has no driver code of a real sensor.
+  - Emulated Libre 3 (libre3sim): a FreeStyle Libre 3 emulated behind a stand-in for Bluetooth, driven
+    by LibreLoop, Trio's real driver for it. The run pairs it through the app's own screens (Home ▸
+    Add CGM ▸ FreeStyle Libre 3 / 3+) before the agent starts. The sensor starts already worn for 3
+    hours of its 14 days, so it has readings at once.
+    - The agent can set its glucose (steady, a wave or a random walk, 40 to 400 mg/dL), drop the link
+      once, put it out of range for some minutes, end it early (terminated, replaced, failed
+      insertion), and put a new unpaired sensor in its place, of any age: one still in its applicator
+      starts with an hour of warmup, one near its 14 days shows expiry. It can read the sensor's own
+      log and LibreLoop's. So pairing, a sensor change, warmup, missed readings, reconnecting,
+      backfill and the sensor's end can be exercised.
+    - The sensor sends a reading every minute. LibreLoop passes about one in five on to Trio, so
+      Trio's glucose still changes about every 5 minutes, and a value the agent sets can take 6
+      minutes to show.
+    - The emulator answers for the sensor's NFC tag, so nothing tests the NFC scan itself, real
+      Bluetooth or a real sensor's accuracy.
 - Pump, by the form's "Pump" choice:
   - Pump Simulator: Trio's mock pump (200 U, 100 % battery). Every command succeeds at once, and it
     has no driver code of a real pump. Right for Trio's own screens, treatments and algorithm.
@@ -81,6 +102,13 @@ code are the authority on what changed; these facts say where it can be seen.
     expiry), alerts, low reservoir, pod age, and commands the pod never answers can be exercised. A
     bolus runs at a real pod's pace, about 40 seconds per unit. It needs a Trio whose OmnipodKit
     looks for the emulator (dev has it).
+- Local Nightscout, when the form turns it on: a real Nightscout (15.0.9) beside the simulator, empty
+  at the start, with Trio connected to it and uploading, glucose included. The agent can list the
+  entries, treatments, device statuses and profiles it holds, see every request Trio made with its
+  status and body, make requests fail (an error status, a refused connection, a slow answer) for a
+  time or until it clears the failure, and take a screenshot of Nightscout's own page. Trio uploads
+  when something new is stored (a reading, a loop, a dose, carbs) and does not retry by itself: what
+  failed goes up with the next upload of its kind, up to 5 minutes later for glucose.
 - TandemKit hides features that are still being validated behind feature flags (Control-IQ Support
   is off by default). A flag that is off hides its feature entirely; the agent can turn one on when
   the steps say which.
@@ -114,13 +142,28 @@ code are the authority on what changed; these facts say where it can be seen.
   - Let the harness choose: a small model picks one to four history presets from the pull request
     (pump resets, clock changes and trips, shelf mode, pump-only or app-only doses), each tested in
     a round of its own from a new pump and a reinstalled app. The run takes several times longer.
+- CGM (offered with the Pump Simulator and the emulated Tandem pump; with an emulated Omnipod the CGM
+  is always the Glucose Simulator):
+  - Glucose Simulator: the default, and right for any change that no CGM driver touches.
+  - Emulated Libre 3: for a change in LibreLoop, in Trio's code for the Libre 3 (its row in the Add CGM
+    picker, its settings, its alerts), or in how Trio handles what a real CGM driver reports: gaps,
+    late or backfilled readings, a lost sensor, warmup, expiry. Pairing adds a little to the setup.
+    It does nothing for other CGMs' drivers (Dexcom, Libre 2, Eversense).
+  - It needs a LibreLoop that supports the emulator, or the run stops before it builds. Trio's dev and
+    feat/tandem have one. A pull request on LibreLoop has it when its head has
+    code/LibreLoop/Pairing/LibreLoopSimulator.swift. A pull request on Trio from an old branch may not.
+- Local Nightscout (any pump): true for a change to what Trio uploads to Nightscout (glucose,
+  treatments, device status, profile), to when it uploads or how it copes with a failed upload, or to
+  its Nightscout settings screens. False, the default, for anything else: it adds to the setup and
+  proves nothing there.
 - Devices:
   - iPhone: the phone alone.
   - iPhone and Apple Watch: the Watch app too, on a paired watch simulator. For a change that can
     alter what the watch shows or does.
   - Let the harness decide: a small model reads the pull request and decides.
 - Agent time limit: the testing agent's minutes (per round). Walking a pump setup, priming a pod,
-  waiting for glucose readings or a Live Activity, and long flows all need more.
+  pairing a new sensor, waiting for glucose readings, uploads or a Live Activity, and long flows all
+  need more.
 - Model: the testing agent's model. Sonnet 5.6 by default; Opus 5.6 for long or subtle flows. Fable
   5.2 and Haiku 5.5 are there for a person to pick.
 - Thinking level: how much the testing agent thinks as it works. Default leaves it to Claude Code

@@ -149,11 +149,12 @@ def test_the_shipped_harness_strategies_run_three_ways():
             "pod-o5": f"{key}-e2e-o5.yml",
         }
         assert dict(actions.options.get("rename", {})) == (rename or {})
-        assert actions.options["workflows"]["faketandem"]["inputs"] == [
-            "pump_setup",
-            "pump_scenario",
-        ]
-        assert actions.options["workflows"]["pod-dash"]["inputs"] == ["pump_setup"]
+        workflows = actions.options["workflows"]
+        cgm = ["cgm"] if key == "trio" else []  # Loop's workflows have no such input
+        assert workflows["simulator"].get("inputs", []) == cgm
+        assert workflows["faketandem"]["inputs"] == ["pump_setup", "pump_scenario", *cgm]
+        assert workflows["pod-dash"]["inputs"] == ["pump_setup"]
+        assert ("nightscout" in actions.options["inputs"]) is (key == "trio")
         assert (local.driver, local.max_per_user) == ("local_process", 6)
         assert local.options["command"] == ["./trio-test-harness", "job", "run"]
         assert local.options["directory_env"] == "TRIO_TEST_HARNESS_DIR"
