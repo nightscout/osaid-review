@@ -106,8 +106,9 @@ Trio's and Loop's strategy shows all three: GitHub Actions on the harness's work
 and pump (`trio-e2e-tandemkit.yml`, ...), each sent only the inputs it declares; this computer,
 through its trio-test-harness checkout's `job run` command; and that same command to copy. A
 checkout from before 29 December 2026 needs a `git pull` before those two can send a thinking level
-(`claude_effort`), and one from before 30 December 2026 before they can send Trio's emulated Libre 3
-(`cgm`) or local Nightscout (`nightscout`).
+(`claude_effort`). One last pulled before 31 December 2026 may need it before they can send Trio's
+local Nightscout (`nightscout`) or an emulated CGM (`cgm`): the harness gained the Libre 3 and, hours
+later, the Dexcom G7 on the 30th.
 
 Those two are Trio's only: Loop's workflows declare neither. `nightscout` is an input of all four of
 Trio's workflows, so it is in the runner's `inputs`. `cgm` is one of the simulator's and TandemKit's

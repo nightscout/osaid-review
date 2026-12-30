@@ -93,7 +93,7 @@ choices = [
 ]
 
 # This and the local Nightscout are Trio's only: Loop's workflows declare neither. The harness
-# refuses the emulated Libre 3 with a pod (each needs the app's one stand-in for Bluetooth), and the
+# refuses an emulated sensor with a pod (each needs the app's one stand-in for Bluetooth), and the
 # pods' workflows have no `cgm`, so there the field is neither shown nor sent
 [[projects.trio.strategies.simulator.fields]]
 input = "cgm"
@@ -101,10 +101,11 @@ label = "CGM"
 type = "choice"
 default = "simulator"
 show_if = { pump = ["simulator", "faketandem"] }
-help = "The emulated Libre 3 is paired and read by LibreLoop, Trio's driver for it. It needs a Trio whose LibreLoop supports the emulator, as dev's does."
+help = "The emulated sensors are paired and read by Trio's own drivers: LibreLoop for the Libre 3, G7SensorKit for the Dexcom G7. Each needs a Trio whose driver supports the emulator, as dev's do."
 choices = [
   { value = "simulator", label = "Glucose Simulator" },
   { value = "libre3",    label = "Emulated Libre 3" },
+  { value = "g7",        label = "Emulated Dexcom G7" },
 ]
 
 [[projects.trio.strategies.simulator.fields]]
@@ -234,7 +235,7 @@ match_run_name = [
 driver = "local_process"
 label = "This computer"
 runs_on = "This computer's iOS Simulator, through its trio-test-harness checkout"
-help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names). A checkout from before 30 December 2026 needs a git pull to take the emulated Libre 3 or the local Nightscout."
+help = "Needs trio-test-harness set up with ./install.sh in ~/repos/trio-test-harness (or the folder TRIO_TEST_HARNESS_DIR names). A checkout last pulled before 31 December 2026 may need a git pull to take an emulated CGM or the local Nightscout."
 typical_minutes = [30, 90]
 max_per_user = 6
 limit_hours = 6
@@ -250,7 +251,7 @@ output_flag = "--output"
 driver = "command"
 label = "Command to copy"
 runs_on = "A Mac with Xcode, the GitHub CLI and Claude Code signed in (the harness's README lists the rest)"
-help = "Uses the harness's job run command. A trio-test-harness folder from before 30 December 2026 needs a git pull to take the emulated Libre 3 or the local Nightscout."
+help = "Uses the harness's job run command. A trio-test-harness folder last pulled before 31 December 2026 may need a git pull to take an emulated CGM or the local Nightscout."
 setup = [
   "[ -d trio-test-harness ] || gh repo clone jwoglom/trio-test-harness",
   "cd trio-test-harness",

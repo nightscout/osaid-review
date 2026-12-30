@@ -33,8 +33,8 @@ code are the authority on what changed; these facts say where it can be seen.
   - Settings ▸ Devices ▸ Insulin Pump: the pump. Tapping it opens the pump driver's own settings
     screen (for the Tandem pump, TandemKit's, titled "Tandem Mobi"; for an Omnipod, the pod's).
   - Settings ▸ Devices ▸ CGM (newer Trio calls the row "Continuous Glucose Monitor"): the Glucose
-    Simulator and its tuning (center value, amplitude, noise, scenario), or the Libre 3's own screens
-    (LibreLoop's), with "Pair new sensor".
+    Simulator and its tuning (center value, amplitude, noise, scenario), or the emulated sensor's own
+    screens (LibreLoop's or G7SensorKit's), with "Pair new sensor".
   - Settings ▸ Devices ▸ Smart Watch: the watch's options.
   - Settings ▸ Therapy: units and limits (max bolus, max basal), basal rates, carb ratios, insulin
     sensitivities, glucose targets.
@@ -60,8 +60,9 @@ code are the authority on what changed; these facts say where it can be seen.
   the watch.
 - What Trio sends to Nightscout and its Nightscout settings, when "Local Nightscout" is on. Without
   it there is no Nightscout to reach.
-- Out of reach: real Bluetooth (a real pump, sensor or pairing), NFC, a Nightscout on the internet,
-  Apple Health, and anything only a build setting or a unit test exercises.
+- Out of reach: real Bluetooth (a real pump, sensor or pairing), NFC, the camera, other apps such as
+  Dexcom's, a Nightscout on the internet, Apple Health, and anything only a build setting or a unit
+  test exercises.
 
 ## The fake devices
 
@@ -83,6 +84,31 @@ code are the authority on what changed; these facts say where it can be seen.
       minutes to show.
     - The emulator answers for the sensor's NFC tag, so nothing tests the NFC scan itself, real
       Bluetooth or a real sensor's accuracy.
+  - Emulated Dexcom G7 (g7sim): a Dexcom G7 emulated behind the same kind of stand-in, driven by
+    G7SensorKit, Trio's real driver for it, paired directly by the sensor's code with no Dexcom app.
+    The run pairs it through the app's own screens (Home ▸ Add CGM ▸ Dexcom G7 / ONE+ / Stelo ▸ Pair
+    Sensor) before the agent starts. The sensor starts already worn for 3 hours, and the app
+    backfills those readings when it pairs.
+    - The sensor makes a reading every 5 minutes; the app connects for a few seconds, collects it and
+      is disconnected again. So "disconnected" or "Waiting for next reading" between readings is
+      normal, and whatever the agent changes shows at the next reading, up to 6 minutes later.
+    - The agent can set its glucose (steady, a wave or a random walk), take it out of range for some
+      minutes (12 or more to miss readings, which the app then backfills), make its readings report a
+      state instead of a glucose (warmup, noise, needs calibration, sensor issue, session expired),
+      end it (failed, expired, ended), make it forget the app so that the app pairs again, and put a
+      new unpaired sensor in its place, in its 27 minutes of warmup if asked. It can list the
+      sensor's readings, each with how the app got it (live, by backfill or not at all), to compare
+      with Trio's own, and read the sensor's log and G7SensorKit's.
+    - "Scan Applicator" always answers with the first sensor's code, as the simulator has no camera.
+      For a sensor change the agent types the new sensor's code ("Enter Code by Hand").
+    - Seen working in the harness's own runs on Trio's dev with the Pump Simulator: pairing, live
+      readings and backfill, pairing again after the sensor forgot the app, a failed sensor, a sensor
+      change, a warmup reading, and uploads to the local Nightscout. Not tried there: the emulated
+      Tandem pump or the watch beside it, losing the Bluetooth bond on one side, a 15-day sensor,
+      ONE+ or Stelo, and a sensor reaching the end of its days. If the change needs one of those, a
+      step can ask for it, but should say that a failure may be the test setup's.
+    - Nothing tests the camera's scan, the Dexcom app beside Trio, real Bluetooth or a real sensor's
+      accuracy.
 - Pump, by the form's "Pump" choice:
   - Pump Simulator: Trio's mock pump (200 U, 100 % battery). Every command succeeds at once, and it
     has no driver code of a real pump. Right for Trio's own screens, treatments and algorithm.
@@ -145,13 +171,22 @@ code are the authority on what changed; these facts say where it can be seen.
 - CGM (offered with the Pump Simulator and the emulated Tandem pump; with an emulated Omnipod the CGM
   is always the Glucose Simulator):
   - Glucose Simulator: the default, and right for any change that no CGM driver touches.
-  - Emulated Libre 3: for a change in LibreLoop, in Trio's code for the Libre 3 (its row in the Add CGM
-    picker, its settings, its alerts), or in how Trio handles what a real CGM driver reports: gaps,
-    late or backfilled readings, a lost sensor, warmup, expiry. Pairing adds a little to the setup.
-    It does nothing for other CGMs' drivers (Dexcom, Libre 2, Eversense).
-  - It needs a LibreLoop that supports the emulator, or the run stops before it builds. Trio's dev and
-    feat/tandem have one. A pull request on LibreLoop has it when its head has
-    code/LibreLoop/Pairing/LibreLoopSimulator.swift. A pull request on Trio from an old branch may not.
+  - Emulated Libre 3: for a change in LibreLoop or in Trio's code for the Libre 3 (its row in the Add
+    CGM picker, its settings, its alerts).
+  - Emulated Dexcom G7: for a change in G7SensorKit or in Trio's code for the G7 (the same places).
+  - Either, for a change in how Trio handles what a real CGM driver reports: gaps, late or backfilled
+    readings, a lost sensor, warmup, a sensor's end. With no reason to prefer one, take the G7: every
+    reading reaches Trio, the agent can check each one, and only it can report a reading without a
+    glucose. Take the Libre 3 for what a G7 does not do: a reading every minute (LibreLoop holds most
+    back from Trio, but the local Nightscout gets one a minute), or a link that stays up between
+    readings and drops.
+  - Pairing either adds a little to the setup. Neither does anything for other CGMs' drivers (Dexcom
+    G6, Libre 2, Eversense) or for glucose from Dexcom Share, Nightscout or another app.
+  - Each needs a driver that supports its emulator, or the run stops before it builds. Trio's dev and
+    feat/tandem have both. A pull request on the driver has it when, at its head,
+    code/LibreLoop/Pairing/LibreLoopSimulator.swift exists (LibreLoop), or
+    code/G7SensorKit/Pairing/G7PairingService.swift exists and mentions CBSPeripheral (G7SensorKit).
+    A pull request on Trio from an old branch may not.
 - Local Nightscout (any pump): true for a change to what Trio uploads to Nightscout (glucose,
   treatments, device status, profile), to when it uploads or how it copes with a failed upload, or to
   its Nightscout settings screens. False, the default, for anything else: it adds to the setup and
