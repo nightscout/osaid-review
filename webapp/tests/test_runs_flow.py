@@ -415,7 +415,7 @@ def test_every_start_is_recorded_with_who_what_and_the_exact_inputs(local_client
 def test_the_outcome_field_is_on_the_confirm_page_offline_with_the_stand_in(local_client):
     html = body(ask(local_client))
     assert 'name="outcome"' in html and "Outcome of this fake run" in html
-    for label in ("Works", "Broken", "Inconclusive", "No verdict", "Failed", "Could not start"):
+    for label in ("Works", "Partial", "Broken", "Inconclusive", "No verdict", "Failed"):
         assert f">{label}</option>" in html
     # a value that is not one of them is not kept
     start(local_client, outcome="; drop table")

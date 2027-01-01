@@ -13,7 +13,8 @@ and, optionally, the files it names.
 | Key | Meaning |
 |---|---|
 | `schema` | Required, the number `1`. Anything else and the whole result is refused. |
-| `verdict` | `works`, `broken` or `inconclusive`. Anything else is dropped. Leave it out if the run gives no verdict. |
+| `verdict` | `works`, `partial`, `broken` or `inconclusive` ([which](#the-verdict)). Anything else is dropped. Leave it out if the run gives no verdict. |
+| `gap` | With `partial`: the biggest thing that was not checked, in a few words, such as `profile switching not tested`. Up to 100 characters, on one line. Ignored with any other verdict. |
 | `summary` | Plain text, up to 10,000 characters. Shown escaped, as written. |
 | `tested` | The repositories and exact commits the run used. An entry that is not `owner/name` plus a full 40-digit sha is dropped. At most 20. |
 | `report` | The name of an HTML file in the same artifact. |
@@ -22,6 +23,19 @@ and, optionally, the files it names.
 Every key but `schema` is optional. `report` and `comment` are plain file names: letters,
 digits, `.`, `_` and `-`, no `/`, no `..`. Anything else is ignored. Whatever is left out, or
 dropped as invalid, is listed on the run page so a reader can see why.
+
+## The verdict
+
+| `verdict` | Shown as | When |
+|---|---|---|
+| `works` | Works as expected | Everything that matters for the change was checked, and it worked. |
+| `partial` | Partly verified, then the `gap` | The main change was seen working and nothing failed, but something that matters could not be checked, or the evidence for it is weak. |
+| `broken` | Not working as expected | Something failed, whatever else could not be checked. |
+| `inconclusive` | Inconclusive | The main change itself could not be judged. |
+
+The words are in one place, `VERDICT_LABELS` in `webapp/runs/models.py`. A run keeps the verdict it was
+given: those from before `partial` existed may say `works` and name what was not checked only in
+their summary.
 
 ## Limits
 
@@ -71,6 +85,7 @@ the test ends, and the button is left for runs without a comment.
     retention-days: 14
 ```
 
-Set `verdict` from what the run actually found; a green job is not a passing test. The files
+Set `verdict` from what the run actually found; a green job is not a passing test, and a check that
+could not be made is not a passing check. The files
 expire with the artifact (`retention-days`), so the run page keeps its own copy of the report
 the first time someone opens a finished run.

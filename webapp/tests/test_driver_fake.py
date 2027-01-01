@@ -154,7 +154,7 @@ def test_the_times_are_set_when_the_status_has_them(clock):
         assert DRIVER.sync(run).completed_at is not None
 
 
-@pytest.mark.parametrize("outcome", ["works", "broken", "inconclusive", "no-verdict"])
+@pytest.mark.parametrize("outcome", ["works", "partial", "broken", "inconclusive", "no-verdict"])
 def test_artifacts_are_the_canned_files_for_the_adapter_and_outcome(outcome):
     run = make_run(outcome)
     source = DRIVER.artifacts(run)

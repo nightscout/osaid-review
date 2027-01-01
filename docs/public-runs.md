@@ -26,6 +26,10 @@ the findings, the summary and the checks
 🤖 @example-dev triggered an agentic test of this PR with Trio Simulator test. The verdict was: <b>✅  Works as expected</b>.
 ```
 
+```
+🤖 @example-dev triggered an agentic test of this PR with Trio Simulator test. The verdict was: <b>🟡  Partly verified: profile switching not tested</b>.
+```
+
 - The `run_uuid` in the marker is the one on the run's row (`TestRun` or `AgenticReview`), so a comment
   can be traced to its run; the row has the comment's address (`comment_url`).
 - A test's details are the commit, that it is automated and not an approval, the public page's link,

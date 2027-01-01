@@ -130,6 +130,7 @@ class RunSerializer(serializers.ModelSerializer):
             "conclusion",
             "verdict",
             "verdict_label",
+            "gap",
             "checked_at",
         )
         read_only_fields = fields

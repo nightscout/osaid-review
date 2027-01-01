@@ -34,16 +34,25 @@ RUN_IDS = {
     "broken": "100000000002",
     "inconclusive": "100000000003",
     "no-verdict": "100000000004",
+    "partial": "100000000005",
 }
 # --------------------------------------------------------------------------------------------
 
 HERE = Path(__file__).resolve().parent
 LABELS = {
     "works": "Works as expected",
+    "partial": "Partly verified",
     "broken": "Not working as expected",
     "inconclusive": "Inconclusive",
 }
-COLORS = {"works": "#1a7f37", "broken": "#cf222e", "inconclusive": "#9a6700", None: "#656d76"}
+COLORS = {
+    "works": "#1a7f37",
+    "partial": "#9a6700",
+    "broken": "#cf222e",
+    "inconclusive": "#9a6700",
+    None: "#656d76",
+}
+GAP = "Dynamic Island not checked"
 
 APP_TITLE = "Show override name on the Live Activity"
 APP_STEPS = [
@@ -143,9 +152,8 @@ def trio_harness(outcome: str) -> dict[str, str]:
     submodule_run = outcome == "broken"
     title = f"Trio test: {SUB_TITLE if submodule_run else APP_TITLE} (simulator)"
     captions = SUB_CAPTIONS if submodule_run else APP_CAPTIONS
-    status = "passed" if outcome in ("works", "inconclusive") else "failed"
-    verdicts = {"works": "works", "broken": "broken", "inconclusive": "inconclusive"}
-    verdict = verdicts.get(outcome)
+    status = "passed" if outcome in ("works", "partial", "inconclusive") else "failed"
+    verdict = outcome if outcome in LABELS else None
     summaries = {
         "works": (
             "The Live Activity shows the name of the active override under the current reading "
@@ -155,9 +163,13 @@ def trio_harness(outcome: str) -> dict[str, str]:
             "The pump settings screen has no last-contact row: it looks the same as before the "
             "change, and scrolling to the bottom shows nothing new."
         ),
+        "partial": (
+            "The override name appeared on the lock screen and went away with the override, but the "
+            "Dynamic Island could not be opened on this simulator, so that layout was not checked."
+        ),
         "inconclusive": (
-            "The override name appeared on the lock screen, but the Dynamic Island could not be "
-            "opened on this simulator, so that layout was not checked."
+            "The override could not be started on this simulator, so neither the lock screen nor "
+            "the Dynamic Island was seen with one running."
         ),
     }
     run_summary = (
@@ -242,9 +254,10 @@ def trio_harness(outcome: str) -> dict[str, str]:
             {"screenshot": f"screenshots/{i:02d}.png", "caption": caption}
             for i, caption in enumerate(captions, 1)
         ]
-        files[f"{zip_name}/highlights.json"] = _json(
-            {"verdict": verdict, "summary": summaries[outcome], "highlights": highlights}
-        )
+        review = {"verdict": verdict, "summary": summaries[outcome], "highlights": highlights}
+        if verdict == "partial":
+            review["gap"] = GAP
+        files[f"{zip_name}/highlights.json"] = _json(review)
         files["report.html"] = report
         files["comment.md"] = comment
     return files
@@ -286,7 +299,7 @@ def osaid_review_result(outcome: str) -> dict[str, str]:
 
 
 SETS = {
-    "trio_harness": (trio_harness, ("works", "broken", "inconclusive", "no-verdict")),
+    "trio_harness": (trio_harness, ("works", "partial", "broken", "inconclusive", "no-verdict")),
     "osaid_review_result": (osaid_review_result, ("works", "report-only")),
 }
 

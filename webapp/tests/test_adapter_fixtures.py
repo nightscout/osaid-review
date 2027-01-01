@@ -22,6 +22,12 @@ EXPECTED = {
         "tested": [{"repo": "nightscout/Trio", "sha": APP_SHA[:10]}],
         "comment": True,
     },
+    ("trio_harness", "partial"): {
+        "verdict": "partial",
+        "gap": "Dynamic Island not checked",
+        "tested": [{"repo": "nightscout/Trio", "sha": APP_SHA[:10]}],
+        "comment": True,
+    },
     ("trio_harness", "broken"): {
         "verdict": "broken",
         "tested": [
@@ -68,7 +74,7 @@ def test_a_fixture_set_collects_into_its_outcome(adapter_key, outcome):
     expected = EXPECTED[adapter_key, outcome]
     source = DirectoryArtifactSource(ROOT / adapter_key / outcome)
     result = adapters.get_adapter(adapter_key).collect(source, None)
-    assert result.verdict == expected["verdict"]
+    assert result.verdict == expected["verdict"] and result.gap == expected.get("gap", "")
     assert result.tested == expected["tested"]
     assert result.problems == ()
     assert result.report and result.report.startswith(b"<!doctype html>")

@@ -122,6 +122,13 @@ def test_the_verdict_is_read_the_way_the_harness_reads_it():
     assert inconclusive.verdict == "inconclusive"
 
 
+def test_a_partial_verdict_comes_with_its_gap():
+    review = {**HIGHLIGHTS, "verdict": "partial", "gap": "`Profile`  switching\nnot tested. "}
+    result = collect({ZIP: run_zip(run_json(), review)})
+    assert (result.verdict, result.gap) == ("partial", "Profile switching not tested")
+    assert collect({ZIP: run_zip(run_json(), {**review, "verdict": "works"})}).gap == ""
+
+
 def test_highlights_without_a_summary_borrow_the_run_summary():
     result = collect({ZIP: run_zip(run_json(), {"verdict": "works", "highlights": []})})
     assert result.verdict == "works"

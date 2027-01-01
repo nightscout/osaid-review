@@ -14,7 +14,7 @@ What a run of its e2e workflow uploads (checked against the workflow, `harness/r
 Choices made here, from reading that code:
 
 * The verdict and its summary are `highlights.json`'s, as the harness's own report shows them.
-  It is written only when the verdict is works, broken or inconclusive, so anything else in the
+  It is written only when the verdict is one of VERDICTS, so anything else in the
   file means "no verdict". Its prose may use a little markdown; it is kept as the text it is.
 * Without a verdict, the summary is `run.json`'s `summary` (the harness's own one-line-to-a-
   paragraph account of how the run ended) behind its `status`. `agent-summary.md` (the agent's
@@ -38,6 +38,7 @@ from .base import (
     Problem,
     Result,
     Run,
+    clean_gap,
     clean_text,
     decode_text,
     fetch,
@@ -211,12 +212,14 @@ class TrioHarnessAdapter:
             agent_summary = decode_text(raw) if raw else ""
 
         verdict = None
+        gap = ""
         summary = ""
         if highlights is not None:
             claimed = highlights.get("verdict")
             claimed = claimed.strip().lower() if isinstance(claimed, str) else None
             if claimed in VERDICTS:
                 verdict = claimed
+                gap = clean_gap(verdict, highlights.get("gap"))
                 text = highlights.get("summary")
                 summary = clean_text(text) if isinstance(text, str) else ""
             else:
@@ -226,6 +229,7 @@ class TrioHarnessAdapter:
 
         return Result(
             verdict=verdict,
+            gap=gap,
             summary=summary[:MAX_SUMMARY_CHARS],
             report=report or None,
             comment=decode_text(comment_bytes, MAX_TEXT_BYTES) if comment_bytes else None,

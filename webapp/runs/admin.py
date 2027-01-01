@@ -113,6 +113,7 @@ class TestRunAdmin(ReadOnlyAdmin):
             {
                 "fields": (
                     "verdict",
+                    "gap",
                     "summary",
                     "comment",
                     "tested_json",

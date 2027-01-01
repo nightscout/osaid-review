@@ -126,7 +126,7 @@ Lists come in pages of `PULLS_PAGE_SIZE` (50) unless `?page_size=` asks for anot
 | `GET /api/v1/pulls/` | Open pull requests of every repository a project lists (and those opened by link in a fork of one), newest update first |
 | `GET /api/v1/pulls/<id>/` | One of them, with its description (`body`) |
 | `GET /api/v1/runs/` | Every run, newest first, as the Runs page lists them |
-| `GET /api/v1/runs/<id>/` | One run: what was asked (options, field values, instructions), its steps, verdict, summary and report link |
+| `GET /api/v1/runs/<id>/` | One run: what was asked (options, field values, instructions), its steps, verdict, what the verdict leaves open (`gap`), summary and report link |
 | `GET /api/v1/autofills/` | Your own autofills, newest first |
 | `GET /api/v1/autofills/<id>/` | One of yours (anyone else's is a 404, as its page is) |
 | `GET /api/v1/projects/` | The projects: repositories, access rules, strategies with their runners and form fields, and whether you may start each project's tests |

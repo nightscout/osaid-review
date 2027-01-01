@@ -28,6 +28,7 @@ RESULTS_STATES = ("pending", "stored", "missing", "too_large", "failed")
 # The words the interface uses for the run state and the verdict, and the chip colour of each
 VERDICT_LABELS = {
     "works": ("Works as expected", "ok"),
+    "partial": ("Partly verified", "warn"),
     "broken": ("Not working as expected", "bad"),
     "inconclusive": ("Inconclusive", "warn"),
     "": ("No verdict", "none"),
@@ -86,6 +87,8 @@ class TestRun(PublicRun):
     completed_at = models.DateTimeField(null=True, blank=True)
 
     verdict = models.CharField(max_length=16, blank=True, default="")
+    # With "partial": the biggest thing the test could not check
+    gap = models.CharField(max_length=120, blank=True, default="", db_default="")
     summary = models.TextField(blank=True, default="")
     comment = models.TextField(blank=True, default="")
     # The comment posted on the pull request by the bot App (runs/comment.py, or by itself when the
@@ -217,6 +220,12 @@ class TestRun(PublicRun):
     @property
     def verdict_display(self) -> tuple[str, str]:
         return VERDICT_LABELS.get(self.verdict, VERDICT_LABELS[""])
+
+    @property
+    def verdict_line(self) -> str:
+        """The verdict, and what it leaves open."""
+        label = self.verdict_display[0]
+        return f"{label}: {self.gap}" if self.gap else label
 
     @property
     def shows_verdict(self) -> bool:

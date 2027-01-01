@@ -93,7 +93,7 @@ def inline_images(run: TestRun) -> bool:
     return "*" in owners or run.repo.partition("/")[0].lower() in owners
 
 
-MARKS = {"works": "✅", "broken": "❌", "inconclusive": "⚠️"}
+MARKS = {"works": "✅", "partial": "🟡", "broken": "❌", "inconclusive": "⚠️"}
 
 
 def _headline(run: TestRun) -> str:
@@ -106,7 +106,7 @@ def _headline(run: TestRun) -> str:
     if run.conclusion != "success":
         return f"{start} It failed."
     if run.verdict in MARKS:
-        verdict = f"{MARKS[run.verdict]}  {run.verdict_display[0]}"
+        verdict = f"{MARKS[run.verdict]}  {escape(commenter.quiet(run.verdict_line))}"
         return f"{start} The verdict was: <b>{verdict}</b>."
     return start + (" There was no verdict." if "verdict" in run.provides else " It finished.")
 

@@ -332,7 +332,8 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         "get_run",
         "Get a test run",
-        "One run: what was asked, its steps, verdict, summary and report link. An active run is "
+        "One run: what was asked, its steps, verdict, what the verdict "
+        "leaves open (gap), summary and report link. An active run is "
         "checked with its driver first if its saved state is stale; its state is as of "
         "checked_at.",
         ID,

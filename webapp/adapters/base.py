@@ -14,10 +14,12 @@ from typing import Any, Protocol
 from drivers.base import ArtifactSource, ArtifactTooLarge
 
 PROVIDES = frozenset({"verdict", "summary", "report", "comment", "tested"})
-VERDICTS = ("works", "broken", "inconclusive")
+# partial: what was tested worked, but something that matters could not be checked
+VERDICTS = ("works", "partial", "broken", "inconclusive")
 
 PROBLEM_KINDS = ("missing", "too_large", "invalid", "note")
 MAX_SUMMARY_CHARS = 10_000
+MAX_GAP_CHARS = 100
 MAX_TESTED = 20
 
 Run = Any
@@ -57,6 +59,7 @@ class Result:
     comment: str | None = None
     tested: list[Mapping[str, str]] = field(default_factory=list)  # {"repo": ..., "sha": ...}
     problems: tuple[Problem, ...] = ()
+    gap: str = ""  # with "partial": the biggest thing not checked, in a few words
 
 
 def sha_matches(left: str | None, right: str | None) -> bool:
@@ -77,6 +80,14 @@ def clean_text(value: str, limit: int = MAX_SUMMARY_CHARS) -> str:
     ]
     text = "".join(kept).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
+
+
+def clean_gap(verdict: str | None, value: object) -> str:
+    """The gap of a "partial" verdict as one short line, to follow "Partly verified: "."""
+    if verdict != "partial" or not isinstance(value, str):
+        return ""
+    line = " ".join(re.sub(r"[`*]", "", clean_text(value)).split())
+    return clean_text(line.rstrip(" ."), MAX_GAP_CHARS)
 
 
 def decode_text(data: bytes, limit: int = MAX_SUMMARY_CHARS) -> str:

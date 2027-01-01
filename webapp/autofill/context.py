@@ -129,8 +129,7 @@ def previous_runs_text(pull_id: int) -> str:
             "",
             f"Started {run.created_at:%Y-%m-%d %H:%M} UTC, of commit {run.head_sha_at_request}"
             + (f"; it says it tested {tested}" if tested else ""),
-            f"State: {run.state_label}"
-            + (f"; verdict: {run.verdict_display[0]}" if run.verdict else ""),
+            f"State: {run.state_label}" + (f"; verdict: {run.verdict_line}" if run.verdict else ""),
             "Options: "
             + (
                 ", ".join(f"{o['label']}: {o['value_label']}" for o in run.options or ())

@@ -17,6 +17,7 @@ from .base import (
     Problem,
     Result,
     Run,
+    clean_gap,
     clean_text,
     decode_text,
     fetch,
@@ -143,6 +144,7 @@ class OsaidReviewResultAdapter:
 
         return Result(
             verdict=verdict,
+            gap=clean_gap(verdict, doc.get("gap")),
             summary=clean_text(summary, MAX_SUMMARY_CHARS) if summary else "",
             report=report or None,
             comment=comment or None,

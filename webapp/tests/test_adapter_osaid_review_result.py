@@ -115,6 +115,21 @@ def test_a_bad_verdict_is_dropped_and_the_rest_kept(verdict):
     assert kinds(result) == ["invalid"]
 
 
+@pytest.mark.parametrize(
+    ("gap", "kept"),
+    [
+        ("profile switching not tested", "profile switching not tested"),
+        ("x" * 300, "x" * 99 + "…"),
+        ("", ""),
+        (None, ""),
+        (["a list"], ""),
+    ],
+)
+def test_a_partial_verdict_keeps_a_short_gap(gap, kept):
+    result = collect(source_for({"schema": 1, "verdict": "partial", "gap": gap}))
+    assert (result.verdict, result.gap, result.problems) == ("partial", kept, ())
+
+
 def test_a_null_verdict_is_just_no_verdict():
     result = collect(source_for({"schema": 1, "verdict": None}))
     assert result.verdict is None and result.problems == ()

@@ -38,6 +38,9 @@
         <div class="verdict-head">
 {% if "verdict" in provides %}
           {% include "partials/verdict.html" with run=run %}
+{% if run.gap %}
+          <p class="verdict-gap">{{ run.gap|capfirst }}</p>
+{% endif %}
           <p class="verdict-note">{% if run.verdict %}Verdict of the testing agent's review pass, not of a person.{% else %}The run ended without a verdict.{% endif %}</p>
 {% else %}
           <p class="verdict-note">This test produces a report, not a verdict.</p>

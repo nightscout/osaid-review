@@ -311,6 +311,10 @@ class Run:
     def verdict_display(self):
         return (self.verdict, "")
 
+    @property
+    def verdict_line(self):
+        return self.verdict
+
 
 def test_each_result_tab_has_a_glyph_for_its_state():
     class Found:
@@ -334,6 +338,7 @@ def test_each_result_tab_has_a_glyph_for_its_state():
         ("in_progress", "", ""): "running",
         ("start_failed", "", ""): "failure",
         ("completed", "success", "works"): "success",
+        ("completed", "success", "partial"): "waiting",
         ("completed", "success", "broken"): "failure",
         ("completed", "success", "inconclusive"): "waiting",
         ("completed", "cancelled", ""): "skipped",
