@@ -54,7 +54,7 @@ request: **CI checks**, **Agentic review** and **Agentic tests**, each with a gl
 |---|---|---|---|---|
 | ✓ green | done and passed | all passed | no important finding | "works as expected" |
 | ✕ red | failed | one failed | the review failed | "not working as expected", or failed to start or run |
-| ! amber | done, needs a look | | important findings | inconclusive, or no verdict |
+| ! amber | done, needs a look | | important findings | partly verified, inconclusive, or no verdict |
 | ◐ blue | under way | one running | running | running |
 | ◌ grey | asked for | | queued | queued or starting |
 | – grey | stopped | | | cancelled |

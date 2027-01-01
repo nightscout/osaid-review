@@ -3,7 +3,7 @@ result. It powers offline local development (the one mode that fakes runs) and t
 
 Everything it needs is in the run's `driver_state` (it keeps nothing of its own):
 
-    outcome   how the run should end: works, broken, inconclusive, no-verdict, failed or
+    outcome   how the run should end: works, partial, broken, inconclusive, no-verdict, failed or
               could-not-start (the default is works)
     started   when `start` ran, in seconds since the epoch
     advance   whole steps added by hand (the `advance_run` command)
@@ -42,6 +42,7 @@ from .base import (
 
 OUTCOMES = (
     "works",
+    "partial",
     "broken",
     "inconclusive",
     "no-verdict",

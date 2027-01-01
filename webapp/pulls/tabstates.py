@@ -6,7 +6,8 @@ Agentic tests, in the stylesheet's ci-* classes (the CI glyphs the pages already
     failure  ✕  red     failed (a check failed; a review or a test that could not finish; a test
                         whose verdict is "not working as expected")
     waiting  !  amber   finished, but needs a person's eye (a review with important findings; a
-                        test that was inconclusive or finished without a verdict)
+                        test that was only partly verified, was inconclusive or finished without a
+                        verdict)
     running  ◐  blue    under way
     queued   ◌  grey    asked for, not started yet
     skipped  -  grey    cancelled
@@ -66,10 +67,8 @@ def tests_state(run) -> TabState:
     if run.state == "start_failed":
         return TabState(FAILURE, run.state_label)
     if run.shows_verdict:
-        word = run.verdict_display[0]
-        return TabState(
-            {"works": SUCCESS, "broken": FAILURE}.get(run.verdict, WAITING), f"Latest test: {word}"
-        )
+        glyph = {"works": SUCCESS, "broken": FAILURE}.get(run.verdict, WAITING)
+        return TabState(glyph, f"Latest test: {run.verdict_line}")
     if run.conclusion == "cancelled":
         return TabState(SKIPPED, "Latest test cancelled")
     if run.conclusion in ("failure", "timed_out"):

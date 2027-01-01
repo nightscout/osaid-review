@@ -48,8 +48,9 @@ INSTRUCTIONS_RULES = """\
 - what to do;
 - what passing looks like, and what the bug or the old behaviour would look like;
 - what to screenshot.
-After the steps, one line "Must reach: <the screen or state that must appear in a screenshot>", \
-then the line "If you cannot reach it, the verdict is inconclusive, not works."
+After the steps, one line "Must reach: <the screen or state that must appear in a screenshot>": \
+only what the main change cannot be judged without, since any other step that could not be done is \
+reported as a gap. Then the line "If you cannot reach it, the verdict is inconclusive, not works."
 Do not restate the diff or the pull request's description: the testing agent reads the pull \
 request. Stay within {limit} characters. If the simulator cannot show the change (a build or \
 test-only change, real Bluetooth hardware), say so in the steps and keep them to what can be \

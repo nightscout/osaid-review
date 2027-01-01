@@ -1,3 +1,3 @@
-Walked the app on the simulator. The override name appeared on the lock screen, but the Dynamic Island could not be opened on this simulator, so that layout was not checked.
+Walked the app on the simulator. The override could not be started on this simulator, so neither the lock screen nor the Dynamic Island was seen with one running.
 
 Nothing else to report.

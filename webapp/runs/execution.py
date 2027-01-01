@@ -28,6 +28,7 @@ STAND_IN_KEY = "fake"
 OUTCOME_LABEL = "Outcome of this fake run"
 OUTCOME_CHOICES = (
     ("works", "Works"),
+    ("partial", "Partial"),
     ("broken", "Broken"),
     ("inconclusive", "Inconclusive"),
     ("no-verdict", "No verdict"),

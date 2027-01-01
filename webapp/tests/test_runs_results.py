@@ -10,11 +10,11 @@ from django.core.files.storage import default_storage
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from adapters.base import Problem, Result
+from adapters.base import VERDICTS, Problem, Result
 from drivers.base import Status
 from github import GitHubUnavailable, NotFound
 from runs import results
-from runs.models import TestRun
+from runs.models import VERDICT_LABELS, TestRun
 from tests.follow_helpers import SHA, make_pull, make_run, scripted, snapshot
 from tests.pulls_helpers import body
 
@@ -202,10 +202,15 @@ def test_collect_results_runs_it_again(me, pair, capsys):
     adapter.result = Result(verdict="works", report=b"<p>one</p>")
     run = completed(me)
     results.collect(run)
+    adapter.result = Result(verdict="partial", gap="x not tested")
+    call_command("collect_results", str(run.pk))
+    run.refresh_from_db()
+    assert run.verdict_line == f"{VERDICT_LABELS['partial'][0]}: x not tested"
     adapter.result = Result(verdict="inconclusive")
     call_command("collect_results", str(run.pk))
     run.refresh_from_db()
-    assert adapter.calls == 2 and run.verdict == "inconclusive" and run.report_key == ""
+    assert run.gap == ""
+    assert adapter.calls == 3 and run.verdict == "inconclusive" and run.report_key == ""
     assert "inconclusive" in capsys.readouterr().out
     with pytest.raises(CommandError, match="No run 999"):
         call_command("collect_results", "999")
@@ -355,7 +360,7 @@ def test_a_comment_whose_references_spell_markup_stays_text(client, me):
 
 
 def test_the_verdict_caveat_stays_beside_the_verdict(client, me):
-    for verdict in ("works", "broken", "inconclusive"):
+    for verdict in VERDICTS:
         run = stored(me, verdict=verdict, summary=SUMMARY)
         html = body(client.get(run.path))
         head = _between(html, '<div class="verdict-head">', "</div>")
@@ -364,6 +369,15 @@ def test_the_verdict_caveat_stays_beside_the_verdict(client, me):
             "Verdict of the testing agent's review pass. Read the summary and the screenshots"
             " before relying on it." in head
         )
+
+
+def test_what_was_not_checked_is_said_beside_the_verdict(client, me):
+    run = stored(me, verdict="partial", gap="<b>profile</b> switching not tested")
+    head = _between(body(client.get(run.path)), '<div class="verdict-head">', "</div>")
+    label = VERDICT_LABELS["partial"][0]
+    assert f">{label}</span>" in head
+    assert '<p class="verdict-gap">&lt;b&gt;profile&lt;/b&gt; switching not tested</p>' in head
+    assert 'title="&lt;b&gt;profile&lt;/b&gt; switching not tested"' in body(client.get("/runs/"))
 
 
 @pytest.mark.parametrize("mode", ["live-read", "real-sign-in", "offline", ""])

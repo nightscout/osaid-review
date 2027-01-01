@@ -134,7 +134,8 @@ def test_preview_says_what_would_run_and_starts_nothing(api, dispatched):
     assert data["runner"]["key"] == "actions" and data["runner"]["starts_a_run"] is True
     assert data["instructions"] == "look" and data["values"]["pump"] == "faketandem"
     assert [o["label"] for o in data["options"]][:2] == ["Pump", "Pump setup"]
-    assert data["outcome_choices"][:3] == ["works", "broken", "inconclusive"]  # the stand-in's
+    # the stand-in's
+    assert data["outcome_choices"][:4] == ["works", "partial", "broken", "inconclusive"]
     assert "warning" in data and "command" not in data
     assert not TestRun.objects.exists() and dispatched == []
 

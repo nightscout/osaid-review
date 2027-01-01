@@ -104,7 +104,7 @@ so that the user exists, or add them under Users), then switch to `no-access-exa
 let in, and Test strategies says an administrator added them to the group.
 
 Demo runs are numbered in the order of `webapp/fixtures/seed_runs.toml` in a fresh database
-(`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/24/`, listed at the end.
+(`rm data/local.sqlite3`, then run again): `/runs/1/` to `/runs/25/`, listed at the end.
 
 ## Where to see each feature
 
@@ -126,6 +126,7 @@ requests are in `webapp/fixtures/github_demo.toml`, what is kept about them in
 | Queued but GitHub has not shown it · "Could not check just now" | `/runs/19/` · `/runs/20/` |
 | Timed out · given up while starting | `/runs/21/` · `/runs/22/` |
 | A Loop run in progress · one with the bot's comment posted (nothing was) | `/runs/23/` · `/runs/24/` |
+| Partly verified, with what was not checked | `/runs/25/`, and Agentic tests on #9106 |
 | Public run page | "Public page" on a run's page |
 | Agentic review: findings, its public page · clean | the Agentic review tab of Trio #9102 · #9106 |
 | Agentic review: failed · queued · running · skipped · of an earlier commit | #9101 · #9103 · #9105 · #9107 · TandemKit #9004 |
@@ -220,7 +221,7 @@ queued and running reviews and autofills stay as they are: nothing runs them.
 - [ ] Live update, queued to running to result without a reload: start a test and leave the page open (35 seconds; `FAKE_DRIVER_STEP_SECONDS=60` to slow it).
 - [ ] Cancel asks first: `example-dev` on #11 (running, with steps). `sample-contributor` has no Cancel on it.
 - [ ] "Waiting for a free machine": #8. Running without steps: #9. Starting: #5.
-- [ ] Verdicts: #1 works, #2 inconclusive, #3 no verdict, #12 not working with "Tested ... newer than ...".
+- [ ] Verdicts: #1 works, #2 inconclusive, #3 no verdict, #12 not working with "Tested ... newer than ...", #25 partly verified with "Dynamic Island not checked" beside it.
 - [ ] Failed at a step: #14. Cancelled: #7. Could not start: #4.
 - [ ] Results expired: #6. Report too large: #13.
 - [ ] Strategy gives no verdict: #16. Strategy retired: #15, #16 (and #5, #8, #9, #10 in the shipped configuration).
@@ -240,7 +241,7 @@ queued and running reviews and autofills stay as they are: nothing runs them.
 | 11, 12, 13 | TandemKit #9004: running, not working with newer commits, report too large |
 | 14, 15 | OmnipodKit #9005: failed, retired Smoke test |
 | 5, 8, 9, 10, 16 | Nocturne #9020: starting, queued, running, works, report only |
-| 17 to 24 | Trio #9101 to #9107 and Loop #9110 and #9111: see "Where to see each feature" |
+| 17 to 25 | Trio #9101 to #9107 and Loop #9110 and #9111: see "Where to see each feature" |
 
 ## What was checked against what
 

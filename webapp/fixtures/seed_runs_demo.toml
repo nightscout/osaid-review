@@ -108,3 +108,17 @@ queued_minutes = 12
 took_minutes = 49
 options = [{ label = "Pump", value_label = "Pump Simulator" }]
 field_values = { pump = "simulator" }
+
+[[runs]]
+key = "partly-verified"
+pull = "nightscout/Trio#9106"
+project = "trio"
+strategy = "simulator"
+user = "sample-contributor"
+state = "finished"
+outcome = "partial"
+hours_ago = 22
+queued_minutes = 2
+took_minutes = 33
+options = [{ label = "Devices", value_label = "iPhone" }]
+field_values = { devices = "phone" }

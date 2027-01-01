@@ -58,6 +58,7 @@ def state_of(result: Result) -> str:
 
 def _store(run: TestRun, result: Result) -> None:
     run.verdict = result.verdict or ""
+    run.gap = result.gap
     run.summary = result.summary or ""
     run.comment = result.comment or ""
     run.tested = [dict(entry) for entry in result.tested]
@@ -107,6 +108,7 @@ def collect(run: TestRun, source=None) -> bool:
         locked.save(
             update_fields=[
                 "verdict",
+                "gap",
                 "summary",
                 "comment",
                 "tested",
@@ -122,6 +124,7 @@ def _copy(run: TestRun, saved: TestRun) -> None:
     """Make the caller's object show what the row now holds."""
     for name in (
         "verdict",
+        "gap",
         "summary",
         "comment",
         "tested",

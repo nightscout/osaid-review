@@ -26,6 +26,9 @@
           <div class="verdict-head">
 {% if "verdict" in provides %}
             {% include "partials/verdict.html" with run=run %}
+{% if run.gap %}
+            <p class="verdict-gap">{{ run.gap|capfirst }}</p>
+{% endif %}
 {% if run.verdict %}
             <p class="verdict-note">Verdict of the testing agent's review pass. Read the summary and the screenshots before relying on it.</p>
 {% elif run.results_state == "too_large" %}

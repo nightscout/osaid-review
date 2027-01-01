@@ -20,7 +20,7 @@ from reviews import comment as review_comment
 from reviews import offer
 from reviews.models import AgenticReview
 from runs import background, sync
-from runs.models import AuditEvent, TestRun
+from runs.models import VERDICT_LABELS, AuditEvent, TestRun
 from tests.autofill_helpers import person
 from tests.follow_helpers import SHA, make_pull, make_run, scripted
 from tests.pulls_helpers import body
@@ -30,6 +30,7 @@ pytestmark = pytest.mark.django_db
 
 COMMENT = "https://github.com/nightscout/Trio/pull/9001#issuecomment-77"
 ZWSP = "\u200b"
+PARTLY = VERDICT_LABELS["partial"][0]
 LOG = "https://github.com/example-org/harness/actions/runs/1"
 RECORD = {
     "tier": "high",
@@ -279,6 +280,12 @@ def test_what_a_broken_tool_said_stays_inside(client, gateway):
     assert "/srv/app" not in page and "it did not pass" in page
 
 
+def test_the_page_says_what_was_not_checked(client, gateway, me):
+    run = finished(me, verdict="partial", gap="profile switching not tested")
+    page = body(client.get(run.public_path))
+    assert PARTLY in page and "Profile switching not tested" in page
+
+
 def test_a_run_of_a_project_no_longer_listed_has_no_page(client, gateway, me, use_registry):
     run = finished(me)
     use_registry(DEPLOYED)
@@ -343,6 +350,12 @@ def due(user, **kwargs) -> TestRun:
     ("fields", "says", "inside"),
     [
         ({"verdict": "broken"}, "<b>❌  Not working as expected</b>.", "Posted only when"),
+        ({"verdict": "partial"}, f"<b>🟡  {PARTLY}</b>.", "Posted only when"),
+        (
+            {"verdict": "partial", "gap": "step <6> of @someone not tested"},
+            f"<b>🟡  {PARTLY}: step &lt;6&gt; of @{ZWSP}someone not tested</b>.",
+            "Posted only when",
+        ),
         ({"verdict": "inconclusive"}, "<b>⚠️  Inconclusive</b>.", "Posted only when"),
         ({"verdict": "", "comment": ""}, "There was no verdict.", "override's name shows"),
         ({"conclusion": "failure"}, "It failed.", "The run failed. There is no verdict."),
