@@ -24,3 +24,9 @@ Concerns that recur in this kit. Label findings important, nit or pre-existing.
   the fallback for a repository with none of its own, gave 25 new findings on Boost-autoconfig-rerun,
   none a defect. `test_ambient_mode_judges_no_style_the_repository_did_not_choose` catches that, and
   `test_ambient_mode_still_finds_likely_defects_in_kotlin` that the fallback still finds something.
+- A Semgrep finding is treated as upstream's, and reported rather than failed, only when upstream's
+  copy of the file has the same finding and upstream wrote every line of it. On 4 December 2026 the
+  vehicle's range record was blocked by 65 findings on upstream's lines in files the fork edited;
+  reviews of the first versions of the fix found the fork's edits passing as upstream's through a
+  first-line blame, a pattern copied from upstream and a deleted line. The five
+  `test_semgrep_*` tests in `test_kit.py` cover each.

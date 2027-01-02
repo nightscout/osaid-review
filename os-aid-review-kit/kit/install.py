@@ -40,6 +40,7 @@ BINARIES = {"kotlin": ["ktlint", "detekt"], "swift": ["swiftlint"], "python": ["
             "javascript": ["biome"], "all": ["lefthook", "trufflehog", "semgrep", "trivy", "git"]}
 GITIGNORE = [".env", ".env.*", "*.pem", "google-services.json", "GoogleService-Info.plist",
              ".review/.last-checks.json", ".review/.test-output.txt", ".review/.test-integration.txt",
+             ".review/upstream-findings/",
              ".detekt.sarif"]
 
 

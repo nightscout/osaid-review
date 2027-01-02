@@ -264,6 +264,7 @@ def main(argv=None):
     ap.add_argument("--languages", help="comma-separated subset of: " + ", ".join(LANGUAGES))
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--json")
+    ap.add_argument("--only", help="file listing the paths to lint, NUL-separated; other changed files are left out")
     a = ap.parse_args(argv)
 
     if a.json:
@@ -283,8 +284,14 @@ def main(argv=None):
     if os.path.exists(tiers):
         with open(tiers, "rb") as fh:
             exempt = tomllib.load(fh).get("exempt", {}).get("paths", [])
+    only = None
+    if a.only:
+        with open(a.only, encoding="utf-8") as fh:
+            only = {p for p in fh.read().split("\0") if p}
     files, skipped = [], []
     for status, path in changed(a.staged, old_spec, new_spec):
+        if only is not None and path not in only:
+            continue  # review.py's scope left it out (upstream's own content in a sync merge)
         if path.startswith(".review/") or any(fnmatch.fnmatch(path, p) for p in exempt):
             continue  # the kit's own scripts (linted in the kit's repository) and files the tiers exempt
         lang = language_of(path)
